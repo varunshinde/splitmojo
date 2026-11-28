@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { hashToken } from "@/lib/auth-utils";
 import { tokenState } from "@/lib/tokens";
 import { resetPasswordAction } from "../auth-actions";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
                 <div><Label htmlFor="name">Your name</Label><Input id="name" name="name" type="text" required maxLength={80} autoComplete="name" /><p className="mt-1 text-xs text-neutral-400">This account was never claimed, so you&rsquo;re setting its display name for the first time.</p></div>
               )}
               <div><Label htmlFor="password">New password</Label><Input id="password" name="password" type="password" required minLength={10} autoComplete="new-password" /></div>
-              <Button type="submit" className="w-full py-2.5">Update password</Button>
+              <SubmitButton pendingLabel="Updating password…" className="w-full py-2.5">Update password</SubmitButton>
             </form>
           </>
         )}

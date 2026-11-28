@@ -436,7 +436,7 @@ export async function resetPasswordAction(formData: FormData) {
 
 export async function logoutAction() {
   await destroySession(); // deletes the session row server-side + clears cookie
-  redirect("/login");
+  redirect("/logged-out");
 }
 
 /** Change password (Settings). Revokes ALL other sessions for the user. */

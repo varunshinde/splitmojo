@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { addExpenseForm } from "@/app/actions";
 import { Avatar } from "./Avatar";
+import { CategorySelect } from "./CategorySelect";
 import { Button, Input, Label, selectClass } from "./ui/ui";
 
 interface Person { id: string; name: string; email?: string; isPlaceholder?: boolean }
@@ -78,7 +79,7 @@ export function AddExpenseForm({
           </select></div>
         <div><Label htmlFor="date">Date</Label><Input id="date" name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} /></div>
       </div>
-      <div><Label htmlFor="category">Category</Label><Input id="category" name="category" defaultValue="General" maxLength={50} /></div>
+      <div><Label htmlFor="category">Category</Label><CategorySelect id="category" /></div>
 
       <div>
         <Label>Split equally between</Label>

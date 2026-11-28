@@ -11,6 +11,7 @@ import { convertCurrency } from "@/lib/currency";
 import { hasProAccess } from "@/lib/pro";
 import { acceptGroupInviteForm, addGroupExpenseForm, addGroupMemberForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, grantTripPassForm, leaveGroupForm, recordSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, voidSettlementForm } from "../../actions";
 import { SpendingCharts } from "@/components/Charts";
+import { CategorySelect } from "@/components/CategorySelect";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card, Input, Label, selectClass } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
@@ -159,7 +160,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
               <div className="grid grid-cols-3 gap-2">
                 <div><Label>Amount</Label><Input name="amount" type="number" step="0.01" min="0.01" required /></div>
                 <div><Label>Currency</Label><Input name="currency" defaultValue={group.baseCurrency} maxLength={3} /></div>
-                <div><Label>Category</Label><Input name="category" defaultValue="General" maxLength={50} /></div>
+                <div><Label>Category</Label><CategorySelect /></div>
               </div>
               <div><Label>Paid by</Label>
                 <select name="paidById" className={`${selectClass} w-full`} defaultValue={me.id}>

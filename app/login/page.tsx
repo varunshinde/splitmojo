@@ -2,6 +2,7 @@ import Link from "next/link";
 import { flashText } from "@/lib/flash";
 import { redirectIfAuthed, loginAction, resendVerificationAction } from "../auth-actions";
 import { AuthShell } from "@/components/AuthShell";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Button, Input, Label } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <form action={loginAction} className="space-y-4">
         <div><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required autoComplete="email" placeholder="you@example.com" className="py-2.5" /></div>
         <div><Label htmlFor="password">Password</Label><Input id="password" name="password" type="password" required autoComplete="current-password" className="py-2.5" /></div>
-        <Button type="submit" className="w-full py-3 text-base">Log in</Button>
+        <SubmitButton pendingLabel="Signing in…" className="w-full py-3 text-base">Log in</SubmitButton>
       </form>
       <div className="mt-4 flex items-center justify-between text-sm">
         <Link href="/forgot-password" className="font-medium text-brand hover:underline">Forgot password?</Link>
@@ -27,7 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <p className="mb-3 text-sm text-neutral-500">Enter your email and we&rsquo;ll send a fresh verification link. (For privacy, this always shows the same confirmation.)</p>
         <form action={resendVerificationAction} className="flex items-end gap-2">
           <div className="flex-1"><Label htmlFor="resend-email">Email address</Label><Input id="resend-email" name="email" type="email" required placeholder="you@example.com" /></div>
-          <Button type="submit" variant="secondary">Resend</Button>
+          <SubmitButton pendingLabel="Sending…" variant="secondary">Resend</SubmitButton>
         </form>
       </div>
     </AuthShell>

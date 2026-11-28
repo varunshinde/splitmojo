@@ -2,6 +2,7 @@ import Link from "next/link";
 import { flashText } from "@/lib/flash";
 import { redirectIfAuthed, signupAction } from "../auth-actions";
 import { AuthShell } from "@/components/AuthShell";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Button, Input, Label } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
       <form action={signupAction} className="space-y-4">
         <div><Label htmlFor="name">Your name</Label><Input id="name" name="name" required autoComplete="name" placeholder="Alex Rivera" className="py-2.5" /></div>
         <div><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required autoComplete="email" placeholder="you@example.com" className="py-2.5" /></div>
-        <Button type="submit" className="w-full py-3 text-base">Email me a setup link</Button>
+        <SubmitButton pendingLabel="Sending your setup link…" className="w-full py-3 text-base">Email me a setup link</SubmitButton>
       </form>
 
       <ol className="mt-8 space-y-3 border-t border-neutral-100 pt-6">

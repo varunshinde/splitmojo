@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { flashText } from "@/lib/flash";
 import { redirectIfAuthed, forgotPasswordAction } from "../auth-actions";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export default async function ForgotPasswordPage({ searchParams }: { searchParam
         {flashText(notice, "notice") && <div className="mb-3 rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(notice, "notice")}</div>}
         <form action={forgotPasswordAction} className="space-y-3">
           <div><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required autoComplete="email" placeholder="you@example.com" /></div>
-          <Button type="submit" className="w-full py-2.5">Send reset link</Button>
+          <SubmitButton pendingLabel="Sending reset link…" className="w-full py-2.5">Send reset link</SubmitButton>
         </form>
         <p className="mt-4 text-center text-sm text-neutral-500">
           Remembered it? <Link href="/login" className="font-semibold text-brand hover:underline">Log in</Link>

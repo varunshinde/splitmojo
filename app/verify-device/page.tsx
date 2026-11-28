@@ -3,6 +3,7 @@ import { flashText } from "@/lib/flash";
 import { cookies } from "next/headers";
 import { DEVICE_CHALLENGE_COOKIE } from "@/lib/device";
 import { verifyDeviceAction } from "../auth-actions";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function VerifyDevicePage({ searchParams }: { searchParams:
             <input type="checkbox" name="trust" className="h-4 w-4 accent-[#1cc29f]" />
             Trust this device (skip the code next time)
           </label>
-          <Button type="submit" className="w-full py-2.5">Verify and sign in</Button>
+          <SubmitButton pendingLabel="Verifying…" className="w-full py-2.5">Verify and sign in</SubmitButton>
         </form>
         <p className="mt-4 text-center text-sm text-neutral-500">
           Didn&apos;t get it? <Link href="/login" className="font-semibold text-brand hover:underline">Log in again</Link> to request a new code.
