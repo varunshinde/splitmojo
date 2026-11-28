@@ -47,7 +47,7 @@ const FEATURES: Array<{ icon: string; title: string; body: string }> = [
   { icon: ICONS.split, title: "Splits that fit the bill", body: "Split equally, by exact amounts, percentages, or shares. Itemize a receipt and assign each line to whoever actually had it." },
   { icon: ICONS.scale, title: "Balances at a glance", body: "Every group keeps a running ledger. See who owes whom, how much, and why — no spreadsheet archaeology." },
   { icon: ICONS.layers, title: "Simplified settle-up", body: "SplitTab collapses a web of IOUs into the fewest possible payments, so the group squares up in a couple of transfers." },
-  { icon: ICONS.receipt, title: "Receipts attached", body: "Snap the receipt onto the expense. Anyone in the group can open it later — proof beats memory." },
+  { icon: ICONS.receipt, title: "Receipt scanning built in", body: "Snap the bill and free on-device OCR reads the line items for you — assign each line to whoever had it, and the receipt stays attached as proof. The photo never leaves your browser for scanning." },
   { icon: ICONS.globe, title: "100+ currencies", body: "Log expenses in the currency you spent, convert at tracked rates, and settle in the currency you call home." },
   { icon: ICONS.chart, title: "Charts & totals", body: "Monthly spending, per-person totals, and category breakdowns show where the group's money actually went." },
   { icon: ICONS.search, title: "Search & activity", body: "A full activity feed and fast search across every expense, comment, and settlement — nothing gets lost." },

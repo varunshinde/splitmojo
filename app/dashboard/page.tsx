@@ -122,6 +122,13 @@ export default async function DashboardPage() {
         </div>
       </Card>
 
+      {!isNewUser && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-brand/30 bg-brand-light/50 px-4 py-3 text-sm">
+          <span aria-hidden="true">📸</span>
+          <span className="min-w-0 flex-1"><strong>New — receipt scanning:</strong> open any expense&apos;s receipt page, add a photo of the bill, and SplitTab reads the line items for you. Free OCR that runs in your browser — the photo never leaves your device for scanning.</span>
+        </div>
+      )}
+
       {!isNewUser && myShares.length > 0 && (
         <>
           <Card>

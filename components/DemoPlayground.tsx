@@ -376,7 +376,7 @@ export function DemoPlayground() {
                 </div>
               ))}
             </div>
-            <p className="text-xs text-neutral-400">Assign each line to whoever had it — shared plates split across everyone. No more &ldquo;I only had a salad&rdquo; math at the table.</p>
+            <p className="text-xs text-neutral-400">Assign each line to whoever had it — shared plates split across everyone. In the real app you don&apos;t type these lines: snap the receipt and built-in OCR reads them for you.</p>
           </div>
         )}
       </div>
