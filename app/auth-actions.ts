@@ -8,8 +8,8 @@ import { decideSignup, normalizeEmail, isValidEmail } from "@/lib/friends";
 import { checkEmailSendIpThrottle, checkEmailSendThrottle, checkLoginEmailBackstop, checkLoginIpThrottle, checkLoginLockout, checkSettingsPwLockout, checkSignupThrottle, clientIp, recordAttempt } from "@/lib/ratelimit";
 import { deviceCodeEmailHtml, existingAccountEmailHtml, getAppUrl, newSigninAlertEmailHtml, resetEmailHtml, sendEmail, verificationEmailHtml, type SigninContext } from "@/lib/mail";
 import {
-  challengeState, describeDevice, deviceTrustExpiry, generateDeviceToken, generateLoginCode, hashDeviceToken, hashLoginCode, locationChanged,
-  locationLabel, loginCodeMatches, parseGeo, DEVICE_CHALLENGE_COOKIE, DEVICE_TOKEN_COOKIE, DEVICE_TOKEN_MAX_AGE_S, LOGIN_CODE_MAX_ATTEMPTS, LOGIN_CODE_TTL_MS,
+  challengeState, describeDevice, deviceTokenFor, deviceTrustExpiry, generateDeviceToken, generateLoginCode, hashDeviceToken, hashLoginCode, legacyDeviceToken, locationChanged,
+  locationLabel, loginCodeMatches, parseDeviceTokens, parseGeo, removeDeviceToken, serializeDeviceTokens, upsertDeviceToken, DEVICE_CHALLENGE_COOKIE, DEVICE_TOKEN_COOKIE, DEVICE_TOKEN_MAX_AGE_S, LOGIN_CODE_MAX_ATTEMPTS, LOGIN_CODE_TTL_MS,
 } from "@/lib/device";
 import { flashUrl, passwordFlashCode, type FlashCode } from "@/lib/flash";
 import { RESET_TTL_MS, tokenExpiry, tokenState, VERIFICATION_TTL_MS } from "@/lib/tokens";
@@ -18,6 +18,24 @@ import { capString, MAX_NAME_LEN } from "@/lib/validate";
 
 function backTo(path: string, code: FlashCode): never {
   redirect(flashUrl(path, "error", code));
+}
+
+const DEVICE_COOKIE_ATTRS = {
+  httpOnly: true,
+  sameSite: "lax",
+  secure: process.env.NODE_ENV === "production",
+  path: "/",
+  maxAge: DEVICE_TOKEN_MAX_AGE_S,
+} as const;
+
+/** Write the device-token cookie from its per-account entries (or clear
+ *  it when no account on this browser remains trusted). */
+function writeDeviceCookie(
+  store: Awaited<ReturnType<typeof cookies>>,
+  entries: ReturnType<typeof parseDeviceTokens>,
+) {
+  if (entries.length === 0) store.delete(DEVICE_TOKEN_COOKIE);
+  else store.set(DEVICE_TOKEN_COOKIE, serializeDeviceTokens(entries), DEVICE_COOKIE_ATTRS);
 }
 
 /** Run a task after the response is sent (Next `after()`), so response
@@ -226,7 +244,21 @@ export async function loginAction(formData: FormData) {
   // created only by verifyDeviceAction after the code checks out.
   const ua = hdrs.get("user-agent") ?? "";
   const geo = parseGeo(hdrs);
-  const deviceToken = (await cookies()).get(DEVICE_TOKEN_COOKIE)?.value;
+  // The cookie carries one token PER ACCOUNT (see lib/device): pick out
+  // this user's. A pre-multi-format cookie holds one bare token — honor
+  // it for whichever account it belongs to, and migrate it on use.
+  const cookieStore = await cookies();
+  const rawDeviceCookie = cookieStore.get(DEVICE_TOKEN_COOKIE)?.value;
+  const deviceEntries = parseDeviceTokens(rawDeviceCookie);
+  let deviceToken = deviceTokenFor(deviceEntries, user.id);
+  let legacyToken = false;
+  if (!deviceToken) {
+    const bare = legacyDeviceToken(rawDeviceCookie);
+    if (bare) {
+      deviceToken = bare;
+      legacyToken = true;
+    }
+  }
   const trusted = deviceToken
     ? await prisma.trustedDevice
         .findUnique({ where: { tokenHash: hashDeviceToken(deviceToken) } })
@@ -236,6 +268,9 @@ export async function loginAction(formData: FormData) {
         .catch(() => null)
     : null;
   if (trusted) {
+    if (legacyToken && deviceToken) {
+      writeDeviceCookie(cookieStore, [{ userId: user.id, token: deviceToken }]);
+    }
     const prev = { city: trusted.city, region: trusted.region, country: trusted.country };
     await prisma.trustedDevice.update({
       where: { id: trusted.id },
@@ -339,13 +374,15 @@ export async function verifyDeviceAction(formData: FormData) {
         expiresAt: deviceTrustExpiry(),
       },
     });
-    store.set(DEVICE_TOKEN_COOKIE, deviceToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: DEVICE_TOKEN_MAX_AGE_S,
-    });
+    // Upsert into the per-account cookie (never overwrite another
+    // account's token on this browser — that ping-pong is what made
+    // same-laptop logins demand a fresh code for every account switch).
+    const entries = upsertDeviceToken(
+      parseDeviceTokens(store.get(DEVICE_TOKEN_COOKIE)?.value),
+      challenge.userId,
+      deviceToken,
+    );
+    writeDeviceCookie(store, entries);
   }
   const geo = { city: challenge.city, region: challenge.region, country: challenge.country };
   await inBackground(() => sendEmail({
@@ -363,11 +400,13 @@ export async function revokeTrustedDeviceAction(formData: FormData) {
   const deviceId = String(formData.get("deviceId") ?? "");
   const target = await prisma.trustedDevice.findFirst({ where: { id: deviceId, userId: me.id }, select: { tokenHash: true } });
   await prisma.trustedDevice.deleteMany({ where: { id: deviceId, userId: me.id } });
-  // Revoking the device you're on also clears its trust cookie.
+  // Revoking the device you're on also drops THIS account's token from
+  // the cookie; other accounts trusted on the same browser keep theirs.
   const store = await cookies();
-  const current = store.get(DEVICE_TOKEN_COOKIE)?.value;
-  if (target && current && hashDeviceToken(current) === target.tokenHash) {
-    store.delete(DEVICE_TOKEN_COOKIE);
+  const entries = parseDeviceTokens(store.get(DEVICE_TOKEN_COOKIE)?.value);
+  const mine = deviceTokenFor(entries, me.id);
+  if (target && mine && hashDeviceToken(mine) === target.tokenHash) {
+    writeDeviceCookie(store, removeDeviceToken(entries, me.id));
   }
   redirect(flashUrl("/settings", "notice", "device_removed"));
 }
@@ -482,8 +521,14 @@ export async function changePasswordAction(formData: FormData) {
   });
   // N1: un-trust every device on password change, including this one —
   // the next login everywhere goes through the email-code challenge again.
+  // Only THIS account's cookie entry is dropped; other accounts trusted
+  // on the same browser are not this user's to revoke.
   await prisma.trustedDevice.deleteMany({ where: { userId: me.id } });
-  (await cookies()).delete(DEVICE_TOKEN_COOKIE);
+  const pwStore = await cookies();
+  writeDeviceCookie(
+    pwStore,
+    removeDeviceToken(parseDeviceTokens(pwStore.get(DEVICE_TOKEN_COOKIE)?.value), me.id),
+  );
   redirect(flashUrl("/settings", "notice", "password_changed"));
 }
 
