@@ -231,3 +231,7 @@ DB suites require `DATABASE_URL`, run against the dev database, and clean up aft
 ## 📄 License
 
 [MIT](LICENSE)
+
+The MIT license covers the code in this repository. The **SplitMojo** name and
+the Split Coin logo are trademarks of the project owner and are **not** licensed
+under MIT — please don't use them to brand a fork or another service.
