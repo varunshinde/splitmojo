@@ -29,7 +29,7 @@ function BrandPanel() {
       <div className="relative space-y-8">
         <div className="flex items-center gap-2 text-lg font-bold tracking-tight">
           <img src="/logo-mark.svg" alt="" className="h-9 w-9" />
-          SplitTab
+          SplitMojo
         </div>
         <div className="space-y-3">
           <h2 className="text-3xl font-black leading-tight tracking-tight">
@@ -82,7 +82,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         <div className="p-6 sm:p-10">
           <div className="mb-6 flex items-center gap-2 text-lg font-bold tracking-tight text-ink lg:hidden">
             <img src="/logo-mark.svg" alt="" className="h-8 w-8" />
-            SplitTab
+            SplitMojo
           </div>
           <h1 className="mb-1 text-2xl font-bold tracking-tight sm:text-[1.7rem]">{title}</h1>
           <p className="mb-6 text-sm leading-relaxed text-neutral-500">{subtitle}</p>

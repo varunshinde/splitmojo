@@ -61,13 +61,13 @@ function wrap(title: string, bodyHtml: string): string {
   return `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px">
     <h1 style="color:#1cc29f;font-size:20px">${title}</h1>
     ${bodyHtml}
-    <p style="color:#888;font-size:12px">SplitTab — if you didn't request this, you can ignore this email.</p>
+    <p style="color:#888;font-size:12px">SplitMojo — if you didn't request this, you can ignore this email.</p>
   </div>`;
 }
 
 export function verificationEmailHtml(link: string): string {
   return wrap("Finish setting up your account", `
-    <p>Welcome to SplitTab! Click below to choose your password and activate your account:</p>
+    <p>Welcome to SplitMojo! Click below to choose your password and activate your account:</p>
     <p><a href="${escapeHtml(link)}" style="display:inline-block;background:#1cc29f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Set up my account</a></p>
     <p>Or paste this link into your browser:<br><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>
     <p>This link expires in 24 hours.</p>`);
@@ -75,7 +75,7 @@ export function verificationEmailHtml(link: string): string {
 
 export function existingAccountEmailHtml(): string {
   return wrap("You already have an account", `
-    <p>Someone (probably you) just tried to sign up for SplitTab with this email address — but an account already exists for it.</p>
+    <p>Someone (probably you) just tried to sign up for SplitMojo with this email address — but an account already exists for it.</p>
     <p>No changes were made. Just log in with your existing password; if you forgot it, use the "Forgot password" link on the login page.</p>
     <p>If this wasn't you, you can ignore this email — your account is unchanged.</p>`);
 }
@@ -97,24 +97,24 @@ function signinContextRows(ctx: SigninContext): string {
 }
 
 export function deviceCodeEmailHtml(code: string, ctx: SigninContext): string {
-  return wrap("Your SplitTab sign-in code", `
-    <p>Someone is signing in to your SplitTab account from a new device. If that's you, enter this code to finish signing in:</p>
+  return wrap("Your SplitMojo sign-in code", `
+    <p>Someone is signing in to your SplitMojo account from a new device. If that's you, enter this code to finish signing in:</p>
     <p style="font-size:28px;font-weight:700;letter-spacing:4px;color:#111">${escapeHtml(code)}</p>
     ${signinContextRows(ctx)}
     <p>The code expires in 10 minutes. If this wasn't you, do NOT share the code — your account is safe as long as the code stays secret. Consider changing your password.</p>`);
 }
 
 export function newSigninAlertEmailHtml(kind: "device" | "location", ctx: SigninContext): string {
-  const title = kind === "device" ? "New device signed in to SplitTab" : "Sign-in from a new location";
+  const title = kind === "device" ? "New device signed in to SplitMojo" : "Sign-in from a new location";
   return wrap(title, `
-    <p>Your SplitTab account was just signed in${kind === "device" ? " from a new device" : " from a new location"}:</p>
+    <p>Your SplitMojo account was just signed in${kind === "device" ? " from a new device" : " from a new location"}:</p>
     ${signinContextRows(ctx)}
     <p>If this was you, no action is needed. If it wasn't, change your password right away and remove the device under Settings → Trusted devices.</p>`);
 }
 
 export function resetEmailHtml(link: string): string {
   return wrap("Reset your password", `
-    <p>We received a request to reset your SplitTab password:</p>
+    <p>We received a request to reset your SplitMojo password:</p>
     <p><a href="${escapeHtml(link)}" style="display:inline-block;background:#1cc29f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Reset my password</a></p>
     <p>Or paste this link into your browser:<br><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>
     <p>This link expires in 1 hour. Resetting your password signs out all your sessions.</p>`);

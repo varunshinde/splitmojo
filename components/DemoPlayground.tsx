@@ -273,7 +273,7 @@ export function DemoPlayground() {
             {pending && (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
                 <div className="text-sm font-semibold">{nameOf(pending.from)} recorded a payment of {fmt(pending.cents)} to {nameOf(pending.to)}</div>
-                <p className="mt-0.5 text-sm text-neutral-600">In SplitTab a settlement only counts once the other side confirms it — nobody can rewrite the ledger alone. Confirm it as {nameOf(pending.to)}:</p>
+                <p className="mt-0.5 text-sm text-neutral-600">In SplitMojo a settlement only counts once the other side confirms it — nobody can rewrite the ledger alone. Confirm it as {nameOf(pending.to)}:</p>
                 <div className="mt-3 flex gap-2">
                   <button type="button" onClick={() => { setConfirmed((prev) => [...prev, pending]); setPending(null); }} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Confirm as {nameOf(pending.to)}</button>
                   <button type="button" onClick={() => setPending(null)} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-neutral-600 ring-1 ring-neutral-300 hover:bg-app">Reject</button>
@@ -298,7 +298,7 @@ export function DemoPlayground() {
             {confirmed.length > 0 && (
               <p className="text-xs text-neutral-400">Confirmed so far: {confirmed.map((s) => `${nameOf(s.from)} → ${nameOf(s.to)} ${fmt(s.cents)}`).join(" · ")}</p>
             )}
-            <p className="text-xs text-neutral-400">SplitTab&apos;s simplify-debts engine turns the group&apos;s whole web of IOUs into the fewest payments possible — here, {suggestions.length + confirmed.length} instead of one per expense.</p>
+            <p className="text-xs text-neutral-400">SplitMojo&apos;s simplify-debts engine turns the group&apos;s whole web of IOUs into the fewest payments possible — here, {suggestions.length + confirmed.length} instead of one per expense.</p>
           </div>
         )}
 
