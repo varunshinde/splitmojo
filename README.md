@@ -112,7 +112,10 @@ sessions and un-trusts every device.
 **Friends & groups.** Friend requests need the other person's consent — no silent adds.
 Group membership is by invitation: nobody is split into a group (or owes anything in it)
 before they accept. People without accounts exist as placeholders and claim their
-history when they sign up with that email.
+history when they sign up with that email. Inviting someone who has no account yet
+emails them a setup link (24 hours, single-use, one live link per account — a newer
+link invalidates the older ones); setting their password claims the placeholder with
+the request or invitation already waiting.
 
 **Balances & settling.** Balances are pairwise and span friend + group expenses with no
 double counting. A settlement starts as *pending* and moves the balance only when the
