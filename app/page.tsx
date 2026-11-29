@@ -237,7 +237,8 @@ export default async function Home() {
           <span className="flex gap-4">
             <Link href="/login" className="hover:text-brand">Log in</Link>
             <Link href="/signup" className="hover:text-brand">Sign up</Link>
-            <a href="https://github.com/varunshinde/splittab" target="_blank" rel="noreferrer" className="hover:text-brand">GitHub</a>
+            <Link href="/privacy" className="hover:text-brand">Privacy</Link>
+            <a href="https://github.com/varunshinde/splitmojo" target="_blank" rel="noreferrer" className="hover:text-brand">GitHub</a>
           </span>
         </footer>
       </section>

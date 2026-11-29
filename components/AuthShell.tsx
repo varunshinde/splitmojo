@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 
 /* Shared shell for the logged-out auth pages (login, signup): a two-panel
@@ -68,7 +69,10 @@ function BrandPanel() {
             Settle up — and everyone&apos;s even
           </div>
         </div>
-        <p className="text-xs text-neutral-400">Open source · MIT · Your data stays exportable, always</p>
+        <p className="text-xs text-neutral-400">
+          Open source · MIT · Your data stays exportable, always ·{" "}
+          <Link href="/privacy" className="underline hover:text-brand">Privacy policy</Link>
+        </p>
       </div>
     </aside>
   );
