@@ -229,4 +229,4 @@ DB suites require `DATABASE_URL`, run against the dev database, and clean up aft
 
 ## 📄 License
 
-[GPLv3](LICENSE)
+[MIT](LICENSE)

@@ -68,7 +68,7 @@ function BrandPanel() {
             Settle up — and everyone&apos;s even
           </div>
         </div>
-        <p className="text-xs text-neutral-400">Open source · GPLv3 · Your data stays exportable, always</p>
+        <p className="text-xs text-neutral-400">Open source · MIT · Your data stays exportable, always</p>
       </div>
     </aside>
   );
