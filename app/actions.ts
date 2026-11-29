@@ -12,6 +12,8 @@ import { ocrReceipt } from "@/lib/ocr";
 import { decideAddFriend, isValidEmail, normalizeEmail, normalizePair } from "@/lib/friends";
 import { checkActionThrottle, clientIp, recordAction } from "@/lib/ratelimit";
 import { flashUrl } from "@/lib/flash";
+import { getAppUrl, sendEmail, friendInviteEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
+import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
 import {
   assertValidUpload, capString, parseAmountCents, parseCurrency, parseDate, requireString, safeBackPath,
@@ -49,6 +51,29 @@ async function blockedBy(userId: string, otherId: string): Promise<boolean> {
   return f?.status === "BLOCKED" && f.blockedById === otherId;
 }
 
+/** Invitations used to be dead ends for people without an account: the
+ *  placeholder and the pending request/invitation were created, but the
+ *  invitee was never told — no email, no link, no way to join. Now, when
+ *  an invite targets an account with no password yet (a placeholder, or a
+ *  signup that was never finished), the invitee is emailed a setup link;
+ *  setting a password claims the account with the request/invitation
+ *  already waiting. Best-effort by design: a mail failure never changes
+ *  what the inviter sees (F3 — the response is identical either way). */
+async function sendSetupInvite(
+  target: { id: string; email: string; passwordHash: string | null },
+  build: (link: string) => { subject: string; html: string },
+): Promise<void> {
+  if (target.passwordHash) return;
+  try {
+    const raw = await issueVerificationToken(target.id);
+    const link = `${getAppUrl()}/verify-email?token=${raw}`;
+    const { subject, html } = build(link);
+    await sendEmail({ to: target.email, subject, html });
+  } catch (err) {
+    console.error("setup invite email failed:", err);
+  }
+}
+
 // --- Friends ---------------------------------------------------------------
 
 export async function addFriendForm(formData: FormData) {
@@ -83,14 +108,18 @@ export async function addFriendForm(formData: FormData) {
   if (decision.kind === "blocked" || decision.kind === "already-requested") {
     redirect(sent);
   }
-  const targetId = decision.kind === "request-existing" ? decision.userId : (await resolveUserByEmail(email)).user.id;
-  const [a, b] = normalizePair(me.id, targetId);
+  const target = decision.kind === "request-existing" ? existing! : (await resolveUserByEmail(email)).user;
+  const [a, b] = normalizePair(me.id, target.id);
   await prisma.friendship.upsert({
     where: { userAId_userBId: { userAId: a, userBId: b } },
     create: { userAId: a, userBId: b, status: "PENDING", requestedById: me.id },
     update: {},
   });
   await recordAction("friend_add", me.email, clientIp(await headers()));
+  await sendSetupInvite(target, (link) => ({
+    subject: `${me.name} invited you to SplitMojo`,
+    html: friendInviteEmailHtml(me.name, link),
+  }));
   revalidatePath("/friends");
   redirect(sent);
 }
@@ -216,6 +245,18 @@ export async function createGroupForm(formData: FormData) {
     },
   });
   await recordAction("group_create", me.email, clientIp(await headers()));
+  // Email a setup link to invitees who have no account yet (the same
+  // dead-end fix as friend invites). Suppressed invitations (a block)
+  // never email — the invitee must not learn anything.
+  const emailedInvitees = new Set<string>();
+  for (const i of invitees) {
+    if (i.suppressed || emailedInvitees.has(i.user.id)) continue;
+    emailedInvitees.add(i.user.id);
+    await sendSetupInvite(i.user, (link) => ({
+      subject: `${me.name} invited you to the group "${name}" on SplitMojo`,
+      html: groupInviteEmailHtml(me.name, name, link),
+    }));
+  }
   revalidatePath("/groups");
   redirect(`/groups/${group.id}`);
 }
@@ -261,6 +302,11 @@ export async function addGroupMemberForm(formData: FormData) {
   // the feed renders the person from their current row at read time.
   await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_invited", subjectId: user.id, message: "A new member was invited to the group", data: {} } });
   await recordAction("group_member_add", me.email, clientIp(await headers()));
+  const groupRow = await prisma.group.findUnique({ where: { id: groupId }, select: { name: true } });
+  await sendSetupInvite(user, (link) => ({
+    subject: `${me.name} invited you to the group "${groupRow?.name ?? "a group"}" on SplitMojo`,
+    html: groupInviteEmailHtml(me.name, groupRow?.name ?? "a group", link),
+  }));
   revalidatePath(`/groups/${groupId}`);
   // Non-revealing response (F3): don't confirm the real name behind an
   // arbitrary email to the person adding it. (Co-members see names in the
