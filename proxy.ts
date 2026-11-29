@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { canonicalRedirectUrl } from "@/lib/canonical-host";
 
 // Nonce-based Content-Security-Policy (F10). Next.js reads the nonce from
 // the CSP on the request and stamps it onto its own bootstrap/chunk scripts,
@@ -7,6 +8,11 @@ import { NextRequest, NextResponse } from "next/server";
 // The remaining security headers live in next.config.ts; the CSP lives
 // here because it must be generated per request.
 export function proxy(request: NextRequest) {
+  // Canonical host first: legacy hosts (the *.vercel.app domains, www)
+  // redirect to splitmojo.com before anything else runs, so sessions,
+  // logouts, and emailed links all live on the one real domain.
+  const redirectTo = canonicalRedirectUrl(request.nextUrl.hostname, request.nextUrl);
+  if (redirectTo) return NextResponse.redirect(redirectTo, 308);
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV !== "production";
   const scriptSrc = isDev
