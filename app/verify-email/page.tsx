@@ -40,7 +40,7 @@ export default async function VerifyEmailPage({
       <Card className="p-6">
         <h1 className="mb-1 text-2xl font-bold">Set your password</h1>
         <p className="mb-4 text-sm text-neutral-500">
-          Your email is confirmed. Choose a password to finish creating your SplitTab account.
+          Your email is confirmed. Choose a password to finish creating your SplitMojo account.
         </p>
         {flashText(error, "error") && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(error, "error")}</div>}
         <form action={completeSignupAction} className="space-y-3">

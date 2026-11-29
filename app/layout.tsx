@@ -7,13 +7,13 @@ import { Avatar } from "@/components/Avatar";
 import { NavLinks } from "@/components/NavLinks";
 import { Button } from "@/components/ui/ui";
 
-export const metadata: Metadata = { title: "SplitTab", description: "SplitTab — split expenses with friends and groups" };
+export const metadata: Metadata = { title: "SplitMojo", description: "SplitMojo — split expenses with friends and groups" };
 
 function Logo({ href }: { href: string }) {
   return (
     <Link href={href} className="flex items-center gap-2 text-lg font-bold tracking-tight text-ink">
       <img src="/logo-mark.svg" alt="" className="h-8 w-8" />
-      SplitTab
+      SplitMojo
     </Link>
   );
 }

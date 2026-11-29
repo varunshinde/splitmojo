@@ -45,7 +45,7 @@ async function sendVerificationEmail(userId: string, email: string) {
     data: { tokenHash: hashToken(raw), userId, expiresAt: tokenExpiry(VERIFICATION_TTL_MS) },
   });
   const link = `${getAppUrl()}/verify-email?token=${raw}`;
-  return sendEmail({ to: email, subject: "Verify your SplitTab email", html: verificationEmailHtml(link) });
+  return sendEmail({ to: email, subject: "Verify your SplitMojo email", html: verificationEmailHtml(link) });
 }
 
 async function sendResetEmail(userId: string, email: string) {
@@ -58,7 +58,7 @@ async function sendResetEmail(userId: string, email: string) {
     data: { tokenHash: hashToken(raw), userId, expiresAt: tokenExpiry(RESET_TTL_MS) },
   });
   const link = `${getAppUrl()}/reset-password?token=${raw}`;
-  return sendEmail({ to: email, subject: "Reset your SplitTab password", html: resetEmailHtml(link) });
+  return sendEmail({ to: email, subject: "Reset your SplitMojo password", html: resetEmailHtml(link) });
 }
 
 export async function signupAction(formData: FormData) {
@@ -97,7 +97,7 @@ export async function signupAction(formData: FormData) {
     // notice email (which doubles as an alert if it wasn't them).
     await recordAttempt("signup", email, ip, false);
     if (!signupMailThrottled) {
-      await sendEmail({ to: email, subject: "Your SplitTab account", html: existingAccountEmailHtml() });
+      await sendEmail({ to: email, subject: "Your SplitMojo account", html: existingAccountEmailHtml() });
       await recordAttempt("verify_signup", email, ip, true);
     }
     redirect(done);
@@ -233,7 +233,7 @@ export async function loginAction(formData: FormData) {
     if (locationChanged(prev, geo)) {
       await inBackground(() => sendEmail({
         to: user.email,
-        subject: "SplitTab sign-in from a new location",
+        subject: "SplitMojo sign-in from a new location",
         html: newSigninAlertEmailHtml("location", signinContext(ua, geo, ip)),
       }));
     }
@@ -255,7 +255,7 @@ export async function loginAction(formData: FormData) {
   });
   const sent = await sendEmail({
     to: user.email,
-    subject: "Your SplitTab sign-in code",
+    subject: "Your SplitMojo sign-in code",
     html: deviceCodeEmailHtml(code, signinContext(ua, geo, ip)),
   });
   if (!sent.ok) {
@@ -333,7 +333,7 @@ export async function verifyDeviceAction(formData: FormData) {
   const geo = { city: challenge.city, region: challenge.region, country: challenge.country };
   await inBackground(() => sendEmail({
     to: challenge.user.email,
-    subject: "New device signed in to SplitTab",
+    subject: "New device signed in to SplitMojo",
     html: newSigninAlertEmailHtml("device", signinContext(challenge.userAgent, geo, challenge.ipAddress)),
   }));
   await createSession(challenge.userId);

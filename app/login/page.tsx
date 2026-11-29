@@ -10,7 +10,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   await redirectIfAuthed();
   const sp = await searchParams;
   return (
-    <AuthShell title="Welcome back" subtitle="Log in to your SplitTab account to see your balances, groups, and what's new since you were last here.">
+    <AuthShell title="Welcome back" subtitle="Log in to your SplitMojo account to see your balances, groups, and what's new since you were last here.">
       {flashText(sp.notice, "notice") && <div className="mb-4 rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
       {flashText(sp.error, "error") && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
       <form action={loginAction} className="space-y-4">

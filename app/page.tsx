@@ -46,7 +46,7 @@ const FEATURES: Array<{ icon: string; title: string; body: string }> = [
   { icon: ICONS.users, title: "Groups & friends", body: "Roommates, trips, teams, family — add anyone by email, even before they sign up. Their share is waiting when they join." },
   { icon: ICONS.split, title: "Splits that fit the bill", body: "Split equally, by exact amounts, percentages, or shares. Itemize a receipt and assign each line to whoever actually had it." },
   { icon: ICONS.scale, title: "Balances at a glance", body: "Every group keeps a running ledger. See who owes whom, how much, and why — no spreadsheet archaeology." },
-  { icon: ICONS.layers, title: "Simplified settle-up", body: "SplitTab collapses a web of IOUs into the fewest possible payments, so the group squares up in a couple of transfers." },
+  { icon: ICONS.layers, title: "Simplified settle-up", body: "SplitMojo collapses a web of IOUs into the fewest possible payments, so the group squares up in a couple of transfers." },
   { icon: ICONS.receipt, title: "Receipt scanning built in", body: "Snap the bill and free on-device OCR reads the line items for you — assign each line to whoever had it, and the receipt stays attached as proof. The photo never leaves your browser for scanning." },
   { icon: ICONS.globe, title: "100+ currencies", body: "Log expenses in the currency you spent, convert at tracked rates, and settle in the currency you call home." },
   { icon: ICONS.chart, title: "Charts & totals", body: "Monthly spending, per-person totals, and category breakdowns show where the group's money actually went." },
@@ -113,12 +113,12 @@ export default async function Home() {
       {/* Hero */}
       <section className="grid items-center gap-10 lg:grid-cols-2">
         <div className="space-y-5 text-center lg:text-left">
-          <img src="/logo-mark.svg" alt="SplitTab logo" className="mx-auto h-16 w-16 lg:mx-0" />
+          <img src="/logo-mark.svg" alt="SplitMojo logo" className="mx-auto h-16 w-16 lg:mx-0" />
           <h1 className="text-4xl font-black leading-[1.05] tracking-tight md:text-5xl">
             Split expenses with friends, <span className="text-brand">without the awkward math.</span>
           </h1>
           <p className="mx-auto max-w-lg text-lg text-neutral-600 lg:mx-0">
-            SplitTab keeps a running tab for your group — dinners, trips, rent, and everything in between —
+            SplitMojo keeps a running tab for your group — dinners, trips, rent, and everything in between —
             so nobody has to be the spreadsheet person ever again.
           </p>
           <div className="flex flex-wrap justify-center gap-3 lg:justify-start">
@@ -138,7 +138,7 @@ export default async function Home() {
       <section id="demo" className="scroll-mt-24">
         <h2 className="mb-2 text-center text-3xl font-black tracking-tight">Try it right here — no account needed</h2>
         <p className="mx-auto mb-8 max-w-xl text-center text-neutral-600">
-          This is a working miniature of SplitTab, running entirely in your browser. Add an expense, watch the
+          This is a working miniature of SplitMojo, running entirely in your browser. Add an expense, watch the
           balances move, settle up the way the real app does — then decide if it&apos;s for you.
         </p>
         <DemoPlayground />
@@ -154,7 +154,7 @@ export default async function Home() {
         <div className="grid gap-4 md:grid-cols-3">
           {[
             { n: "1", title: "Add an expense", body: "Anyone in the group logs what they paid — a dinner, a cab, the Airbnb — in seconds, receipt attached." },
-            { n: "2", title: "SplitTab does the math", body: "Shares, percentages, and itemized lines are tallied into one clear balance per person. No formulas, no disputes." },
+            { n: "2", title: "SplitMojo does the math", body: "Shares, percentages, and itemized lines are tallied into one clear balance per person. No formulas, no disputes." },
             { n: "3", title: "Settle up, simply", body: "The app reduces everyone's debts to the fewest payments. Both sides confirm, and the tab is closed." },
           ].map((s) => (
             <Card key={s.n} className="text-left">
@@ -189,7 +189,7 @@ export default async function Home() {
           <div className="space-y-3">
             <h2 className="text-3xl font-black tracking-tight">Six IOUs in, two payments out.</h2>
             <p className="text-neutral-300">
-              In a busy group, everyone owes everyone a little of everything. SplitTab&apos;s simplify-debts engine
+              In a busy group, everyone owes everyone a little of everything. SplitMojo&apos;s simplify-debts engine
               nets it all out, so instead of a dozen awkward payment requests, the group settles with the fewest
               transfers possible — and each payment is confirmed by both sides before it counts.
             </p>
@@ -230,21 +230,10 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* Open source + final CTA */}
-      <section className="space-y-6">
-        <Card className="text-center">
-          <h2 className="mb-2 text-2xl font-black tracking-tight">Free, open source, and yours</h2>
-          <p className="mx-auto mb-4 max-w-lg text-neutral-600">
-            SplitTab is GPLv3 open source — read the code, run your own copy, or just enjoy the hosted one.
-            No ads, no selling data, no premium paywall on the basics.
-          </p>
-          <div className="flex flex-wrap justify-center gap-3">
-            <Link href="/signup"><Button className="px-7 py-3 text-base">Create your free account</Button></Link>
-            <a href="https://github.com/varunshinde/splittab" target="_blank" rel="noreferrer"><Button variant="secondary" className="px-7 py-3 text-base">View on GitHub</Button></a>
-          </div>
-        </Card>
+      {/* Footer */}
+      <section>
         <footer className="flex flex-col items-center justify-between gap-2 pb-2 text-sm text-neutral-500 sm:flex-row">
-          <span>SplitTab — split expenses, stay friends.</span>
+          <span>SplitMojo — split expenses, stay friends.</span>
           <span className="flex gap-4">
             <Link href="/login" className="hover:text-brand">Log in</Link>
             <Link href="/signup" className="hover:text-brand">Sign up</Link>

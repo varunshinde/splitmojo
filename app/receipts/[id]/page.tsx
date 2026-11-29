@@ -86,7 +86,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       <Card>
         <h2 className="mb-1 font-semibold">Items on this bill</h2>
         {expense.items.length === 0 ? (
-          <p className="text-sm text-neutral-500">No items yet. Add the lines from the bill below — assign each one to the people who shared it, and SplitTab works out the rest.</p>
+          <p className="text-sm text-neutral-500">No items yet. Add the lines from the bill below — assign each one to the people who shared it, and SplitMojo works out the rest.</p>
         ) : (
           <>
             {preview && (
