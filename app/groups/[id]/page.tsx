@@ -185,7 +185,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
 
       {tab === "balances" && (
         <div className="space-y-3">
-          {/* Splitwise-style view toggle: per-person net balances, or the
+          {/* Balances view toggle: per-person net balances, or the
               simplified payment plan (fewest payments that settles everyone). */}
           <div className="flex items-center gap-2">
             <div className="inline-flex rounded-lg border border-neutral-300 bg-white p-0.5">

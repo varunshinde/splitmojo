@@ -1,4 +1,4 @@
-// Pure friend-by-email logic (Splitwise model). DB access lives in the
+// Pure friend-by-email logic. DB access lives in the
 // server actions; everything decidable without I/O lives here and is tested.
 
 export function normalizeEmail(email: string): string {

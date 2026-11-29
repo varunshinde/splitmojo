@@ -2,9 +2,9 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: splitwise
-      POSTGRES_PASSWORD: splitwise_dev_only
-      POSTGRES_DB: splitwise
+      POSTGRES_USER: splitmojo
+      POSTGRES_PASSWORD: splitmojo_dev_only
+      POSTGRES_DB: splitmojo
     # Bind to localhost only: the app reaches Postgres over the compose
     # network, so the database never needs a public port. Publishing on all
     # interfaces would expose a database whose password is in this repo.
@@ -13,7 +13,7 @@ services:
   app:
     build: .
     environment:
-      DATABASE_URL: postgresql://splitwise:splitwise_dev_only@db:5432/splitwise
+      DATABASE_URL: postgresql://splitmojo:splitmojo_dev_only@db:5432/splitmojo
     ports: ["3000:3000"]
     depends_on: [db]
     command: sh -c "npx prisma migrate deploy || npx prisma db push; npx prisma db seed; npm run start"

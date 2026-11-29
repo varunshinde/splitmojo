@@ -31,7 +31,7 @@ function parseAmountToCents(raw: FormDataEntryValue | null): number {
   return parseAmountCents(raw);
 }
 
-/** Group co-membership implies an ACCEPTED friendship (Splitwise model).
+/** Group co-membership implies an ACCEPTED friendship.
  *  Never resurrects a BLOCKED pair: returns false when a block exists. */
 async function befriend(userId: string, otherId: string): Promise<boolean> {
   const [a, b] = normalizePair(userId, otherId);

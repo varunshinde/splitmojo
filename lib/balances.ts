@@ -106,7 +106,7 @@ export function myNet(meId: string, expenses: BalanceExpense[], settlements: Bal
   return net;
 }
 
-/** Splitwise dashboard totals from pairwise nets. */
+/** Dashboard totals from pairwise nets. */
 export function dashboardTotals(nets: Map<string, number>): { total: number; youOwe: number; youAreOwed: number } {
   let total = 0, youOwe = 0, youAreOwed = 0;
   for (const v of nets.values()) {
