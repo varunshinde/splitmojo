@@ -137,6 +137,14 @@ export async function completeSignupAction(formData: FormData) {
   if (!token || tokenState(token) !== "valid") {
     redirect(flashUrl("/login", "error", "setup_link_invalid"));
   }
+  // Session guard: a setup link finishes the TOKEN OWNER's account. If the
+  // visitor is signed in as a different user, never run the setup inside
+  // that session — bounce back unconsumed; the page renders the
+  // log-out-and-continue interstitial instead of the form.
+  const me = await getCurrentUser().catch(() => null);
+  if (me && me.id !== token.userId) {
+    redirect(`/verify-email?token=${encodeURIComponent(raw)}`);
+  }
   if (!name) back("name_required");
   const pwError = validateNewPassword(password);
   if (pwError) back(passwordFlashCode(pwError));
@@ -154,6 +162,16 @@ export async function completeSignupAction(formData: FormData) {
     data: { name, passwordHash, emailVerifiedAt: new Date(), isPlaceholder: false },
   });
   redirect(flashUrl("/login", "notice", "account_ready"));
+}
+
+/** The verify-email interstitial's way out: end the current (wrong
+ *  account's) session, then return to the SAME setup link logged out.
+ *  The token is untouched — only the password-setting POST consumes it —
+ *  so the form the user lands on is the real one. */
+export async function signOutForSetupAction(formData: FormData) {
+  const raw = String(formData.get("token") ?? "");
+  await destroySession();
+  redirect(raw ? `/verify-email?token=${encodeURIComponent(raw)}` : "/login");
 }
 
 function signinContext(userAgent: string, geo: { city: string; region: string; country: string }, ip: string): SigninContext {

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { hashToken } from "@/lib/auth-utils";
 import { tokenState } from "@/lib/tokens";
-import { completeSignupAction } from "../auth-actions";
+import { completeSignupAction, signOutForSetupAction } from "../auth-actions";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
 
@@ -36,13 +36,36 @@ export default async function VerifyEmailPage({
       </div>
     );
   }
-  // Signed in as someone else? Say so plainly — a setup link belongs to
-  // exactly one account, and submitting here finishes THAT account, not
-  // the visitor's. (Observed in the wild: an inviter testing the flow
-  // opened the invitee's link while signed in as themselves and could
-  // not tell whose link had failed.)
+  // Signed in as someone else? The form must NOT render inside the wrong
+  // account's session: a setup link belongs to exactly one account, and
+  // submitting here would finish THAT account while the visitor is still
+  // signed in as themselves — in the wild, an inviter testing the flow
+  // opened the invitee's link in their own session and landed on a
+  // password form framed as their own account. Instead, offer the clean
+  // path: log out (the token survives — a GET never consumes it) and
+  // continue to the form as nobody.
   const me = await getCurrentUser().catch(() => null);
-  const wrongAccount = me && me.id !== token.user.id ? me : null;
+  if (me && me.id !== token.user.id) {
+    return (
+      <div className="mx-auto max-w-md py-10">
+        <Card className="p-6">
+          <h1 className="mb-1 text-2xl font-bold">This link is for a different account</h1>
+          <p className="mb-4 text-sm text-neutral-500">
+            This setup link finishes creating the account for <span className="font-medium text-neutral-700">{token.user.email}</span>.
+            You&apos;re signed in as <span className="font-medium text-neutral-700">{me.name} ({me.email})</span>, so it can&apos;t continue in this session.
+          </p>
+          <form action={signOutForSetupAction} className="space-y-3">
+            <input type="hidden" name="token" value={raw} />
+            <Button type="submit" className="w-full py-2.5">Log out and continue</Button>
+          </form>
+          <p className="mt-3 text-xs text-neutral-400">Logging out only ends this browser session — the link stays valid and will open the setup form next.</p>
+          <p className="mt-4 text-sm">
+            <Link href="/dashboard" className="font-semibold text-brand hover:underline">Stay signed in — go to your dashboard</Link>
+          </p>
+        </Card>
+      </div>
+    );
+  }
   return (
     <div className="mx-auto max-w-md py-10">
       <Card className="p-6">
@@ -50,11 +73,6 @@ export default async function VerifyEmailPage({
         <p className="mb-4 text-sm text-neutral-500">
           Your email is confirmed. Choose a password to finish creating your SplitMojo account.
         </p>
-        {wrongAccount && (
-          <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            You&apos;re signed in as {wrongAccount.name}. This link finishes setting up the account for {token.user.email} — if that isn&apos;t the account you want, don&apos;t submit; the link belongs in that inbox.
-          </div>
-        )}
         {flashText(error, "error") && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(error, "error")}</div>}
         <form action={completeSignupAction} className="space-y-3">
           <input type="hidden" name="token" value={raw} />
