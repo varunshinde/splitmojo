@@ -12,6 +12,7 @@ export const FLASH_MESSAGES = {
   invalid_email: "Please enter a valid email address.",
   signup_send_failed: "We couldn't send the setup email right now. Please try the resend option on the login page in a few minutes.",
   code_send_failed: "We couldn't email your sign-in code right now. Please try again in a few minutes.",
+  code_throttled: "Your password is correct, but we've already sent several sign-in codes today, so we can't send another one right now. Try again later, or log in from a device you've used before.",
   setup_link_invalid: "That setup link is invalid or has expired. Log in to request a new one.",
   reset_link_invalid: "That reset link is invalid or has expired. Request a new one.",
   signin_code_invalid: "That sign-in code is invalid or has expired. Please log in again.",

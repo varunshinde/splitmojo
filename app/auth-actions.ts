@@ -234,8 +234,13 @@ export async function loginAction(formData: FormData) {
     await createSession(user.id); // always a FRESH session token (no fixation)
     redirect("/dashboard");
   }
+  // The password has ALREADY verified at this point, so an honest message
+  // leaks nothing: saying "invalid credentials" here (the old behavior)
+  // sent users chasing password resets when the real problem was the
+  // code-send cap — e.g. after a domain change made a known browser look
+  // like a new device and burned the day's codes.
   if ((await checkEmailSendThrottle("device_code", email)) || (await checkEmailSendIpThrottle("device_code", ip))) {
-    backTo("/login", "invalid_credentials");
+    backTo("/login", "code_throttled");
   }
   await prisma.loginChallenge.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
   const code = generateLoginCode();
