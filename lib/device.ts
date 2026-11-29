@@ -44,6 +44,62 @@ export function hashDeviceToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
 }
 
+// --- Multi-account device-token cookie ---------------------------------------
+// One browser often serves several accounts (a shared family laptop; a
+// user testing an invite link for a second account of their own). A
+// single-slot cookie made trust ping-pong: trusting account B overwrote
+// account A's token, so A's next login was challenged again on the very
+// same browser. The cookie therefore carries one "<userId>.<token>" pair
+// per account, "~"-joined, most recent last, capped at
+// MAX_DEVICE_TOKEN_ENTRIES (oldest evicted). Cookies written before this
+// format hold one bare token; the login gate still honors it for whichever
+// account it belongs to and migrates it into the paired format on use.
+export const MAX_DEVICE_TOKEN_ENTRIES = 5;
+
+export interface DeviceTokenEntry {
+  userId: string;
+  token: string;
+}
+
+export function parseDeviceTokens(raw: string | undefined | null): DeviceTokenEntry[] {
+  if (!raw) return [];
+  const out: DeviceTokenEntry[] = [];
+  for (const part of raw.split("~")) {
+    const dot = part.indexOf(".");
+    if (dot <= 0) continue;
+    const userId = part.slice(0, dot);
+    const token = part.slice(dot + 1);
+    if (userId && token) out.push({ userId, token });
+  }
+  return out;
+}
+
+/** The pre-multi-format cookie value: one bare token, no pairs. */
+export function legacyDeviceToken(raw: string | undefined | null): string | null {
+  if (!raw || raw.includes("~") || raw.includes(".")) return null;
+  return raw;
+}
+
+export function deviceTokenFor(entries: DeviceTokenEntry[], userId: string): string | null {
+  const hit = entries.find((e) => e.userId === userId);
+  return hit ? hit.token : null;
+}
+
+export function serializeDeviceTokens(entries: DeviceTokenEntry[]): string {
+  return entries
+    .slice(-MAX_DEVICE_TOKEN_ENTRIES)
+    .map((e) => `${e.userId}.${e.token}`)
+    .join("~");
+}
+
+export function upsertDeviceToken(entries: DeviceTokenEntry[], userId: string, token: string): DeviceTokenEntry[] {
+  return [...entries.filter((e) => e.userId !== userId), { userId, token }].slice(-MAX_DEVICE_TOKEN_ENTRIES);
+}
+
+export function removeDeviceToken(entries: DeviceTokenEntry[], userId: string): DeviceTokenEntry[] {
+  return entries.filter((e) => e.userId !== userId);
+}
+
 function decodeHeader(value: string | null): string {
   if (!value) return "Unknown";
   try {

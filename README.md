@@ -105,7 +105,8 @@ tests/          Unit + DB-backed suites (auth, friends, IDOR, settlements, items
 **Auth.** Signup is passwordless: enter your email, get a setup link, choose a password.
 Login is email + password; signing in from a **new device** also requires a one-time code
 emailed to you (10-minute expiry, attempt-capped). "Trust this device" skips the code for
-90 days via a random token cookie. Sessions are hashed tokens in an `httpOnly` cookie;
+90 days via a random token cookie — one token per account, so several accounts can share
+a browser without un-trusting each other. Sessions are hashed tokens in an `httpOnly` cookie;
 logout deletes the session server-side, and a password change or reset revokes **all**
 sessions and un-trusts every device.
 
