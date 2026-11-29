@@ -13,6 +13,7 @@ import {
 } from "@/lib/device";
 import { flashUrl, passwordFlashCode, type FlashCode } from "@/lib/flash";
 import { RESET_TTL_MS, tokenExpiry, tokenState, VERIFICATION_TTL_MS } from "@/lib/tokens";
+import { issueVerificationToken } from "@/lib/email-tokens";
 import { capString, MAX_NAME_LEN } from "@/lib/validate";
 
 function backTo(path: string, code: FlashCode): never {
@@ -36,14 +37,7 @@ async function inBackground(task: () => Promise<unknown>) {
 /** Issue a fresh verification token (invalidating prior unused ones) and
  *  email the link. Returns the send result so callers can surface outages. */
 async function sendVerificationEmail(userId: string, email: string) {
-  await prisma.emailVerificationToken.updateMany({
-    where: { userId, usedAt: null },
-    data: { usedAt: new Date() },
-  });
-  const raw = generateSessionToken();
-  await prisma.emailVerificationToken.create({
-    data: { tokenHash: hashToken(raw), userId, expiresAt: tokenExpiry(VERIFICATION_TTL_MS) },
-  });
+  const raw = await issueVerificationToken(userId);
   const link = `${getAppUrl()}/verify-email?token=${raw}`;
   return sendEmail({ to: email, subject: "Verify your SplitMojo email", html: verificationEmailHtml(link) });
 }

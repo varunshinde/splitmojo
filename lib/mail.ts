@@ -73,6 +73,24 @@ export function verificationEmailHtml(link: string): string {
     <p>This link expires in 24 hours.</p>`);
 }
 
+export function friendInviteEmailHtml(inviterName: string, link: string): string {
+  return wrap("You're invited to SplitMojo", `
+    <p>${escapeHtml(inviterName)} invited you to split expenses with them on SplitMojo.</p>
+    <p>Click below to choose your password and activate your account — their friend request will be waiting for you when you arrive:</p>
+    <p><a href="${escapeHtml(link)}" style="display:inline-block;background:#1cc29f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Accept the invitation</a></p>
+    <p>Or paste this link into your browser:<br><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>
+    <p>This link expires in 24 hours. If you weren't expecting this invitation, you can ignore this email — no account will be usable until a password is set.</p>`);
+}
+
+export function groupInviteEmailHtml(inviterName: string, groupName: string, link: string): string {
+  return wrap("You're invited to a SplitMojo group", `
+    <p>${escapeHtml(inviterName)} invited you to join the group &ldquo;${escapeHtml(groupName)}&rdquo; on SplitMojo.</p>
+    <p>Click below to choose your password and activate your account — the group invitation will be waiting for you when you arrive:</p>
+    <p><a href="${escapeHtml(link)}" style="display:inline-block;background:#1cc29f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Accept the invitation</a></p>
+    <p>Or paste this link into your browser:<br><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>
+    <p>This link expires in 24 hours. If you weren't expecting this invitation, you can ignore this email — no account will be usable until a password is set.</p>`);
+}
+
 export function existingAccountEmailHtml(): string {
   return wrap("You already have an account", `
     <p>Someone (probably you) just tried to sign up for SplitMojo with this email address — but an account already exists for it.</p>
