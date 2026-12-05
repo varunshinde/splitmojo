@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { getGroupInvitations, getMyExpenses, getMyGroups, getMySettlements } from "@/lib/data";
+import { getFriendRequests, getGroupInvitations, getMyExpenses, getMyGroups, getMySettlements } from "@/lib/data";
 import { dashboardTotals, myNet, pairwiseNets } from "@/lib/balances";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { convertCurrency } from "@/lib/currency";
@@ -8,18 +8,20 @@ import { DonutChart, MonthlyBars } from "@/components/Charts";
 import { formatMoney } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card } from "@/components/ui/ui";
-import { acceptGroupInviteForm, blockUserForm, declineGroupInviteForm } from "../actions";
+import { acceptFriendForm, acceptGroupInviteForm, blockUserForm, declineFriendForm, declineGroupInviteForm } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const me = await requireUser();
   const cur = me.defaultCurrency;
-  const [expensesRaw, settlementsRaw, groups, invitations] = await Promise.all([
+  const [expensesRaw, settlementsRaw, groups, invitations, friendReq] = await Promise.all([
     getMyExpenses(me.id),
     getMySettlements(me.id),
     getMyGroups(me.id),
     getGroupInvitations(me.id),
+    getFriendRequests(me.id),
   ]);
+  const friendRequests = friendReq.incoming;
   const expenses = expensesRaw.map((e) => expenseToCurrency(e, cur));
   const settlements = settlementsRaw.map((s) => settlementToCurrency(s, cur));
   const nets = pairwiseNets(me.id, expenses, settlements);
@@ -99,6 +101,35 @@ export default async function DashboardPage() {
                     <Button type="submit" variant="ghost" className="px-3 py-1.5 text-xs text-neutral-400 hover:text-red-600">Block inviter</Button>
                   </form>
                 )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {friendRequests.length > 0 && (
+        <Card className="border-brand/40 bg-brand-light/40">
+          <h2 className="mb-2 font-semibold">
+            Friend requests
+            <span className="ml-2 rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">{friendRequests.length}</span>
+          </h2>
+          <div className="space-y-2">
+            {friendRequests.map((requester) => (
+              <div key={requester.id} className="flex flex-wrap items-center gap-3">
+                <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                  <Avatar name={requester.name} seed={requester.email} size="sm" />
+                  <span className="truncate"><strong>{requester.name}</strong> <span className="text-neutral-500">({requester.email}) wants to split expenses with you</span></span>
+                </span>
+                <form action={acceptFriendForm}>
+                  <input type="hidden" name="friendId" value={requester.id} />
+                  <input type="hidden" name="back" value="/dashboard" />
+                  <Button type="submit" className="px-3 py-1.5 text-xs">Accept</Button>
+                </form>
+                <form action={declineFriendForm}>
+                  <input type="hidden" name="friendId" value={requester.id} />
+                  <input type="hidden" name="back" value="/dashboard" />
+                  <Button type="submit" variant="secondary" className="px-3 py-1.5 text-xs">Decline</Button>
+                </form>
               </div>
             ))}
           </div>

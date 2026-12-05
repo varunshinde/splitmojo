@@ -157,6 +157,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 {delta === 0 ? "not involved" : delta > 0 ? `owes you ${formatMoney(delta, h.expense.currency)}` : `you owe ${formatMoney(-delta, h.expense.currency)}`}
               </span>;
             })()}
+            {!h.expense.voidedAt && <Link className="text-sm font-medium text-brand hover:underline" href={`/expenses/${h.expense.id}/edit`}>Edit</Link>}
             {h.expense.receiptId && <Link className="text-sm font-medium text-brand hover:underline" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
           </Card>
         ) : (

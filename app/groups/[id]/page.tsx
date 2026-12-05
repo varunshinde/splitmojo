@@ -9,7 +9,7 @@ import { formatMoney } from "@/lib/format";
 import { computeBalances, computeSimplifiedDebts } from "@/lib/debt";
 import { convertCurrency } from "@/lib/currency";
 import { hasProAccess } from "@/lib/pro";
-import { acceptGroupInviteForm, addGroupExpenseForm, addGroupMemberForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, grantTripPassForm, leaveGroupForm, recordSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, voidSettlementForm } from "../../actions";
+import { acceptGroupInviteForm, addGroupExpenseForm, addGroupMemberForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, deleteExpenseForm, grantTripPassForm, leaveGroupForm, recordSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, restoreExpenseForm, voidSettlementForm } from "../../actions";
 import { SpendingCharts } from "@/components/Charts";
 import { CategorySelect } from "@/components/CategorySelect";
 import { Avatar } from "@/components/Avatar";
@@ -149,6 +149,20 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 <div className="text-sm text-neutral-500">Paid by {e.paidBy.name} · {e.date.toISOString().slice(0, 10)} · splits: {e.splits.map((s) => `${nameOf(s.userId)} ${formatMoney(s.amountOwedInCents, e.currency)}`).join(", ")}{e.voidedAt ? ` · voided by ${e.voidedById ? nameOf(e.voidedById) : "a participant"} on ${e.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
                 {e.notes && <div className="text-sm text-neutral-500">📝 {e.notes}</div>}
                 {e.receiptId && <Link className="text-sm font-medium text-brand hover:underline" href={`/receipts/${e.id}`}>Receipt / itemize</Link>}
+                <div className="mt-1 flex items-center gap-3 text-sm">
+                  {!e.voidedAt && <Link className="font-medium text-brand hover:underline" href={`/expenses/${e.id}/edit`}>Edit</Link>}
+                  {!e.voidedAt ? (
+                    <form action={deleteExpenseForm}>
+                      <input type="hidden" name="expenseId" value={e.id} />
+                      <button type="submit" className="font-medium text-red-600 hover:underline">Void</button>
+                    </form>
+                  ) : e.paidById === me.id ? (
+                    <form action={restoreExpenseForm}>
+                      <input type="hidden" name="expenseId" value={e.id} />
+                      <button type="submit" className="font-medium text-brand hover:underline">Restore</button>
+                    </form>
+                  ) : null}
+                </div>
               </Card>
             ))}
           </div>

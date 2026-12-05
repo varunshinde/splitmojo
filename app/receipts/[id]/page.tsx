@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getMyExpense } from "@/lib/data";
@@ -38,6 +39,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       {flashText(sp.error, "error") && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
       <p className="text-sm text-neutral-500">
         {formatMoney(expense.amountInCents, expense.currency)} · paid by {nameOf(expense.paidById)} · {expense.date.toISOString().slice(0, 10)}
+        {!expense.voidedAt && <> · <Link className="font-medium text-brand hover:underline" href={`/expenses/${expense.id}/edit`}>Edit expense</Link></>}
       </p>
       {expense.voidedAt && (
         <div className="rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
