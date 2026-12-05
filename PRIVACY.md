@@ -57,6 +57,9 @@ run ads.
 - **With service providers that run the app:** Vercel (hosting and receipt
   file storage), Neon (database), and Resend (sending sign-in, verification,
   and alert emails). Each receives only what it needs to do its job.
+- **With administrators.** The site operator's admin panel can view account
+  and content data to run, secure, and support the service. Every change an
+  administrator makes is recorded in an audit log.
 - **For legal reasons.** We may disclose information if required by law, or to
   protect the security of the service and its users.
 - **Never for marketing.** No sale, no rental, no ad networks.

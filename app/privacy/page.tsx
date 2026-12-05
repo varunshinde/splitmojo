@@ -114,6 +114,11 @@ export default function PrivacyPage() {
                 and alert emails). Each receives only what it needs to do its job.
               </li>
               <li>
+                <strong>With administrators.</strong> The site operator&apos;s admin panel can view
+                account and content data to run, secure, and support the service. Every change an
+                administrator makes is recorded in an audit log.
+              </li>
+              <li>
                 <strong>For legal reasons.</strong> We may disclose information if required by law,
                 or to protect the security of the service and its users.
               </li>

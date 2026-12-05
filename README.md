@@ -228,6 +228,34 @@ DB suites require `DATABASE_URL`, run against the dev database, and clean up aft
 
 ---
 
+## 🛠️ Admin panel
+
+Users with the `isAdmin` flag get an **Admin** section at `/admin` (everyone
+else gets a 404 — there is no separate admin login; the flag unlocks the
+panel on a normal account). Grant it directly in the database, e.g.
+`UPDATE "User" SET "isAdmin" = true WHERE "email" = 'you@example.com';`
+
+- **Overview** — user/group/expense totals, 30-day signup & expense charts,
+  active users, live sessions, receipt storage, expense volume by currency,
+  and the top failing sign-in IPs.
+- **Users** — search and filter every account; per-user controls: grant/remove
+  Pro or admin, verify an email, resend verification, send a password reset,
+  sign out everywhere, remove trusted devices, suspend (blocks login after
+  password verification and kills live sessions), and delete (tombstones the
+  account, like self-service deletion; requires typing the account's email).
+- **Groups** — browse and inspect any group; remove members; delete a group
+  (requires typing its exact name).
+- **Activity & Security** — the platform-wide activity feed, sign-in attempt
+  analytics, most-targeted emails, and top failing IPs.
+- **Feature flags** — manage the per-user rollout lists in `FeatureFlag`.
+- **Audit log** — every mutating admin action is recorded (who, what, target,
+  IP, timestamp) in `AdminAuditLog`, and the trail survives account deletions.
+
+Safety rails: an admin cannot suspend, demote, or delete their own account,
+and suspended accounts (including admins) lose access immediately.
+
+---
+
 ## 📄 License
 
 [MIT](LICENSE)
