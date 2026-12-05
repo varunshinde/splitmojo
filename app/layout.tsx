@@ -54,6 +54,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <div className="truncate text-xs text-neutral-500">{user.email}</div>
                       </div>
                       <Link href="/settings" className="block rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100">Settings</Link>
+                      {user.isAdmin && (
+                        <Link href="/admin" className="block rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:bg-brand-light">Admin panel</Link>
+                      )}
                       <Link href="/activity" className="block rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100">Activity</Link>
                       <form action={logoutAction}>
                         <button type="submit" className="w-full rounded-lg px-2 py-1.5 text-left text-sm text-red-600 hover:bg-red-50">Log out</button>
@@ -63,7 +66,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </div>
               </div>
               <div className="border-t border-neutral-100 px-3 py-1.5 md:hidden">
-                <NavLinks />
+                <NavLinks isAdmin={user.isAdmin} />
               </div>
             </header>
             <div className="mx-auto flex max-w-6xl gap-6 p-4">
@@ -75,7 +78,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                     <div className="truncate text-xs text-neutral-500">{user.isPro ? "Pro account" : "Free account"}</div>
                   </div>
                 </div>
-                <NavLinks vertical />
+                <NavLinks vertical isAdmin={user.isAdmin} />
               </aside>
               <main className="min-w-0 flex-1">{children}</main>
             </div>

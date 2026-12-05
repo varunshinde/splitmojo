@@ -54,13 +54,13 @@ async function inBackground(task: () => Promise<unknown>) {
 
 /** Issue a fresh verification token (invalidating prior unused ones) and
  *  email the link. Returns the send result so callers can surface outages. */
-async function sendVerificationEmail(userId: string, email: string) {
+export async function sendVerificationEmail(userId: string, email: string) {
   const raw = await issueVerificationToken(userId);
   const link = `${getAppUrl()}/verify-email?token=${raw}`;
   return sendEmail({ to: email, subject: "Verify your SplitMojo email", html: verificationEmailHtml(link) });
 }
 
-async function sendResetEmail(userId: string, email: string) {
+export async function sendResetEmail(userId: string, email: string) {
   await prisma.passwordResetToken.updateMany({
     where: { userId, usedAt: null },
     data: { usedAt: new Date() },
@@ -233,6 +233,13 @@ export async function loginAction(formData: FormData) {
   // account is unverified (revealing it earlier would be an oracle).
   if (!user.emailVerifiedAt) {
     redirect(flashUrl("/login", "error", "unverified", "&unverified=1"));
+  }
+  // Suspension is revealed only after the password verifies (same oracle
+  // rule as the unverified branch above) and is NOT recorded as a success:
+  // a suspended account must not clear its failure counters or reach the
+  // device gate.
+  if (user.isSuspended) {
+    backTo("/login", "account_suspended");
   }
   await recordAttempt("login", email, ip, true); // success clears the failure counter
   // --- Device gate (N1) -----------------------------------------------------

@@ -27,6 +27,10 @@ model User {
   // link. Login is blocked while null (for accounts with a password).
   emailVerifiedAt          DateTime?
   isPro                    Boolean        @default(false)
+  // Admin panel access (granted manually; see lib/admin.ts). Suspended
+  // accounts are blocked at login after password verification.
+  isAdmin                  Boolean        @default(false)
+  isSuspended              Boolean        @default(false)
   receiptStorageUsedBytes  BigInt         @default(0)
   receiptStorageQuotaBytes BigInt         @default(10737418240) // 10 GiB
   defaultCurrency          String         @default("USD")
@@ -367,4 +371,21 @@ model Activity {
   subject   User?    @relation("ActivitySubject", fields: [subjectId], references: [id], onDelete: SetNull)
 
   @@index([groupId, createdAt])
+}
+
+// Every mutating action taken in the admin panel is recorded here. No FK to
+// User on purpose: the audit trail must survive deletion of any account,
+// including the admin's own.
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  adminId    String
+  action     String
+  targetType String
+  targetId   String?
+  details    Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([adminId, createdAt])
 }

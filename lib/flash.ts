@@ -7,6 +7,7 @@
 export const FLASH_MESSAGES = {
   // --- errors ---
   invalid_credentials: "Invalid email or password.",
+  account_suspended: "This account has been suspended. If you believe this is a mistake, please contact the site administrator.",
   too_many_attempts: "Too many attempts. Please wait a while and try again.",
   name_required: "Please enter your name.",
   invalid_email: "Please enter a valid email address.",

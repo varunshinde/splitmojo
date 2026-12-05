@@ -12,11 +12,12 @@ const ITEMS = [
   { href: "/settings", label: "Settings" },
 ];
 
-export function NavLinks({ vertical = false }: { vertical?: boolean }) {
+export function NavLinks({ vertical = false, isAdmin = false }: { vertical?: boolean; isAdmin?: boolean }) {
   const pathname = usePathname();
+  const items = isAdmin ? [...ITEMS, { href: "/admin", label: "Admin" }] : ITEMS;
   return (
     <nav className={clsx(vertical ? "flex flex-col gap-1" : "flex flex-wrap gap-1")}>
-      {ITEMS.map((item) => {
+      {items.map((item) => {
         const active = pathname === item.href || pathname.startsWith(item.href + "/");
         return (
           <Link
