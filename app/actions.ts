@@ -162,9 +162,17 @@ export async function declineFriendForm(formData: FormData) {
   const friendship = await findFriendship(me.id, friendId);
   if (friendship && friendship.status === "PENDING" && friendship.requestedById === friendId) {
     await prisma.friendship.delete({ where: { id: friendship.id } });
+    // Per Varun's decision (Dec 2026): declining does NOT void or change
+    // any expenses already split while the request was pending — they
+    // stand exactly as recorded. The requester only gets an activity
+    // note that the request was declined.
+    await prisma.activity.create({
+      data: { groupId: null, userId: me.id, type: "friend_request_declined", subjectId: friendId, message: "A friend request was declined", data: {} },
+    });
   }
   revalidatePath("/friends");
   revalidatePath("/dashboard");
+  revalidatePath("/activity");
   redirect(formData.get("back") ? safeBackPath(formData.get("back")) : "/friends");
 }
 
@@ -396,6 +404,8 @@ interface CreateExpenseInput {
   date: Date;
   notes: string | null;
   participantIds: string[]; // split participants (may exclude the payer)
+  splitMode?: "equal" | "exact" | "percentage" | "shares";
+  splitValues?: Record<string, number>; // per-user: exact cents | percentage | share weight
 }
 
 async function createExpense(meId: string, input: CreateExpenseInput) {
@@ -413,9 +423,13 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
     if (!members.some((m) => m.userId === meId)) throw new Error("you are not a member of this group");
     allowedIds = new Set(members.map((m) => m.userId));
   } else {
-    // Friend expense: participants must be me or my ACCEPTED friends (F1) —
-    // a pending request grants no right to put someone in debt.
-    const friendships = await prisma.friendship.findMany({ where: { status: "ACCEPTED", OR: [{ userAId: meId }, { userBId: meId }] } });
+    // Friend expense: participants must be me, my ACCEPTED friends, or a
+    // PENDING request in either direction (Splitwise model, adopted
+    // Dec 2026: a pending request no longer blocks splitting — the other
+    // person can accept whenever, and declining does NOT erase expenses
+    // already recorded; it only ends the request). Strangers (no
+    // friendship row) and BLOCKED rows grant no rights.
+    const friendships = await prisma.friendship.findMany({ where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: meId }, { userBId: meId }] } });
     allowedIds = new Set([meId, ...friendships.map((f) => (f.userAId === meId ? f.userBId : f.userAId))]);
   }
   for (const id of [...input.participantIds, input.paidById]) {
@@ -436,7 +450,17 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
       }
     }
   }
-  const splits = computeSplit(input.amountInCents, "equal", [...new Set(input.participantIds)]);
+  const uniqueParticipants = [...new Set(input.participantIds)];
+  const mode = input.splitMode ?? "equal";
+  const values = input.splitValues ?? {};
+  const payload = mode === "exact"
+    ? uniqueParticipants.map((userId) => ({ userId, amountOwedInCents: values[userId] ?? 0 }))
+    : mode === "percentage"
+      ? uniqueParticipants.map((userId) => ({ userId, percentage: values[userId] ?? 0 }))
+      : mode === "shares"
+        ? uniqueParticipants.map((userId) => ({ userId, shares: values[userId] ?? 1 }))
+        : uniqueParticipants;
+  const splits = computeSplit(input.amountInCents, mode, payload);
   const expense = await prisma.expense.create({
     data: {
       groupId: input.groupId, description: input.description.trim(), amountInCents: input.amountInCents,
@@ -464,6 +488,13 @@ export async function addExpenseForm(formData: FormData) {
   if (participantIds.length === 0) {
     redirect(flashUrl("/expenses/new", "error", "pick_participant"));
   }
+  const splitMode = (String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares");
+  const splitValues: Record<string, number> = {};
+  for (const pid of participantIds) {
+    if (splitMode === "exact") splitValues[pid] = Math.round(parseFloat(String(formData.get(`exact_${pid}`) ?? "0")) * 100) || 0;
+    else if (splitMode === "percentage") splitValues[pid] = parseInt(String(formData.get(`pct_${pid}`) ?? "0"), 10) || 0;
+    else if (splitMode === "shares") splitValues[pid] = parseInt(String(formData.get(`share_${pid}`) ?? "1"), 10) || 1;
+  }
   const expense = await createExpense(me.id, {
     groupId,
     description: String(formData.get("description") ?? ""),
@@ -474,6 +505,8 @@ export async function addExpenseForm(formData: FormData) {
     date: parseDate(formData.get("date")),
     notes: String(formData.get("notes") ?? "").trim() || null,
     participantIds,
+    splitMode,
+    splitValues,
   });
   revalidatePath("/dashboard");
   if (expense.groupId) redirect(`/groups/${expense.groupId}`);
@@ -490,13 +523,15 @@ export async function addGroupExpenseForm(formData: FormData) {
   const participantIds = formData.getAll("participantIds").map(String).filter((id) => memberIds.has(id));
   const paidById = String(formData.get("paidById") ?? me.id);
   if (!memberIds.has(paidById)) throw new Error("payer must be a group member");
-  const mode = (String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage");
+  const mode = (String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares");
   const amountInCents = parseAmountToCents(formData.get("amount"));
   const payload = mode === "exact"
     ? participantIds.map((userId) => ({ userId, amountOwedInCents: Math.round(parseFloat(String(formData.get(`exact_${userId}`) ?? "0")) * 100) }))
     : mode === "percentage"
       ? participantIds.map((userId) => ({ userId, percentage: parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) }))
-      : participantIds;
+      : mode === "shares"
+        ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
+        : participantIds;
   const splits = computeSplit(amountInCents, mode, payload);
   const expense = await prisma.expense.create({
     data: {
@@ -558,7 +593,7 @@ export async function editExpenseForm(formData: FormData) {
       for (const m of members) allowed.add(m.userId);
     } else {
       const rows = await prisma.friendship.findMany({
-        where: { status: "ACCEPTED", OR: [{ userAId: me.id }, { userBId: me.id }] },
+        where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
         select: { userAId: true, userBId: true },
       });
       for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
@@ -568,12 +603,14 @@ export async function editExpenseForm(formData: FormData) {
     if (participantIds.length === 0) {
       redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "pick_participant"));
     }
-    const mode = String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage";
+    const mode = String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares";
     const payload = mode === "exact"
       ? participantIds.map((userId) => ({ userId, amountOwedInCents: Math.round(parseFloat(String(formData.get(`exact_${userId}`) ?? "0")) * 100) }))
       : mode === "percentage"
         ? participantIds.map((userId) => ({ userId, percentage: parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) }))
-        : participantIds;
+        : mode === "shares"
+          ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
+          : participantIds;
     const splits = computeSplit(amountInCents, mode, payload);
     await prisma.$transaction([
       prisma.expense.update({
@@ -970,7 +1007,19 @@ export async function rejectVoidSettlementForm(formData: FormData) {
 export async function settleFriendForm(formData: FormData) {
   const me = await requireUser();
   const friendId = String(formData.get("friendId") ?? "");
-  if (!(await areFriends(me.id, friendId))) throw new Error("not your friend");
+  // Accepted friends can always settle. A pending friend can settle once
+  // the pair shares an expense (the same gate as the friend page).
+  if (!(await areFriends(me.id, friendId))) {
+    const f = await findFriendship(me.id, friendId);
+    const shared = f?.status === "PENDING" ? await prisma.expense.findFirst({
+      where: { OR: [
+        { paidById: me.id, splits: { some: { userId: friendId } } },
+        { paidById: friendId, splits: { some: { userId: me.id } } },
+      ] },
+      select: { id: true },
+    }) : null;
+    if (!shared) throw new Error("not your friend");
+  }
   const expenses = await prisma.expense.findMany({
     where: { OR: [
       { paidById: me.id, splits: { some: { userId: friendId } } },

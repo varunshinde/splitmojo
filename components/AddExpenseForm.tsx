@@ -5,7 +5,7 @@ import { Avatar } from "./Avatar";
 import { CategorySelect } from "./CategorySelect";
 import { Button, Input, Label, selectClass } from "./ui/ui";
 
-interface Person { id: string; name: string; email?: string; isPlaceholder?: boolean }
+interface Person { id: string; name: string; email?: string; isPlaceholder?: boolean; pending?: boolean }
 interface GroupOpt { id: string; name: string; baseCurrency: string; members: Person[] }
 
 export function AddExpenseForm({
@@ -21,6 +21,7 @@ export function AddExpenseForm({
   const [friendIds, setFriendIds] = useState<string[]>(preselectedFriendId ? [preselectedFriendId] : []);
   const [paidById, setPaidById] = useState(me.id);
   const [participants, setParticipants] = useState<string[] | null>(null); // null = "everyone involved"
+  const [mode, setMode] = useState<"equal" | "exact" | "percentage" | "shares">("equal");
 
   const group = groups.find((g) => g.id === groupId);
   const involved: Person[] = useMemo(() => {
@@ -59,7 +60,7 @@ export function AddExpenseForm({
                 <input type="checkbox" checked={friendIds.includes(f.id)} onChange={() => { setFriendIds(toggleIn(friendIds, f.id)); setParticipants(null); }} className="h-4 w-4 accent-[#1cc29f]" />
                 <Avatar name={f.name} seed={f.email} size="sm" />
                 <span className="font-medium">{f.name}</span>
-                <span className="truncate text-xs text-neutral-500">{f.email}{f.isPlaceholder ? " · invited" : ""}</span>
+                <span className="truncate text-xs text-neutral-500">{f.email}{f.isPlaceholder ? " · invited" : ""}{f.pending ? " · request pending — you can split now" : ""}</span>
               </label>
             ))}
           </div>
@@ -82,19 +83,39 @@ export function AddExpenseForm({
       <div><Label htmlFor="category">Category</Label><CategorySelect id="category" /></div>
 
       <div>
-        <Label>Split equally between</Label>
+        <Label htmlFor="mode">How to split</Label>
+        <select id="mode" name="mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className={`${selectClass} w-full`}>
+          <option value="equal">Equally</option>
+          <option value="exact">Exact amounts (unequal)</option>
+          <option value="percentage">By percentage</option>
+          <option value="shares">By shares (e.g. a couple counts as 2)</option>
+        </select>
+      </div>
+
+      <div>
+        <Label>{mode === "equal" ? "Split equally between" : "Split between"}</Label>
         <div className="space-y-1.5">
           {involved.map((p) => (
-            <label key={p.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 hover:border-brand">
-              <input type="checkbox" name="participantIds" value={p.id} checked={splitWith.includes(p.id)}
-                onChange={() => setParticipants(toggleIn(splitWith, p.id))} className="h-4 w-4 accent-[#1cc29f]" />
-              <Avatar name={p.name} seed={p.email} size="sm" />
-              <span className="font-medium">{p.id === me.id ? "You" : p.name}</span>
-              {p.id === effectivePayer && <span className="text-xs text-neutral-400">(paid)</span>}
-            </label>
+            <div key={p.id} className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2">
+              <label className="flex flex-1 cursor-pointer items-center gap-2">
+                <input type="checkbox" name="participantIds" value={p.id} checked={splitWith.includes(p.id)}
+                  onChange={() => setParticipants(toggleIn(splitWith, p.id))} className="h-4 w-4 accent-[#1cc29f]" />
+                <Avatar name={p.name} seed={p.email} size="sm" />
+                <span className="font-medium">{p.id === me.id ? "You" : p.name}</span>
+                {p.id === effectivePayer && <span className="text-xs text-neutral-400">(paid)</span>}
+              </label>
+              {mode === "exact" && splitWith.includes(p.id) && <Input name={`exact_${p.id}`} type="number" step="0.01" min="0" placeholder="$ owed" className="w-28" />}
+              {mode === "percentage" && splitWith.includes(p.id) && <Input name={`pct_${p.id}`} type="number" min="0" max="100" placeholder="% " className="w-24" />}
+              {mode === "shares" && splitWith.includes(p.id) && <Input name={`share_${p.id}`} type="number" min="1" max="1000" defaultValue={1} className="w-24" aria-label={`Shares for ${p.name}`} />}
+            </div>
           ))}
         </div>
-        <p className="mt-1 text-xs text-neutral-400">Uncheck the payer to record an expense they covered entirely for others.</p>
+        <p className="mt-1 text-xs text-neutral-400">
+          {mode === "equal" && "Uncheck the payer to record an expense they covered entirely for others."}
+          {mode === "exact" && "Enter what each person owes — the amounts must add up to the total."}
+          {mode === "percentage" && "Percentages must add up to 100."}
+          {mode === "shares" && "Weights: 1 is a normal share — use 2 for a couple, or weight rent by nights stayed."}
+        </p>
       </div>
 
       <div><Label htmlFor="notes">Notes (optional)</Label><Input id="notes" name="notes" maxLength={1000} /></div>

@@ -21,6 +21,20 @@ export async function getFriends(userId: string) {
     .map((f) => (f.userAId === userId ? f.userB : f.userA));
 }
 
+/** People I can split a friend expense with: ACCEPTED friends plus
+ *  PENDING requests in either direction (Splitwise model — a pending
+ *  request no longer blocks splitting; acceptance can happen whenever).
+ *  BLOCKED rows are excluded. `pending` flags rows not yet accepted. */
+export async function getSplittableFriends(userId: string) {
+  const friendships = await getFriendships(userId);
+  return friendships
+    .filter((f) => f.status === "ACCEPTED" || f.status === "PENDING")
+    .map((f) => ({
+      user: f.userAId === userId ? f.userB : f.userA,
+      pending: f.status === "PENDING",
+    }));
+}
+
 /** Pending friend requests, split by direction (F1). */
 export async function getFriendRequests(userId: string) {
   const friendships = await getFriendships(userId);

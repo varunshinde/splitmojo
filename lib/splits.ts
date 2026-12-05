@@ -49,9 +49,34 @@ export function percentageSplit(totalInCents: number, parts: { userId: string; p
   return shares;
 }
 
-export function computeSplit(totalInCents: number, mode: "equal" | "exact" | "percentage", payload: unknown): SplitShare[] {
+/** Shares split. Each person carries a positive integer weight (a couple
+ *  counting as 2, rent weighted by nights stayed, ...). Floor each
+ *  proportional share; remainder cents go 1c each to the FIRST
+ *  participants, in order — same rounding policy as percentageSplit. */
+export function sharesSplit(totalInCents: number, parts: { userId: string; shares: number }[]): SplitShare[] {
+  assertIntCents(totalInCents, "total");
+  if (parts.length === 0) throw new Error("at least one participant is required");
+  for (const p of parts) {
+    if (!Number.isInteger(p.shares) || p.shares < 1 || p.shares > 1000) {
+      throw new Error(`each share weight must be an integer between 1 and 1000 (got ${p.shares})`);
+    }
+  }
+  const weightSum = parts.reduce((a, p) => a + p.shares, 0);
+  const shares = parts.map((p) => ({
+    userId: p.userId,
+    amountOwedInCents: Math.floor((totalInCents * p.shares) / weightSum),
+  }));
+  let remainder = totalInCents - shares.reduce((a, s) => a + s.amountOwedInCents, 0);
+  for (let i = 0; remainder > 0 && shares.length > 0; i = (i + 1) % shares.length) {
+    shares[i].amountOwedInCents += 1; remainder -= 1;
+  }
+  return shares;
+}
+
+export function computeSplit(totalInCents: number, mode: "equal" | "exact" | "percentage" | "shares", payload: unknown): SplitShare[] {
   if (mode === "equal") return equalSplit(totalInCents, payload as string[]);
   if (mode === "exact") return exactSplit(totalInCents, payload as SplitShare[]);
+  if (mode === "shares") return sharesSplit(totalInCents, payload as { userId: string; shares: number }[]);
   return percentageSplit(totalInCents, payload as { userId: string; percentage: number }[]);
 }
 
