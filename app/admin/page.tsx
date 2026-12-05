@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/admin";
 import { getAdminOverview } from "@/lib/admin-stats";
+import { runCleanupForm } from "./actions";
 import { DailyActivityChart } from "@/components/AdminCharts";
 import { Card, BalanceText } from "@/components/ui/ui";
 
@@ -119,6 +120,68 @@ export default async function AdminOverviewPage() {
             </Link>
           </Card>
         </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="p-4">
+          <h2 className="mb-3 text-sm font-semibold text-ink">Signups by country</h2>
+          <ul className="space-y-2">
+            {o.geo.signupsByCountry.map((r) => (
+              <li key={r.country} className="flex items-center justify-between text-sm">
+                <span className="text-neutral-600">{r.country}</span>
+                <span className="font-medium">{r.count} users</span>
+              </li>
+            ))}
+            {o.geo.signupsByCountry.length === 0 && <li className="text-sm text-neutral-500">No geo data yet — it fills in as people sign up.</li>}
+          </ul>
+          <h2 className="mb-3 mt-5 text-sm font-semibold text-ink">Active last 30 days, by last-login country</h2>
+          <ul className="space-y-2">
+            {o.geo.activeByCountry.map((r) => (
+              <li key={r.country} className="flex items-center justify-between text-sm">
+                <span className="text-neutral-600">{r.country}</span>
+                <span className="font-medium">{r.count} users</span>
+              </li>
+            ))}
+            {o.geo.activeByCountry.length === 0 && <li className="text-sm text-neutral-500">No logins stamped yet.</li>}
+          </ul>
+        </Card>
+
+        <Card className="p-4">
+          <h2 className="mb-3 text-sm font-semibold text-ink">Top cities (last login, 30d)</h2>
+          <ul className="space-y-2">
+            {o.geo.topCities.map((r) => (
+              <li key={`${r.city}-${r.region}-${r.country}`} className="flex items-center justify-between text-sm">
+                <span className="text-neutral-600">{r.city}, {r.region} · {r.country}</span>
+                <span className="font-medium">{r.count}</span>
+              </li>
+            ))}
+            {o.geo.topCities.length === 0 && <li className="text-sm text-neutral-500">No city data yet.</li>}
+          </ul>
+          <p className="mt-3 text-xs text-neutral-400">Filter the user list by country from the Users tab to narrow any of this down.</p>
+        </Card>
+
+        <Card className="p-4">
+          <h2 className="mb-3 text-sm font-semibold text-ink">Database hygiene</h2>
+          <ul className="space-y-2 text-sm">
+            <li className="flex items-center justify-between">
+              <span className="text-neutral-600">Unclaimed bogus-style signups</span>
+              <span className={o.geo.unclaimedSignups > 0 ? "font-semibold text-amber-600" : "font-medium"}>{o.geo.unclaimedSignups}</span>
+            </li>
+            <li className="flex items-center justify-between">
+              <span className="text-neutral-600">Open feedback</span>
+              <span className="font-medium">{o.geo.openFeedback}</span>
+            </li>
+          </ul>
+          <p className="mt-3 text-xs text-neutral-400">
+            A nightly cleanup deletes unclaimed signups older than 7 days (never anyone with expenses, friends, or groups) and prunes login attempts older than 90 days.
+          </p>
+          <form action={runCleanupForm} className="mt-3">
+            <button type="submit" className="text-sm font-medium text-brand-dark hover:underline">Run cleanup now →</button>
+          </form>
+          <Link href="/admin/feedback" className="mt-2 inline-block text-sm text-brand-dark hover:underline">
+            Open the feedback inbox →
+          </Link>
+        </Card>
       </div>
     </div>
   );

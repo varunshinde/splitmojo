@@ -19,10 +19,11 @@ No ads, no daily limits, no premium paywall on the basics.
 
 ## ✨ Features
 
-- **Groups & friends** — roommates, trips, teams, family. Add friends by email (they approve the request); invite people to groups before they even sign up — their share is waiting when they join. Friend requests reach existing users by email and surface on their dashboard — no push-notification infrastructure, just one query at page load.
+- **Groups & friends** — roommates, trips, teams, family. Add friends by email and start splitting with them right away — no waiting for them to accept the request (they can accept whenever, and declining never erases expenses already recorded). Invite people to groups before they even sign up — their share is waiting when they join. Friend requests reach existing users by email and surface on their dashboard — no push-notification infrastructure, just one query at page load.
+- **Feedback built in** — a Feedback link in the nav: tell us about a bug or an idea in up to 1,000 characters; it lands in the admin inbox.
 - **Every expense is editable** — fix a typo, change the amount, re-split it: any participant can edit from the group page, the friend page, or the receipt page. Itemized expenses keep their amounts on the receipt page, where the itemization owns them.
 - **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
-- **Splits that fit the bill** — equal, exact amounts, percentages, or shares, across 100+ currencies.
+- **Splits that fit the bill** — equal, exact amounts, percentages, or shares (weights — a couple counts as 2, rent by nights stayed), available in every add/edit form, across 100+ currencies.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
 - **Settle up you can trust** — a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.
 - **Receipt scanning built in** — snap the bill and free, on-device OCR reads the line items (the photo never leaves the browser for scanning). Assign each line to whoever had it; tax/tip splits automatically.
@@ -239,8 +240,15 @@ panel on a normal account). Grant it directly in the database, e.g.
 
 - **Overview** — user/group/expense totals, 30-day signup & expense charts,
   active users, live sessions, receipt storage, expense volume by currency,
-  and the top failing sign-in IPs.
-- **Users** — search and filter every account; per-user controls: grant/remove
+  and the top failing sign-in IPs. Plus geo analytics (signups by country,
+  active users by last-login country, top cities — stamped from the
+  platform's IP-geo headers at signup and login, no tracking scripts) and
+  database hygiene: a count of unclaimed bogus-style signups, with a nightly
+  cleanup (Vercel cron) that deletes never-claimed signups older than 7 days
+  and prunes login attempts older than 90 days. Disposable temp-mail
+  domains are blocked at signup.
+- **Users** — search and filter every account (including by signup
+  country); per-user controls: grant/remove
   Pro or admin, verify an email, resend verification, send a password reset,
   sign out everywhere, remove trusted devices, suspend (blocks login after
   password verification and kills live sessions), and delete (tombstones the
@@ -250,6 +258,8 @@ panel on a normal account). Grant it directly in the database, e.g.
 - **Activity & Security** — the platform-wide activity feed, sign-in attempt
   analytics, most-targeted emails, and top failing IPs.
 - **Feature flags** — manage the per-user rollout lists in `FeatureFlag`.
+- **Feedback** — the in-app feedback inbox (Bug / Idea / Other), with
+  resolve/reopen.
 - **Audit log** — every mutating admin action is recorded (who, what, target,
   IP, timestamp) in `AdminAuditLog`, and the trail survives account deletions.
 

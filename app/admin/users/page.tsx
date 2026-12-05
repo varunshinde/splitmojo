@@ -37,15 +37,25 @@ export function UserBadges({ u }: { u: { isAdmin: boolean; isPro: boolean; isSus
 export default async function AdminUsersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; filter?: string; page?: string; notice?: string }>;
+  searchParams: Promise<{ q?: string; filter?: string; page?: string; notice?: string; country?: string }>;
 }) {
   await requireAdmin();
   const sp = await searchParams;
   const q = (sp.q ?? "").trim();
   const filterKey = sp.filter && FILTERS[sp.filter] ? sp.filter : "all";
   const page = Math.max(1, Number(sp.page ?? "1") || 1);
+  const country = (sp.country ?? "").trim().slice(0, 8);
+
+  const countries = await prisma.user.groupBy({
+    by: ["signupCountry"],
+    where: { signupCountry: { notIn: ["", "Unknown"] } },
+    _count: { _all: true },
+    orderBy: { _count: { signupCountry: "desc" } },
+    take: 50,
+  });
 
   const where: Record<string, unknown> = { ...FILTERS[filterKey].where };
+  if (country) where.signupCountry = country;
   if (q) {
     where.OR = [
       { name: { contains: q, mode: "insensitive" } },
@@ -65,7 +75,7 @@ export default async function AdminUsersPage({
   ]);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const qs = (over: Record<string, string>) => {
-    const p = new URLSearchParams({ q, filter: filterKey, page: String(page), ...over });
+    const p = new URLSearchParams({ q, filter: filterKey, page: String(page), country, ...over });
     return `/admin/users?${p.toString()}`;
   };
 
@@ -84,6 +94,12 @@ export default async function AdminUsersPage({
             <option key={key} value={key}>{f.label}</option>
           ))}
         </select>
+        <select name="country" defaultValue={country} className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm" aria-label="Filter by signup country">
+          <option value="">All countries</option>
+          {countries.map((c) => (
+            <option key={c.signupCountry} value={c.signupCountry}>{c.signupCountry} ({c._count._all})</option>
+          ))}
+        </select>
         <Button type="submit" variant="secondary">Search</Button>
       </form>
 
@@ -93,6 +109,7 @@ export default async function AdminUsersPage({
             <tr className="border-b border-neutral-200 text-left text-xs uppercase tracking-wide text-neutral-500">
               <th className="px-4 py-3 font-medium">User</th>
               <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium">Location</th>
               <th className="px-4 py-3 font-medium">Joined</th>
               <th className="px-4 py-3 text-right font-medium">Groups</th>
               <th className="px-4 py-3 text-right font-medium">Expenses</th>
@@ -107,6 +124,10 @@ export default async function AdminUsersPage({
                   <div className="text-xs text-neutral-500">{u.email}</div>
                 </td>
                 <td className="px-4 py-3"><UserBadges u={u} /></td>
+                <td className="px-4 py-3 text-neutral-600">
+                  {u.lastLoginCity && u.lastLoginCity !== "Unknown" ? `${u.lastLoginCity}, ${u.lastLoginCountry}` : u.signupCountry && u.signupCountry !== "Unknown" ? u.signupCountry : "—"}
+                  {u.lastLoginAt && <div className="text-xs text-neutral-400">last login {u.lastLoginAt.toISOString().slice(0, 10)}</div>}
+                </td>
                 <td className="px-4 py-3 text-neutral-600">{u.createdAt.toISOString().slice(0, 10)}</td>
                 <td className="px-4 py-3 text-right text-neutral-600">{u._count.memberships}</td>
                 <td className="px-4 py-3 text-right text-neutral-600">{u._count.paidExpenses}</td>
@@ -114,7 +135,7 @@ export default async function AdminUsersPage({
               </tr>
             ))}
             {users.length === 0 && (
-              <tr><td colSpan={6} className="px-4 py-6 text-center text-neutral-500">No users match.</td></tr>
+              <tr><td colSpan={7} className="px-4 py-6 text-center text-neutral-500">No users match.</td></tr>
             )}
           </tbody>
         </table>

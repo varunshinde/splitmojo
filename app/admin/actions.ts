@@ -245,3 +245,26 @@ export async function flagRemoveUserAction(formData: FormData) {
   revalidatePath("/admin/flags");
   redirect("/admin/flags?notice=" + encodeURIComponent(`Removed from "${key}".`));
 }
+
+/** Run the nightly housekeeping on demand (same code path as the cron). */
+export async function runCleanupForm() {
+  const admin = await requireAdmin();
+  const { runCleanup } = await import("@/lib/cleanup");
+  const result = await runCleanup();
+  await auditAdminAction(admin, "system.cleanup.run", "system", null, { ...result });
+  revalidatePath("/admin");
+  redirect("/admin");
+}
+
+/** Flip a feedback item between OPEN and RESOLVED. */
+export async function setFeedbackStatusForm(formData: FormData) {
+  const admin = await requireAdmin();
+  const id = String(formData.get("feedbackId") ?? "");
+  const status = String(formData.get("status") ?? "") === "RESOLVED" ? "RESOLVED" : "OPEN";
+  const item = await prisma.feedback.findUnique({ where: { id } }).catch(() => null);
+  if (!item) redirect("/admin/feedback");
+  await prisma.feedback.update({ where: { id }, data: { status } });
+  await auditAdminAction(admin, status === "RESOLVED" ? "feedback.resolve" : "feedback.reopen", "feedback", id, { category: item.category });
+  revalidatePath("/admin/feedback");
+  redirect("/admin/feedback");
+}
