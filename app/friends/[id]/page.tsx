@@ -19,10 +19,23 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   const { id: friendId } = await params;
   const { notice } = await searchParams;
   const friendship = await findFriendship(me.id, friendId).catch(() => null);
-  // R3: only an ACCEPTED friendship opens this page. A PENDING request
-  // must not turn the URL into a name/registration lookup (the sender
-  // learns the page exists the moment the target accepts — not before).
-  if (!friendship || friendship.status !== "ACCEPTED") notFound();
+  // R3 (amended Dec 2026): an ACCEPTED friendship opens this page. A
+  // PENDING request opens it ONLY once the pair already shares an
+  // expense — splitting with pending friends is allowed now, and the
+  // expense itself already showed both parties each other's name, so
+  // the page reveals nothing new. A bare pending request (no shared
+  // expense yet) still 404s, so the URL can't be used as a lookup.
+  if (!friendship || friendship.status === "BLOCKED") notFound();
+  if (friendship.status === "PENDING") {
+    const shared = await prisma.expense.findFirst({
+      where: { OR: [
+        { paidById: me.id, splits: { some: { userId: friendId } } },
+        { paidById: friendId, splits: { some: { userId: me.id } } },
+      ] },
+      select: { id: true },
+    });
+    if (!shared) notFound();
+  }
   const friend = await prisma.user.findUnique({ where: { id: friendId } });
   if (!friend) notFound();
 

@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import fs from "fs";
 
-// F1 consent flow against the real dev database: friend requests are
-// PENDING until accepted, pending friends can't be put on expenses, an
-// affected participant can delete an expense, and blocks are sticky.
+// Friend consent flow against the real dev database. POLICY CHANGE
+// (Dec 2026, Splitwise model): a PENDING friend CAN be put on expenses
+// — acceptance is no longer a gate for splitting. What still gates:
+// strangers (no friendship row at all) and BLOCKED users. Declining a
+// request does NOT void expenses recorded while it was pending.
 for (const line of fs.readFileSync(new URL("../.env.local", import.meta.url), "utf8").split("\n")) {
   const m = line.match(/^([A-Z_]+)=(.*)$/);
   if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
@@ -70,17 +72,32 @@ run("F1: friend consent, expense gating, delete, block (DB)", () => {
     await prisma.$disconnect();
   }, 60000);
 
-  it("add-by-email creates a PENDING request, and a pending friend CANNOT be put on an expense", async () => {
+  it("add-by-email creates a PENDING request, and a pending friend CAN be put on an expense (new policy)", async () => {
     asUser(tokenA);
     await expect(actions.addFriendForm(form({ email: userB.email }))).rejects.toThrow(/NEXT_REDIRECT \/friends\?notice=/);
     const row = await prisma.friendship.findFirst({ where: { OR: [{ userAId: userA.id }, { userBId: userA.id }] } });
     expect(row.status).toBe("PENDING");
     expect(row.requestedById).toBe(userA.id);
     await expect(actions.addExpenseForm(form({
-      context: "friends", description: "Sneaky debt", amount: "10.00", currency: "USD",
-      paidById: userA.id, participantIds: [userB.id],
-    }))).rejects.toThrow(/not in scope/);
-    expect(await prisma.expense.count({ where: { paidById: userA.id } })).toBe(0);
+      context: "friends", description: "Pending dinner", amount: "10.00", currency: "USD",
+      paidById: userA.id, participantIds: [userA.id, userB.id],
+    }))).rejects.toThrow(/NEXT_REDIRECT \/dashboard/);
+    const expense = await prisma.expense.findFirst({ where: { paidById: userA.id, description: "Pending dinner" }, include: { splits: true } });
+    expect(expense).not.toBeNull();
+    expect(expense.splits.find((s: { userId: string }) => s.userId === userB.id)?.amountOwedInCents).toBe(500);
+  }, 30000);
+
+  it("declining the request does NOT void the pending-period expense, and leaves an activity note", async () => {
+    asUser(tokenB);
+    await expect(actions.declineFriendForm(form({ friendId: userA.id }))).rejects.toThrow(/NEXT_REDIRECT \/friends/);
+    const expense = await prisma.expense.findFirst({ where: { paidById: userA.id, description: "Pending dinner" } });
+    expect(expense).not.toBeNull();
+    expect(expense.voidedAt).toBeNull();
+    const note = await prisma.activity.findFirst({ where: { type: "friend_request_declined", userId: userB.id, subjectId: userA.id } });
+    expect(note).not.toBeNull();
+    // Re-send the request so the acceptance test below has a PENDING row.
+    asUser(tokenA);
+    await expect(actions.addFriendForm(form({ email: userB.email }))).rejects.toThrow(/NEXT_REDIRECT \/friends\?notice=/);
   }, 30000);
 
   it("after acceptance the expense works, and the OTHER participant can void it (N5: void, not hard delete)", async () => {

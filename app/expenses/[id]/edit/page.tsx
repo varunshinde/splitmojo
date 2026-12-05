@@ -59,7 +59,7 @@ export default async function EditExpensePage({
   const partyIds = new Set<string>([expense.paidById, ...splits.map((s) => s.userId)]);
 
   // People who may appear on this expense: existing parties always; plus
-  // current group members (group) or my accepted friends (friend expense).
+  // current group members (group) or my accepted/pending friends (friend expense).
   const people = new Map<string, { id: string; name: string }>();
   for (const s of splits) people.set(s.user.id, { id: s.user.id, name: s.user.name });
   if (!people.has(expense.paidById)) {
@@ -74,7 +74,7 @@ export default async function EditExpensePage({
     for (const m of members) people.set(m.user.id, { id: m.user.id, name: m.user.name });
   } else {
     const rows = await prisma.friendship.findMany({
-      where: { status: "ACCEPTED", OR: [{ userAId: me.id }, { userBId: me.id }] },
+      where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
       include: {
         userA: { select: { id: true, name: true } },
         userB: { select: { id: true, name: true } },
@@ -133,6 +133,7 @@ export default async function EditExpensePage({
                   <option value="equal">Equal</option>
                   <option value="exact">Exact amounts</option>
                   <option value="percentage">Percentages</option>
+                  <option value="shares">Shares (weights)</option>
                 </select>
               </div>
               <div className="space-y-1 text-sm">
@@ -144,6 +145,7 @@ export default async function EditExpensePage({
                     </label>
                     <Input name={`pct_${p.id}`} type="number" placeholder="% (percentage mode)" className="w-44" />
                     <Input name={`exact_${p.id}`} type="number" step="0.01" placeholder="$ (exact mode)" className="w-44" defaultValue={splitByUser.has(p.id) ? (splitByUser.get(p.id)! / 100).toFixed(2) : ""} />
+                    <Input name={`share_${p.id}`} type="number" min="1" max="1000" placeholder="Shares (default 1)" className="w-44" />
                   </div>
                 ))}
               </div>

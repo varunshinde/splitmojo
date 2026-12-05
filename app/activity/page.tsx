@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { getMyExpenses, getMySettlements } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
@@ -11,15 +12,37 @@ export const dynamic = "force-dynamic";
 // never leak anyone else's activity.
 export default async function ActivityPage() {
   const me = await requireUser();
-  const [expenses, settlements] = await Promise.all([getMyExpenses(me.id), getMySettlements(me.id)]);
+  const [expenses, settlements, declineRows] = await Promise.all([
+    getMyExpenses(me.id),
+    getMySettlements(me.id),
+    prisma.activity.findMany({
+      where: { type: "friend_request_declined", OR: [{ subjectId: me.id }, { userId: me.id }] },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+  ]);
+  // Resolve the other party's current display name for each decline note.
+  const otherIds = [...new Set(declineRows.map((r) => (r.subjectId === me.id ? r.userId : r.subjectId)).filter(Boolean) as string[])];
+  const otherUsers = otherIds.length
+    ? await prisma.user.findMany({ where: { id: { in: otherIds } }, select: { id: true, name: true, email: true } })
+    : [];
+  const nameOf = new Map(otherUsers.map((u) => [u.id, u]));
   type ExpenseItem = (typeof expenses)[number];
   type SettlementItem = (typeof settlements)[number];
+  type DeclineItem = { id: string; createdAt: Date; otherId: string | null; iAmRequester: boolean };
   type FeedItem =
     | { at: Date; key: string; kind: "expense"; expense: ExpenseItem }
-    | { at: Date; key: string; kind: "settlement"; settlement: SettlementItem };
+    | { at: Date; key: string; kind: "settlement"; settlement: SettlementItem }
+    | { at: Date; key: string; kind: "decline"; decline: DeclineItem };
   const feed: FeedItem[] = [
     ...expenses.map((e): FeedItem => ({ at: e.createdAt, key: `e-${e.id}`, kind: "expense", expense: e })),
     ...settlements.map((s): FeedItem => ({ at: s.createdAt, key: `s-${s.id}`, kind: "settlement", settlement: s })),
+    ...declineRows.map((r): FeedItem => ({
+      at: r.createdAt,
+      key: `d-${r.id}`,
+      kind: "decline",
+      decline: { id: r.id, createdAt: r.createdAt, otherId: r.subjectId === me.id ? r.userId : r.subjectId, iAmRequester: r.subjectId === me.id },
+    })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 100);
 
   return (
@@ -45,6 +68,21 @@ export default async function ActivityPage() {
               </div>
               <span className="font-semibold">{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
               {item.expense.receiptId && <Link className="text-sm font-medium text-brand hover:underline" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
+            </div>
+          ) : item.kind === "decline" ? (
+            <div key={item.key} className="flex items-center gap-3 px-2 py-2.5">
+              <Avatar name={nameOf.get(item.decline.otherId ?? "")?.name ?? "Former user"} seed={nameOf.get(item.decline.otherId ?? "")?.email} size="sm" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">
+                  {item.decline.iAmRequester
+                    ? <>{nameOf.get(item.decline.otherId ?? "")?.name ?? "A user"} declined your friend request</>
+                    : <>You declined a friend request from {nameOf.get(item.decline.otherId ?? "")?.name ?? "a user"}</>}
+                </div>
+                <div className="text-xs text-neutral-500">
+                  {item.decline.createdAt.toISOString().slice(0, 10)} · friend request
+                  {item.decline.iAmRequester && " · expenses you already split together are unchanged"}
+                </div>
+              </div>
             </div>
           ) : (
             <div key={item.key} className="flex items-center gap-3 px-2 py-2.5">

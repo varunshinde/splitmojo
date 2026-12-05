@@ -181,13 +181,14 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                   {group.members.filter((m) => m.status === "MEMBER").map((m) => <option key={m.userId} value={m.userId}>{m.userId === me.id ? "You" : m.user.name}</option>)}
                 </select></div>
               <div><Label>Split mode</Label>
-                <select name="mode" className={`${selectClass} w-full`}><option value="equal">Equal</option><option value="exact">Exact amounts</option><option value="percentage">Percentages</option></select></div>
+                <select name="mode" className={`${selectClass} w-full`}><option value="equal">Equal</option><option value="exact">Exact amounts</option><option value="percentage">Percentages</option><option value="shares">Shares (weights)</option></select></div>
               <div className="space-y-1 text-sm">
                 {group.members.filter((m) => m.status === "MEMBER").map((m) => (
                   <div key={m.userId} className="flex items-center gap-2">
                     <label className="flex w-40 items-center gap-2"><input type="checkbox" name="participantIds" value={m.userId} defaultChecked className="h-4 w-4 accent-[#1cc29f]" /> {m.userId === me.id ? "You" : m.user.name}</label>
                     <Input name={`pct_${m.userId}`} type="number" placeholder="% (percentage mode)" className="w-44" />
                     <Input name={`exact_${m.userId}`} type="number" step="0.01" placeholder="$ (exact mode)" className="w-44" />
+                    <Input name={`share_${m.userId}`} type="number" min="1" max="1000" placeholder="Shares (default 1)" className="w-44" />
                   </div>
                 ))}
               </div>
