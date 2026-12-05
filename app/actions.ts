@@ -12,7 +12,7 @@ import { ocrReceipt } from "@/lib/ocr";
 import { decideAddFriend, isValidEmail, normalizeEmail, normalizePair } from "@/lib/friends";
 import { checkActionThrottle, clientIp, recordAction } from "@/lib/ratelimit";
 import { flashUrl } from "@/lib/flash";
-import { getAppUrl, sendEmail, friendInviteEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
+import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
 import {
@@ -116,10 +116,27 @@ export async function addFriendForm(formData: FormData) {
     update: {},
   });
   await recordAction("friend_add", me.email, clientIp(await headers()));
-  await sendSetupInvite(target, (link) => ({
-    subject: `${me.name} invited you to SplitMojo`,
-    html: friendInviteEmailHtml(me.name, link),
-  }));
+  if (target.passwordHash) {
+    // Existing account holder: they get a friend-request email (the setup
+    // invite below only reaches people without an account — for everyone
+    // else this request used to be silent, visible only if they happened
+    // to open the Friends tab). Same best-effort/F3 rules: a mail failure
+    // never changes what the requester sees.
+    try {
+      await sendEmail({
+        to: target.email,
+        subject: `${me.name} sent you a friend request on SplitMojo`,
+        html: friendRequestEmailHtml(me.name, `${getAppUrl()}/friends`),
+      });
+    } catch (err) {
+      console.error("friend request email failed:", err);
+    }
+  } else {
+    await sendSetupInvite(target, (link) => ({
+      subject: `${me.name} invited you to SplitMojo`,
+      html: friendInviteEmailHtml(me.name, link),
+    }));
+  }
   revalidatePath("/friends");
   redirect(sent);
 }
@@ -133,7 +150,9 @@ export async function acceptFriendForm(formData: FormData) {
     await prisma.friendship.update({ where: { id: friendship.id }, data: { status: "ACCEPTED" } });
   }
   revalidatePath("/friends");
-  redirect("/friends");
+  revalidatePath("/dashboard");
+  // The dashboard's friend-request card posts here too — honor its `back`.
+  redirect(formData.get("back") ? safeBackPath(formData.get("back")) : "/friends");
 }
 
 /** Decline an incoming friend request: the row is deleted. */
@@ -145,7 +164,8 @@ export async function declineFriendForm(formData: FormData) {
     await prisma.friendship.delete({ where: { id: friendship.id } });
   }
   revalidatePath("/friends");
-  redirect("/friends");
+  revalidatePath("/dashboard");
+  redirect(formData.get("back") ? safeBackPath(formData.get("back")) : "/friends");
 }
 
 /** Withdraw an outgoing friend request I sent. */
@@ -492,10 +512,6 @@ export async function addGroupExpenseForm(formData: FormData) {
   redirect(`/groups/${groupId}`);
 }
 
-/** Delete (void) an expense (F1). Allowed for the payer OR any participant
- *  in its splits — an affected party can always remove a debt recorded
- *  against them. Splits and items cascade; a receipt row is removed and the
- *  payer's storage counter is credited back. */
 /** Void an expense (N5, re-audit). The old hard delete let any
  *  participant erase a debt — and the payer's receivable — without a
  *  trace. Now the expense is VOIDED: it stays visible as history with
@@ -503,6 +519,80 @@ export async function addGroupExpenseForm(formData: FormData) {
  *  is removed from storage (N10: previously only the row went), and an
  *  activity entry is always written — group or friend expense alike —
  *  so the payer can see what happened. */
+/** Edit an expense. Permission mirrors voiding: the payer or any
+ *  participant in its splits. Group expenses used to be completely
+ *  read-only in the UI (no edit path existed at all); this is the single
+ *  edit path for group and friend expenses alike.
+ *
+ *  Rules:
+ *  - A voided expense cannot be edited (restore it first).
+ *  - People already on the expense are always allowed; NEW participants
+ *    must be current group members (group expenses) or the editor's
+ *    accepted friends (friend expenses), and the payer must be one of the
+ *    allowed people.
+ *  - An expense WITH receipt items is metadata-only here: its amounts and
+ *    splits belong to the itemization on the receipt page, and an edit
+ *    must never silently rewrite splits behind the items' back. */
+export async function editExpenseForm(formData: FormData) {
+  const me = await requireUser();
+  const expenseId = String(formData.get("expenseId") ?? "");
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) throw new Error("expense not found");
+  if (expense.voidedAt) throw new Error("a voided expense cannot be edited — restore it first");
+  const description = requireString(formData.get("description"), MAX_DESCRIPTION_LEN, "description");
+  const category = capString(formData.get("category") || "General", MAX_CATEGORY_LEN, "category") || "General";
+  const date = parseDate(formData.get("date"));
+  const notes = String(formData.get("notes") ?? "").trim() || null;
+  const itemCount = await prisma.expenseItem.count({ where: { expenseId } });
+
+  if (itemCount > 0) {
+    await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
+  } else {
+    const amountInCents = parseAmountToCents(formData.get("amount"));
+    const currency = parseCurrency(formData.get("currency"));
+    const paidById = String(formData.get("paidById") ?? expense.paidById);
+    const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((s) => s.userId)]);
+    if (expense.groupId) {
+      const members = await prisma.groupMember.findMany({ where: { groupId: expense.groupId, status: "MEMBER" } });
+      if (!members.some((m) => m.userId === me.id)) throw new Error("you are not a member of this group");
+      for (const m of members) allowed.add(m.userId);
+    } else {
+      const rows = await prisma.friendship.findMany({
+        where: { status: "ACCEPTED", OR: [{ userAId: me.id }, { userBId: me.id }] },
+        select: { userAId: true, userBId: true },
+      });
+      for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
+    }
+    if (!allowed.has(paidById)) throw new Error("payer must be part of this expense");
+    const participantIds = [...new Set(formData.getAll("participantIds").map(String))].filter((id) => allowed.has(id));
+    if (participantIds.length === 0) {
+      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "pick_participant"));
+    }
+    const mode = String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage";
+    const payload = mode === "exact"
+      ? participantIds.map((userId) => ({ userId, amountOwedInCents: Math.round(parseFloat(String(formData.get(`exact_${userId}`) ?? "0")) * 100) }))
+      : mode === "percentage"
+        ? participantIds.map((userId) => ({ userId, percentage: parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) }))
+        : participantIds;
+    const splits = computeSplit(amountInCents, mode, payload);
+    await prisma.$transaction([
+      prisma.expense.update({
+        where: { id: expenseId },
+        data: { description, category, date, notes, amountInCents, currency, paidById },
+      }),
+      prisma.expenseSplit.deleteMany({ where: { expenseId } }),
+      prisma.expenseSplit.createMany({
+        data: splits.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
+      }),
+    ]);
+  }
+  await prisma.activity.create({
+    data: { groupId: expense.groupId, userId: me.id, type: "expense_edited", subjectId: expense.paidById, message: `Expense "${description}" edited`, data: { description } },
+  });
+  revalidatePath("/dashboard");
+  redirect(expense.groupId ? `/groups/${expense.groupId}` : "/dashboard");
+}
+
 export async function deleteExpenseForm(formData: FormData) {
   const me = await requireUser();
   const expenseId = String(formData.get("expenseId") ?? "");
