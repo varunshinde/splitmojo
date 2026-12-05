@@ -105,7 +105,27 @@ run("pending splits, feedback, cleanup (DB)", () => {
   }, 60000);
 
   afterAll(async () => {
-    await prisma.user.deleteMany({ where: { id: { in: [userA.id, userB.id, bogus.id] } } }).catch(() => {});
+    // Teardown MUST leave zero residue in the production database —
+    // these tests run against the live DB, and an earlier version of
+    // this file leaked its feedback rows into the admin inbox because
+    // the user delete silently failed on expense FKs. Delete in
+    // dependency order: feedback (user-visible!) first, then splits and
+    // expenses involving the test users, friendships, sessions, users.
+    const ids = [userA.id, userB.id, bogus.id];
+    await prisma.feedback.deleteMany({ where: { userId: { in: ids } } }).catch(() => {});
+    const exps = await prisma.expense.findMany({
+      where: { OR: [{ paidById: { in: ids } }, { splits: { some: { userId: { in: ids } } } }] },
+      select: { id: true },
+    }).catch(() => []);
+    const expIds = exps.map((e: { id: string }) => e.id);
+    if (expIds.length) {
+      await prisma.expenseSplit.deleteMany({ where: { expenseId: { in: expIds } } }).catch(() => {});
+      await prisma.activity.deleteMany({ where: { groupId: null, OR: [{ userId: { in: ids } }, { subjectId: { in: ids } }] } }).catch(() => {});
+      await prisma.expense.deleteMany({ where: { id: { in: expIds } } }).catch(() => {});
+    }
+    await prisma.friendship.deleteMany({ where: { OR: [{ userAId: { in: ids } }, { userBId: { in: ids } }] } }).catch(() => {});
+    await prisma.session.deleteMany({ where: { userId: { in: ids } } }).catch(() => {});
+    await prisma.user.deleteMany({ where: { id: { in: ids } } }).catch(() => {});
     await prisma.$disconnect();
   }, 60000);
 
