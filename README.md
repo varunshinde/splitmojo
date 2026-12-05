@@ -19,7 +19,9 @@ No ads, no daily limits, no premium paywall on the basics.
 
 ## ✨ Features
 
-- **Groups & friends** — roommates, trips, teams, family. Add friends by email (they approve the request); invite people to groups before they even sign up — their share is waiting when they join.
+- **Groups & friends** — roommates, trips, teams, family. Add friends by email (they approve the request); invite people to groups before they even sign up — their share is waiting when they join. Friend requests reach existing users by email and surface on their dashboard — no push-notification infrastructure, just one query at page load.
+- **Every expense is editable** — fix a typo, change the amount, re-split it: any participant can edit from the group page, the friend page, or the receipt page. Itemized expenses keep their amounts on the receipt page, where the itemization owns them.
+- **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
 - **Splits that fit the bill** — equal, exact amounts, percentages, or shares, across 100+ currencies.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
 - **Settle up you can trust** — a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.

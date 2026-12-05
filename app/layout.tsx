@@ -5,6 +5,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { logoutAction } from "./auth-actions";
 import { Avatar } from "@/components/Avatar";
 import { NavLinks } from "@/components/NavLinks";
+import { VersionCheck } from "@/components/VersionCheck";
+import { BUILD_ID } from "@/lib/version";
 import { Button } from "@/components/ui/ui";
 
 export const metadata: Metadata = { title: "SplitMojo", description: "SplitMojo — split expenses with friends and groups" };
@@ -82,6 +84,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </aside>
               <main className="min-w-0 flex-1">{children}</main>
             </div>
+            <VersionCheck buildId={BUILD_ID} />
           </>
         )}
       </body>

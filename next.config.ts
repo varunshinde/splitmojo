@@ -13,6 +13,13 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Build identity for the "new version available" banner: on Vercel this
+  // is the deployed commit; anywhere else it's "dev" and the banner never
+  // fires. Inlined at build time so the browser bundle and the /api/version
+  // route agree on what "current" means for a given deployment.
+  env: {
+    NEXT_PUBLIC_BUILD_ID: (process.env.VERCEL_GIT_COMMIT_SHA ?? "dev").slice(0, 12),
+  },
   turbopack: {
     rules: {
       "*.css": {
