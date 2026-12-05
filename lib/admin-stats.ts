@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { countUnclaimedSignups } from "./cleanup";
 
 /**
  * Aggregate queries for the admin overview. Everything here is read-only.
@@ -20,6 +21,13 @@ export interface AdminOverview {
   topFailingIps: { ip: string; fails: number }[];
   daily: { day: string; signups: number; expenses: number }[];
   recentSignups: { id: string; name: string; email: string; createdAt: Date; emailVerifiedAt: Date | null; isPlaceholder: boolean }[];
+  geo: {
+    signupsByCountry: { country: string; count: number }[];
+    activeByCountry: { country: string; count: number }[];
+    topCities: { city: string; region: string; country: string; count: number }[];
+    unclaimedSignups: number;
+    openFeedback: number;
+  };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -39,6 +47,7 @@ export async function getAdminOverview(): Promise<AdminOverview> {
     groupsTotal, expensesTotal, expensesNew30, expensesVoided, settlementsTotal,
     friendshipsTotal, liveSessions, ok24h, fail24h, fail7d, storage,
     volume, failIps, actors7, actors30, recentSignups, signupRows, expenseRows,
+    signupsByCountryRaw, activeByCountryRaw, topCitiesRaw, unclaimedSignups, openFeedback,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { createdAt: { gte: since7d } } }),
@@ -87,6 +96,29 @@ export async function getAdminOverview(): Promise<AdminOverview> {
     prisma.$queryRaw<{ day: string; count: number }[]>`
       SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day, COUNT(*)::int AS count
       FROM "Expense" WHERE "createdAt" >= ${since30d} AND "voidedAt" IS NULL GROUP BY 1 ORDER BY 1`,
+    prisma.user.groupBy({
+      by: ["signupCountry"],
+      where: { signupCountry: { notIn: ["", "Unknown"] } },
+      _count: { _all: true },
+      orderBy: { _count: { signupCountry: "desc" } },
+      take: 10,
+    }),
+    prisma.user.groupBy({
+      by: ["lastLoginCountry"],
+      where: { lastLoginAt: { gte: since30d }, lastLoginCountry: { notIn: ["", "Unknown"] } },
+      _count: { _all: true },
+      orderBy: { _count: { lastLoginCountry: "desc" } },
+      take: 10,
+    }),
+    prisma.user.groupBy({
+      by: ["lastLoginCity", "lastLoginRegion", "lastLoginCountry"],
+      where: { lastLoginAt: { gte: since30d }, lastLoginCity: { notIn: ["", "Unknown"] } },
+      _count: { _all: true },
+      orderBy: { _count: { lastLoginCity: "desc" } },
+      take: 10,
+    }),
+    countUnclaimedSignups(),
+    prisma.feedback.count({ where: { status: "OPEN" } }),
   ]);
 
   const signupByDay = new Map(signupRows.map((r) => [r.day, Number(r.count)]));
@@ -111,5 +143,12 @@ export async function getAdminOverview(): Promise<AdminOverview> {
     topFailingIps: failIps.map((f) => ({ ip: f.ip, fails: f._count._all })),
     daily,
     recentSignups,
+    geo: {
+      signupsByCountry: signupsByCountryRaw.map((r) => ({ country: r.signupCountry, count: r._count._all })),
+      activeByCountry: activeByCountryRaw.map((r) => ({ country: r.lastLoginCountry, count: r._count._all })),
+      topCities: topCitiesRaw.map((r) => ({ city: r.lastLoginCity, region: r.lastLoginRegion, country: r.lastLoginCountry, count: r._count._all })),
+      unclaimedSignups,
+      openFeedback,
+    },
   };
 }

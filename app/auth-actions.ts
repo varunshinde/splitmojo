@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { createSession, destroySession, getCurrentUser, requireUser, SESSION_COOKIE } from "@/lib/auth";
 import { DUMMY_PASSWORD_HASH, generateSessionToken, hashPassword, hashToken, validateNewPassword, verifyPassword, MIN_PASSWORD_LENGTH } from "@/lib/auth-utils";
 import { decideSignup, normalizeEmail, isValidEmail } from "@/lib/friends";
+import { isDisposableEmail } from "@/lib/disposable-domains";
 import { checkEmailSendIpThrottle, checkEmailSendThrottle, checkLoginEmailBackstop, checkLoginIpThrottle, checkLoginLockout, checkSettingsPwLockout, checkSignupThrottle, clientIp, recordAttempt } from "@/lib/ratelimit";
 import { deviceCodeEmailHtml, existingAccountEmailHtml, getAppUrl, newSigninAlertEmailHtml, resetEmailHtml, sendEmail, verificationEmailHtml, type SigninContext } from "@/lib/mail";
 import {
@@ -18,6 +19,16 @@ import { capString, MAX_NAME_LEN } from "@/lib/validate";
 
 function backTo(path: string, code: FlashCode): never {
   redirect(flashUrl(path, "error", code));
+}
+
+/** Geo analytics stamp: remember where this account last logged in
+ *  (admin dashboard aggregates these). Best-effort — never block a
+ *  login on an analytics write. */
+async function stampLoginGeo(userId: string, geo: { city: string; region: string; country: string }) {
+  await prisma.user.update({
+    where: { id: userId },
+    data: { lastLoginCity: geo.city, lastLoginRegion: geo.region, lastLoginCountry: geo.country, lastLoginAt: new Date() },
+  }).catch(() => {});
 }
 
 const DEVICE_COOKIE_ATTRS = {
@@ -86,6 +97,13 @@ export async function signupAction(formData: FormData) {
   }
   if (!name) backTo("/signup", "name_required");
   if (!isValidEmail(email)) backTo("/signup", "invalid_email");
+  // Disposable temp-mail domains: a top source of bogus signups. This
+  // reveals nothing about any account — only that the domain itself is
+  // a throwaway provider — so a specific message is safe here.
+  if (isDisposableEmail(email)) {
+    await recordAttempt("signup", email, ip, false);
+    backTo("/signup", "disposable_email");
+  }
 
   // F2: NO password is collected at signup. A password set before the email
   // is verified enables account pre-hijack (attacker signs up with the
@@ -120,7 +138,13 @@ export async function signupAction(formData: FormData) {
     // claimed when the set-password step completes (see completeSignup).
     userId = decision.userId;
   } else {
-    const user = await prisma.user.create({ data: { name, email } });
+    const geo = parseGeo(hdrs);
+    const user = await prisma.user.create({
+      data: {
+        name, email,
+        signupCountry: geo.country, signupRegion: geo.region, signupCity: geo.city,
+      },
+    });
     userId = user.id;
   }
   await recordAttempt("signup", email, ip, true);
@@ -291,6 +315,7 @@ export async function loginAction(formData: FormData) {
         html: newSigninAlertEmailHtml("location", signinContext(ua, geo, ip)),
       }));
     }
+    await stampLoginGeo(user.id, geo);
     await createSession(user.id); // always a FRESH session token (no fixation)
     redirect("/dashboard");
   }
@@ -397,6 +422,7 @@ export async function verifyDeviceAction(formData: FormData) {
     subject: "New device signed in to SplitMojo",
     html: newSigninAlertEmailHtml("device", signinContext(challenge.userAgent, geo, challenge.ipAddress)),
   }));
+  await stampLoginGeo(challenge.userId, geo);
   await createSession(challenge.userId);
   redirect("/dashboard");
 }

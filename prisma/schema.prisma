@@ -34,6 +34,17 @@ model User {
   receiptStorageUsedBytes  BigInt         @default(0)
   receiptStorageQuotaBytes BigInt         @default(10737418240) // 10 GiB
   defaultCurrency          String         @default("USD")
+  // Geo analytics (admin dashboard): where the account signed up and
+  // where it last logged in, from the platform's IP-geo headers. Plain
+  // strings on the user row — updated in place, no event table growth.
+  // "Unknown"/"" when the headers carry no signal (local dev).
+  signupCountry            String         @default("")
+  signupRegion             String         @default("")
+  signupCity               String         @default("")
+  lastLoginCountry         String         @default("")
+  lastLoginRegion          String         @default("")
+  lastLoginCity            String         @default("")
+  lastLoginAt              DateTime?
   createdAt                DateTime       @default(now())
   sessions                 Session[]
   memberships              GroupMember[]
@@ -53,6 +64,7 @@ model User {
   loginChallenges          LoginChallenge[]
   settlementsSent          Settlement[]   @relation("SettlementFrom")
   settlementsReceived      Settlement[]   @relation("SettlementTo")
+  feedbacks                Feedback[]
 }
 
 model Session {
@@ -388,4 +400,21 @@ model AdminAuditLog {
 
   @@index([createdAt])
   @@index([adminId, createdAt])
+}
+
+// In-app feedback (nav "Feedback" link). Deliberately small: a category,
+// a message capped at 1000 characters in the action, and a status the
+// admin flips in the admin inbox. Rate-limited per user in the action
+// (5 per day) rather than by schema.
+model Feedback {
+  id        String   @id @default(cuid())
+  userId    String?
+  category  String // "bug" | "idea" | "other"
+  message   String
+  status    String   @default("OPEN") // OPEN | RESOLVED
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
 }
