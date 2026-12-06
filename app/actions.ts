@@ -436,21 +436,11 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
   for (const id of [...input.participantIds, input.paidById]) {
     if (!allowedIds.has(id)) throw new Error("participant is not in scope for this expense");
   }
-  if (!input.groupId) {
-    // R11: in friend mode, two of MY friends who are not friends with
-    // EACH OTHER must not end up in a shared ledger — the expense would
-    // show each of them the other's name and balances. Multi-party
-    // splits among non-friends belong in a group, where membership is
-    // the consent.
-    const others = [...new Set([...input.participantIds, input.paidById])].filter((id) => id !== meId);
-    for (let i = 0; i < others.length; i++) {
-      for (let j = i + 1; j < others.length; j++) {
-        if (!(await areFriends(others[i], others[j]))) {
-          throw new FormValidationError("friends_not_mutual", "in a friend expense, everyone besides you must also be friends with each other — use a group instead");
-        }
-      }
-    }
-  }
+  // Splitwise model (adopted Dec 5, 2026 at the owner's direction,
+  // superseding the R11 pairwise rule): in a friend expense, participants
+  // only need to be connected to the CREATOR — two of my friends who are
+  // not friends with each other can share an expense I create, and they
+  // see each other only inside that expense.
   const uniqueParticipants = [...new Set(input.participantIds)];
   const mode = input.splitMode ?? "equal";
   const values = input.splitValues ?? {};

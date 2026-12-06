@@ -157,26 +157,34 @@ run("Re-audit 2: R8/R10/R11 (DB)", () => {
     expect(davesGroup.members.some((m: { userId: string; status: string }) => m.userId === carol.id && m.status === "INVITED")).toBe(true);
   }, 60000);
 
-  it("R11: a friend expense cannot put two of my friends (not friends with each other) in one ledger", async () => {
+  it("R11 (superseded Dec 5, 2026): my friends who are not friends with each other CAN share my expense (Splitwise model)", async () => {
     await befriend(owner.id, victim.id);
     await befriend(owner.id, carol.id);
-    // victim and carol are NOT friends with each other.
+    // victim and carol are NOT friends with each other — that used to
+    // block the expense entirely (R11); the owner removed the rule.
     as(tokenO);
-    // Since Dec 5, 2026 the rule surfaces as a friendly flash redirect,
-    // not a raw throw (a throw rendered as a 500 "page couldn't load").
     const trapUrl = await redirectOf(actions.addExpenseForm(form({
       context: "friends", description: "R11 trap", amount: "30.00", currency: "USD",
       paidById: victim.id, participantIds: [victim.id, carol.id],
     })));
-    expect(trapUrl).toContain("error=friends_not_mutual");
-    // The exact reported scenario (Dec 5, 2026): shares mode, same trap —
-    // the gate runs before split math, so the outcome is identical.
+    expect(trapUrl).toContain("/dashboard");
+    // The exact reported scenario (Dec 5, 2026): $100, shares mode,
+    // weights 1/2/1 — must save, with the 2-share person owing $50.
     const sharesUrl = await redirectOf(actions.addExpenseForm(form({
       context: "friends", description: "R11 trap shares", amount: "100.00", currency: "USD",
       paidById: owner.id, participantIds: [owner.id, victim.id, carol.id], mode: "shares",
       [`share_${owner.id}`]: "1", [`share_${victim.id}`]: "2", [`share_${carol.id}`]: "1",
     })));
-    expect(sharesUrl).toContain("error=friends_not_mutual");
+    expect(sharesUrl).toContain("/dashboard");
+    const saved = await prisma.expense.findFirst({
+      where: { description: "R11 trap shares" },
+      include: { splits: true },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(saved).toBeTruthy();
+    expect(saved.splits).toHaveLength(3);
+    expect(saved.splits.reduce((a: number, s: { amountOwedInCents: number }) => a + s.amountOwedInCents, 0)).toBe(10000);
+    expect(saved.splits.find((s: { userId: string }) => s.userId === victim.id)?.amountOwedInCents).toBe(5000);
     // Control: an ordinary expense between me and one friend works.
     const ok = await redirectOf(actions.addExpenseForm(form({
       context: "friends", description: "R11 fine", amount: "30.00", currency: "USD",
