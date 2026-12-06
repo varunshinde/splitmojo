@@ -45,6 +45,15 @@ export class LocalStorageProvider implements StorageProvider {
   async save(fileName: string, data: Buffer) {
     await fs.mkdir(this.baseDir, { recursive: true });
     const filePath = path.join(this.baseDir, `${Date.now()}-${safeFileName(fileName)}`);
+    // Containment check: the resolved path must stay inside the uploads
+    // directory, whatever the uploaded file was named. safeFileName already
+    // strips path separators and the timestamp prefix prevents a bare ".."
+    // segment; this is the explicit barrier so the invariant is enforced,
+    // not just implied.
+    const resolvedBase = path.resolve(this.baseDir);
+    if (!path.resolve(filePath).startsWith(resolvedBase + path.sep)) {
+      throw new Error("Invalid file name");
+    }
     await fs.writeFile(filePath, data);
     return { filePath, fileSizeBytes: BigInt(data.byteLength) };
   }
