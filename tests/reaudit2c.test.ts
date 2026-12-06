@@ -162,10 +162,21 @@ run("Re-audit 2: R8/R10/R11 (DB)", () => {
     await befriend(owner.id, carol.id);
     // victim and carol are NOT friends with each other.
     as(tokenO);
-    await expect(actions.addExpenseForm(form({
+    // Since Dec 5, 2026 the rule surfaces as a friendly flash redirect,
+    // not a raw throw (a throw rendered as a 500 "page couldn't load").
+    const trapUrl = await redirectOf(actions.addExpenseForm(form({
       context: "friends", description: "R11 trap", amount: "30.00", currency: "USD",
       paidById: victim.id, participantIds: [victim.id, carol.id],
-    }))).rejects.toThrow(/friends with each other/);
+    })));
+    expect(trapUrl).toContain("error=friends_not_mutual");
+    // The exact reported scenario (Dec 5, 2026): shares mode, same trap —
+    // the gate runs before split math, so the outcome is identical.
+    const sharesUrl = await redirectOf(actions.addExpenseForm(form({
+      context: "friends", description: "R11 trap shares", amount: "100.00", currency: "USD",
+      paidById: owner.id, participantIds: [owner.id, victim.id, carol.id], mode: "shares",
+      [`share_${owner.id}`]: "1", [`share_${victim.id}`]: "2", [`share_${carol.id}`]: "1",
+    })));
+    expect(sharesUrl).toContain("error=friends_not_mutual");
     // Control: an ordinary expense between me and one friend works.
     const ok = await redirectOf(actions.addExpenseForm(form({
       context: "friends", description: "R11 fine", amount: "30.00", currency: "USD",
