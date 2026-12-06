@@ -204,13 +204,18 @@ See [`.env.example`](.env.example) for the full template.
 ## 🧪 Tests
 
 ```bash
-npm test   # vitest — 152 tests
+npm test   # vitest — 201 tests
 ```
 
 - **Unit:** split & settlement math, debt simplification, currency round-trips, token lifecycle, lockout/throttle logic, input & upload validation, redirect safety, receipt-text parsing
 - **DB-backed:** two-user IDOR suites, the full signup → login → device-code → reset flows (mail layer mocked), friend consent & group invitation rules, settlement confirm/void flows, itemization, account deletion & tombstoning
 
-DB suites require `DATABASE_URL`, run against the dev database, and clean up after themselves.
+DB suites require `DATABASE_URL` pointing at the dedicated **test database**
+(`splitmojo_test`) — never production — and clean up after themselves.
+GitHub CI runs the full suite against the test database on every push and
+nightly. Schema changes ship as versioned Prisma migrations in
+`prisma/migrations/` (baseline: `20261205174500_baseline`); nobody applies
+DDL to production by hand.
 
 ---
 
