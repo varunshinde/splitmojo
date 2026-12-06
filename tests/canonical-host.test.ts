@@ -5,7 +5,7 @@ import { canonicalRedirectUrl, CANONICAL_HOST } from "../lib/canonical-host";
 // path + query intact; everything else serves as-is.
 describe("canonical host redirects", () => {
   it("redirects the legacy vercel.app host and www to the apex, preserving path + query", () => {
-    for (const host of ["splittabio.vercel.app", "www.splitmojo.com"]) {
+    for (const host of ["splittabio.vercel.app", "splitmojo.vercel.app", "www.splitmojo.com"]) {
       const out = canonicalRedirectUrl(host, new URL(`https://${host}/logged-out?from=test`));
       expect(out?.hostname).toBe(CANONICAL_HOST);
       expect(out?.pathname).toBe("/logged-out");
