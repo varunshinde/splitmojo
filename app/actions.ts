@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { computeSplit, itemizedSplits } from "@/lib/splits";
+import { FormValidationError } from "@/lib/form-errors";
 import { netBetween } from "@/lib/balances";
 import { assertCanUpload, canGrantTripPass, tripPassExpiry } from "@/lib/pro";
 import { storage } from "@/lib/storage";
@@ -435,21 +436,11 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
   for (const id of [...input.participantIds, input.paidById]) {
     if (!allowedIds.has(id)) throw new Error("participant is not in scope for this expense");
   }
-  if (!input.groupId) {
-    // R11: in friend mode, two of MY friends who are not friends with
-    // EACH OTHER must not end up in a shared ledger — the expense would
-    // show each of them the other's name and balances. Multi-party
-    // splits among non-friends belong in a group, where membership is
-    // the consent.
-    const others = [...new Set([...input.participantIds, input.paidById])].filter((id) => id !== meId);
-    for (let i = 0; i < others.length; i++) {
-      for (let j = i + 1; j < others.length; j++) {
-        if (!(await areFriends(others[i], others[j]))) {
-          throw new Error("in a friend expense, everyone besides you must also be friends with each other — use a group instead");
-        }
-      }
-    }
-  }
+  // Splitwise model (adopted Dec 5, 2026 at the owner's direction,
+  // superseding the R11 pairwise rule): in a friend expense, participants
+  // only need to be connected to the CREATOR — two of my friends who are
+  // not friends with each other can share an expense I create, and they
+  // see each other only inside that expense.
   const uniqueParticipants = [...new Set(input.participantIds)];
   const mode = input.splitMode ?? "equal";
   const values = input.splitValues ?? {};
@@ -460,7 +451,12 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
       : mode === "shares"
         ? uniqueParticipants.map((userId) => ({ userId, shares: values[userId] ?? 1 }))
         : uniqueParticipants;
-  const splits = computeSplit(input.amountInCents, mode, payload);
+  let splits;
+  try {
+    splits = computeSplit(input.amountInCents, mode, payload);
+  } catch (e) {
+    throw new FormValidationError("expense_invalid", e instanceof Error ? e.message : "invalid split");
+  }
   const expense = await prisma.expense.create({
     data: {
       groupId: input.groupId, description: input.description.trim(), amountInCents: input.amountInCents,
@@ -495,19 +491,27 @@ export async function addExpenseForm(formData: FormData) {
     else if (splitMode === "percentage") splitValues[pid] = parseInt(String(formData.get(`pct_${pid}`) ?? "0"), 10) || 0;
     else if (splitMode === "shares") splitValues[pid] = parseInt(String(formData.get(`share_${pid}`) ?? "1"), 10) || 1;
   }
-  const expense = await createExpense(me.id, {
-    groupId,
-    description: String(formData.get("description") ?? ""),
-    amountInCents: parseAmountToCents(formData.get("amount")),
-    currency: parseCurrency(formData.get("currency")),
-    paidById,
-    category: String(formData.get("category") ?? "General") || "General",
-    date: parseDate(formData.get("date")),
-    notes: String(formData.get("notes") ?? "").trim() || null,
-    participantIds,
-    splitMode,
-    splitValues,
-  });
+  let expense;
+  try {
+    expense = await createExpense(me.id, {
+      groupId,
+      description: String(formData.get("description") ?? ""),
+      amountInCents: parseAmountToCents(formData.get("amount")),
+      currency: parseCurrency(formData.get("currency")),
+      paidById,
+      category: String(formData.get("category") ?? "General") || "General",
+      date: parseDate(formData.get("date")),
+      notes: String(formData.get("notes") ?? "").trim() || null,
+      participantIds,
+      splitMode,
+      splitValues,
+    });
+  } catch (e) {
+    if (e instanceof FormValidationError) {
+      redirect(flashUrl("/expenses/new", "error", e.code));
+    }
+    throw e;
+  }
   revalidatePath("/dashboard");
   if (expense.groupId) redirect(`/groups/${expense.groupId}`);
   redirect("/dashboard");
@@ -532,7 +536,12 @@ export async function addGroupExpenseForm(formData: FormData) {
       : mode === "shares"
         ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
         : participantIds;
-  const splits = computeSplit(amountInCents, mode, payload);
+  let splits;
+  try {
+    splits = computeSplit(amountInCents, mode, payload);
+  } catch {
+    redirect(flashUrl(`/groups/${groupId}`, "error", "expense_invalid"));
+  }
   const expense = await prisma.expense.create({
     data: {
       groupId, description: requireString(formData.get("description"), MAX_DESCRIPTION_LEN, "description"), amountInCents,
@@ -611,7 +620,12 @@ export async function editExpenseForm(formData: FormData) {
         : mode === "shares"
           ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
           : participantIds;
-    const splits = computeSplit(amountInCents, mode, payload);
+    let splits;
+    try {
+      splits = computeSplit(amountInCents, mode, payload);
+    } catch {
+      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_invalid"));
+    }
     await prisma.$transaction([
       prisma.expense.update({
         where: { id: expenseId },

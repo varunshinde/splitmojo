@@ -32,6 +32,7 @@ export const FLASH_MESSAGES = {
   own_email: "That's your own email address.",
   member_email_invalid: "Enter someone else's valid email.",
   pick_participant: "Pick at least one person to split with.",
+  expense_invalid: "That split doesn't work — check the amounts and try again.",
   items_exceed_total: "Your items add up to more than the expense total. Fix the item amounts first.",
   receipt_missing: "Choose a receipt photo or file first.",
   ocr_no_items: "The scan didn't produce any items to add. Check the amounts and try again, or add items manually.",
