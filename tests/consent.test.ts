@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import fs from "fs";
 
 // Friend consent flow against the real dev database. POLICY CHANGE
-// (Dec 2026, Splitwise model): a PENDING friend CAN be put on expenses
+// (Dec 2026): a PENDING friend CAN be put on expenses
 // — acceptance is no longer a gate for splitting. What still gates:
 // strangers (no friendship row at all) and BLOCKED users. Declining a
 // request does NOT void expenses recorded while it was pending.
