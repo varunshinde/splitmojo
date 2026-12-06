@@ -36,6 +36,12 @@ jobs:
         run: npx prisma generate
         env:
           DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      # Apply migrations to the test database first: a migration that
+      # does not apply cleanly fails the run before tests start.
+      - name: Apply migrations (test database)
+        run: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_TEST }}
       # Full suite, DB-backed tests included, against the TEST database.
       - name: Run full test suite (test database)
         run: npm test
