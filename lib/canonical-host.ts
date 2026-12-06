@@ -14,6 +14,7 @@ export const CANONICAL_HOST = "splitmojo.com";
 
 const LEGACY_HOSTS = new Set([
   "splittabio.vercel.app",
+  "splitmojo.vercel.app",
   "www.splitmojo.com",
 ]);
 
