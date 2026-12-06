@@ -157,7 +157,7 @@ run("Re-audit 2: R8/R10/R11 (DB)", () => {
     expect(davesGroup.members.some((m: { userId: string; status: string }) => m.userId === carol.id && m.status === "INVITED")).toBe(true);
   }, 60000);
 
-  it("R11 (superseded Dec 5, 2026): my friends who are not friends with each other CAN share my expense (Splitwise model)", async () => {
+  it("R11 (superseded Dec 5, 2026): my friends who are not friends with each other CAN share my expense", async () => {
     await befriend(owner.id, victim.id);
     await befriend(owner.id, carol.id);
     // victim and carol are NOT friends with each other — that used to

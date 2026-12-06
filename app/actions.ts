@@ -425,7 +425,7 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
     allowedIds = new Set(members.map((m) => m.userId));
   } else {
     // Friend expense: participants must be me, my ACCEPTED friends, or a
-    // PENDING request in either direction (Splitwise model, adopted
+    // PENDING request in either direction (adopted
     // Dec 2026: a pending request no longer blocks splitting — the other
     // person can accept whenever, and declining does NOT erase expenses
     // already recorded; it only ends the request). Strangers (no
@@ -436,8 +436,8 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
   for (const id of [...input.participantIds, input.paidById]) {
     if (!allowedIds.has(id)) throw new Error("participant is not in scope for this expense");
   }
-  // Splitwise model (adopted Dec 5, 2026 at the owner's direction,
-  // superseding the R11 pairwise rule): in a friend expense, participants
+  // Adopted Dec 5, 2026 at the owner's direction,
+  // superseding the R11 pairwise rule: in a friend expense, participants
   // only need to be connected to the CREATOR — two of my friends who are
   // not friends with each other can share an expense I create, and they
   // see each other only inside that expense.

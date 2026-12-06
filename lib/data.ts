@@ -22,7 +22,7 @@ export async function getFriends(userId: string) {
 }
 
 /** People I can split a friend expense with: ACCEPTED friends plus
- *  PENDING requests in either direction (Splitwise model — a pending
+ *  PENDING requests in either direction (a pending
  *  request no longer blocks splitting; acceptance can happen whenever).
  *  BLOCKED rows are excluded. `pending` flags rows not yet accepted. */
 export async function getSplittableFriends(userId: string) {
