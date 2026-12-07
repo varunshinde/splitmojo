@@ -19,7 +19,7 @@ permissions:
   # Serialize runs: every job shares one test database, so concurrent runs
   # race the migration advisory lock and interfere with each other's data.
   # Queue them instead — a run waits for the previous one to finish.
-  concurrency:
+concurrency:
   group: ci-test-database
   cancel-in-progress: false
 
