@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 // Security headers applied to every response. The Content-Security-Policy
 // itself is set per-request by proxy.ts (it carries a script nonce, F10);
@@ -33,4 +34,18 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Sentry build integration is opt-in, matching the runtime configs
+// (see sentry.server.config.ts): without a DSN in the environment the
+// config is exported exactly as defined above. No org/project/auth
+// token is configured, so source-map upload skips cleanly; it can be
+// enabled later by setting SENTRY_AUTH_TOKEN (plus org/project).
+const sentryEnabled = Boolean(
+  process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN,
+);
+
+export default sentryEnabled
+  ? withSentryConfig(nextConfig, {
+      silent: true,
+      widenClientFileUpload: false,
+    })
+  : nextConfig;
