@@ -196,8 +196,20 @@ signup honestly reports that email is unavailable instead of faking success.
 | `BLOB_READ_WRITE_TOKEN` | Enables Vercel Blob receipt storage (auto-set on Vercel) |
 | `NEXT_PUBLIC_APP_URL` | Public base URL used in emailed links |
 | `TRUST_PROXY` | `1` when behind a trusted proxy, so client IPs come from forwarding headers |
+| `SENTRY_DSN` | Sentry DSN for server/edge error tracking (optional — see below) |
+| `NEXT_PUBLIC_SENTRY_DSN` | Sentry DSN for browser error tracking (optional — see below) |
 
 See [`.env.example`](.env.example) for the full template.
+
+### Error tracking (Sentry)
+
+Sentry is wired in (`@sentry/nextjs`, configs at the repo root) but
+**inert until a DSN is set**: with no `SENTRY_DSN` /
+`NEXT_PUBLIC_SENTRY_DSN` in the environment, the SDK never initializes
+and the build is unchanged. To enable it, create a Sentry project and
+set both variables to its DSN in the Vercel project's production
+environment — no code change is needed. Sampling is conservative
+(errors always, 10% of transactions, no PII, no session replay).
 
 ---
 
