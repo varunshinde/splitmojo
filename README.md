@@ -217,6 +217,23 @@ nightly. Schema changes ship as versioned Prisma migrations in
 `prisma/migrations/` (baseline: `20261205174500_baseline`); nobody applies
 DDL to production by hand.
 
+### End-to-end smoke tests
+
+```bash
+npm run test:e2e   # playwright — browser-level smoke suite
+```
+
+A small Playwright suite (`e2e/smoke.spec.ts`) drives a real browser
+through the public pages and the core group flow — create a group,
+invite a friend, add an equal-split expense, check the balance, then
+record and confirm a settlement until the group settles up. It builds
+the app and serves it locally on port 3100 against the **test database
+only**: the launcher refuses to start unless the database URL points
+at `splitmojo_test` (set `E2E_DATABASE_URL`, or keep the developer
+`.test-db-url` file next to the repo). Auth is seeded directly — a
+session row plus cookie, the same approach as the Vitest DB suites —
+and the suite deletes everything it creates.
+
 ---
 
 ## 📦 Feature status
