@@ -1,0 +1,148 @@
+import { test, expect, type Browser, type BrowserContext } from "@playwright/test";
+import { execFileSync } from "child_process";
+import fs from "fs";
+import path from "path";
+
+// Browser-level smoke suite (SDLC Phase 2). Drives a real browser
+// through the public pages and the core money flow: create a group,
+// invite a friend, add an equal-split expense, check the balance,
+// then record + confirm a settlement until the group settles up.
+//
+// Auth is seeded, not typed: e2e/seed.ts (run via tsx, because
+// Playwright's CommonJS spec loader cannot load the app's ESM
+// module graph) creates two verified users, an ACCEPTED friendship
+// and a DB Session per user — the same recipe as the Vitest DB
+// suites. The raw session token is presented as the "session"
+// cookie. playwright.config.ts has already forced DATABASE_URL to
+// the guarded test database (splitmojo_test) before anything runs,
+// and seed.ts re-checks that itself. Everything seeded is deleted
+// again in afterAll, so the shared test database is left clean.
+
+const BASE_URL = "http://127.0.0.1:3100";
+const STATE_FILE = path.join(process.cwd(), "test-results", "e2e-state.json");
+
+type State = {
+  nameA: string;
+  nameB: string;
+  emailA: string;
+  emailB: string;
+  groupName: string;
+  expenseDesc: string;
+  userAId: string;
+  userBId: string;
+  tokenA: string;
+  tokenB: string;
+  groupId?: string;
+};
+
+let state: State;
+
+function runSeed(mode: "seed" | "teardown") {
+  execFileSync("npx", ["tsx", "e2e/seed.ts", mode, STATE_FILE], {
+    cwd: process.cwd(),
+    stdio: "inherit",
+    timeout: 120_000,
+  });
+}
+
+async function authedContext(browser: Browser, token: string): Promise<BrowserContext> {
+  const context = await browser.newContext();
+  await context.addCookies([{ name: "session", value: token, url: BASE_URL }]);
+  return context;
+}
+
+test.beforeAll(() => {
+  fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+  runSeed("seed");
+  state = JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) as State;
+});
+
+test.afterAll(() => {
+  runSeed("teardown");
+});
+
+test("public pages render: home shows the brand, login shows the form", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Split expenses with friends/ })).toBeVisible();
+  await expect(page.getByAltText("SplitMojo logo")).toBeVisible();
+  await expect(page.getByText("SplitMojo keeps a running tab")).toBeVisible();
+
+  await page.goto("/login");
+  await expect(page.locator('label[for="email"]')).toHaveText("Email address");
+  await expect(page.locator("#email")).toBeVisible();
+  await expect(page.locator("#password")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+});
+
+test("core flow: group, invite, expense, balance, settle to zero", async ({ browser }) => {
+  const contextA = await authedContext(browser, state.tokenA);
+  const pageA = await contextA.newPage();
+
+  // A creates the group and invites B by email.
+  await pageA.goto("/groups");
+  await pageA.getByLabel("Group name").fill(state.groupName);
+  await pageA.getByLabel(/Invite members by email/).fill(state.emailB);
+  await pageA.getByRole("button", { name: "Create group" }).click();
+  await pageA.waitForURL(/\/groups\/[^/]+$/);
+  const groupId = pageA.url().split("/").pop() ?? "";
+  expect(groupId).not.toBe("");
+  // Record the group id so teardown can clean it up even on failure.
+  state.groupId = groupId;
+  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  await expect(pageA.getByRole("heading", { name: state.groupName })).toBeVisible();
+
+  // B accepts the invitation from the dashboard card.
+  const contextB = await authedContext(browser, state.tokenB);
+  const pageB = await contextB.newPage();
+  await pageB.goto("/dashboard");
+  await expect(pageB.getByRole("heading", { name: "Group invitations" })).toBeVisible();
+  await expect(pageB.getByText(state.groupName)).toBeVisible();
+  await pageB.getByRole("button", { name: "Accept", exact: true }).click();
+  // The accept action redirects B to the group page. Wait for that
+  // redirect instead of navigating manually — an early goto can race
+  // the action and render the page while B is still only invited.
+  await pageB.waitForURL(new RegExp(`/groups/${groupId}$`));
+  await expect(pageB.getByRole("heading", { name: state.groupName })).toBeVisible();
+  await expect(pageB.getByText("Group invitation")).toHaveCount(0);
+
+  // A adds a USD 60 expense, paid by A, split equally (the form default).
+  // Reload first: A's tab still shows the form as rendered before B
+  // accepted, when B was not yet a member (and not a participant).
+  await pageA.goto(`/groups/${groupId}`);
+  const form = pageA.locator('form:has(input[name="description"])');
+  await form.locator('input[name="description"]').fill(state.expenseDesc);
+  await form.locator('input[name="amount"]').fill("60");
+  await form.getByRole("button", { name: "Add expense" }).click();
+  await expect(pageA.getByText(state.expenseDesc)).toBeVisible();
+  await expect(pageA.getByText("you are owed USD 30.00")).toBeVisible();
+
+  // Balances tab: B owes half, A gets half back. (Tab links are
+  // href-scoped: the global nav has look-alike labels like "Settle up".)
+  await pageA.locator(`a[href="/groups/${groupId}?tab=balances"]`).click();
+  await expect(pageA.getByText("owes USD 30.00")).toBeVisible();
+  await expect(pageA.getByText("gets back USD 30.00")).toBeVisible();
+
+  // A records the settlement from the Settle Up tab. New settlements
+  // start PENDING: they move no balance until the other party confirms.
+  await pageA.locator(`a[href="/groups/${groupId}?tab=settle"]`).click();
+  await pageA.getByRole("button", { name: "Record payment" }).click();
+  await expect(pageA.getByText("Pending confirmation")).toBeVisible();
+
+  // B confirms the payment. The confirm action commits, then
+  // redirects B to the balances tab — wait for that redirect so the
+  // settlement is final before A checks the result.
+  await pageB.goto(`/groups/${groupId}?tab=settle`);
+  await pageB.getByRole("button", { name: "Confirm", exact: true }).click();
+  await pageB.waitForURL(/tab=balances/);
+  await expect(pageB.getByText("owes USD 30.00")).toHaveCount(0);
+
+  // The group is settled: header and balances both say so.
+  await pageA.goto(`/groups/${groupId}`);
+  await expect(pageA.getByText("you are settled up in this group")).toBeVisible();
+  await pageA.locator(`a[href="/groups/${groupId}?tab=balances"]`).click();
+  await expect(pageA.getByText("owes USD 30.00")).toHaveCount(0);
+  await expect(pageA.getByText("settled up").first()).toBeVisible();
+
+  await contextA.close();
+  await contextB.close();
+});
