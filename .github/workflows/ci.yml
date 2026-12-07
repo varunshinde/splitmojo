@@ -46,7 +46,7 @@ jobs:
       # Apply migrations to the test database first: a migration that
       # does not apply cleanly fails the run before tests start.
       - name: Apply migrations (test database)
-        run: npx prisma migrate deploy
+        run: for i in 1 2 3 4; do npx prisma migrate deploy && exit 0; echo "migrate attempt $i failed; retrying in 15s"; sleep 15; done; exit 1
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL_TEST }}
       # Full suite, DB-backed tests included, against the TEST database.
@@ -92,7 +92,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL_TEST }}
       - name: Apply migrations (test database)
-        run: npx prisma migrate deploy
+        run: for i in 1 2 3 4; do npx prisma migrate deploy && exit 0; echo "migrate attempt $i failed; retrying in 15s"; sleep 15; done; exit 1
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL_TEST }}
       - name: Install Playwright browser
