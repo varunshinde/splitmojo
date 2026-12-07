@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export const metadata = {
   title: "Privacy Policy — SplitMojo",
   description:
-    "What SplitMojo collects, why, and what you can do about it. No ads, no analytics, no data sales.",
+    "What SplitMojo collects, why, and what you can do about it. No ads, no data sales.",
 };
 
 /* The public privacy policy. The canonical text lives in PRIVACY.md in the
@@ -35,7 +35,7 @@ export default function PrivacyPage() {
         </header>
 
         <h1 className="text-3xl font-bold text-neutral-900">Privacy Policy</h1>
-        <p className="mt-1 text-sm text-neutral-500">Last updated: November 29, 2026</p>
+        <p className="mt-1 text-sm text-neutral-500">Last updated: December 6, 2026</p>
 
         <div className="mt-8 space-y-8">
           <p className="text-[15px] leading-relaxed text-neutral-700">
@@ -71,7 +71,8 @@ export default function PrivacyPage() {
             </p>
             <p>
               <strong>Content you create.</strong> The expenses, splits, groups, friendships,
-              settlements, notes, and categories you add — this is the service working as intended.
+              settlements, notes, and categories you add, and any feedback you send through the
+              in-app feedback form — this is the service working as intended.
               If you attach a receipt photo to an expense, the image is stored so the people
               sharing that expense can see it. Receipt scanning (OCR) runs{" "}
               <strong>entirely in your browser</strong>; the image is only uploaded if you choose
@@ -83,14 +84,29 @@ export default function PrivacyPage() {
               device&apos;s browser type, IP address, and approximate location (city, region,
               country) derived from that IP address by our hosting provider. We use this to email
               you when your account is accessed from a new device or location, and to throttle
-              abuse. Trusted-device records expire after 90 days of inactivity.
+              abuse. Sign-ups and sign-ins also stamp the account itself with the same
+              approximate location. Trusted-device records expire after 90 days of inactivity.
+            </p>
+            <p>
+              <strong>Error reports.</strong> When something goes wrong, we send a diagnostic
+              report to our error-tracking provider, Sentry: the error message and stack trace,
+              the page or action that triggered it, and basic technical context such as browser
+              and operating system. Reports are used only to find and fix bugs — never for
+              advertising or profiling.
+            </p>
+            <p>
+              <strong>Aggregate statistics.</strong> We compute simple totals from the data
+              above — such as account counts and sign-ups by country — to run and improve the
+              service. Only administrators can see them; we use no third-party analytics
+              service.
             </p>
             <p>
               <strong>Cookies.</strong> SplitMojo uses only functional cookies: a session cookie
               that keeps you signed in, a trusted-device cookie that remembers browsers you&apos;ve
               approved, and a short-lived cookie used during sign-in verification. There are{" "}
-              <strong>no advertising cookies, no analytics, and no third-party trackers</strong>{" "}
-              anywhere in the app.
+              <strong>no advertising cookies, no analytics cookies, and no third-party trackers</strong>{" "}
+              anywhere in the app. Error reporting (above) is not tracking — it sends data only
+              when something actually goes wrong.
             </p>
             <p>
               <strong>What we never collect.</strong> We do not process payments and never see your
@@ -111,7 +127,8 @@ export default function PrivacyPage() {
               <li>
                 <strong>With service providers that run the app:</strong> Vercel (hosting and
                 receipt file storage), Neon (database), and Resend (sending sign-in, verification,
-                and alert emails). Each receives only what it needs to do its job.
+                and alert emails), and Sentry (error reports). Each receives only what it needs
+                to do its job.
               </li>
               <li>
                 <strong>With administrators.</strong> The site operator&apos;s admin panel can view

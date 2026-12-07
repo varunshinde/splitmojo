@@ -1,6 +1,6 @@
 # SplitMojo Privacy Policy
 
-_Last updated: November 29, 2026_
+_Last updated: December 6, 2026_
 
 SplitMojo is a free, open-source expense-splitting app. This policy describes
 what the hosted service at [splitmojo.com](https://splitmojo.com) collects,
@@ -25,7 +25,8 @@ invites you by email before you have an account, we store that email address
 as a placeholder account so the invitation can find you when you sign up.
 
 **Content you create.** The expenses, splits, groups, friendships, settlements,
-notes, and categories you add — this is the service working as intended. If you
+notes, and categories you add, and any feedback you send through the
+in-app feedback form — this is the service working as intended. If you
 attach a receipt photo to an expense, the image is stored so the people sharing
 that expense can see it. Receipt scanning (OCR) runs **entirely in your
 browser**; the image is only uploaded if you choose to attach it.
@@ -35,13 +36,26 @@ time, success or failure) and, for devices you mark as trusted, the device's
 browser type, IP address, and approximate location (city, region, country)
 derived from that IP address by our hosting provider. We use this to email you
 when your account is accessed from a new device or location, and to throttle
-abuse. Trusted-device records expire after 90 days of inactivity.
+abuse. Sign-ups and sign-ins also stamp the account itself with the same
+approximate location. Trusted-device records expire after 90 days of
+inactivity.
+
+**Error reports.** When something goes wrong, we send a diagnostic report to
+our error-tracking provider, Sentry: the error message and stack trace, the
+page or action that triggered it, and basic technical context such as browser
+and operating system. Reports are used only to find and fix bugs — never for
+advertising or profiling.
+
+**Aggregate statistics.** We compute simple totals from the data above — such
+as account counts and sign-ups by country — to run and improve the service.
+Only administrators can see them; we use no third-party analytics service.
 
 **Cookies.** SplitMojo uses only functional cookies: a session cookie that
 keeps you signed in, a trusted-device cookie that remembers browsers you've
 approved, and a short-lived cookie used during sign-in verification. There are
-**no advertising cookies, no analytics, and no third-party trackers** anywhere
-in the app.
+**no advertising cookies, no analytics cookies, and no third-party
+trackers** anywhere in the app. Error reporting (above) is not tracking —
+it sends data only when something actually goes wrong.
 
 **What we never collect.** We do not process payments and never see your bank,
 card, or payment-app details — a "settlement" in SplitMojo is a record that
@@ -56,7 +70,8 @@ run ads.
   group with.
 - **With service providers that run the app:** Vercel (hosting and receipt
   file storage), Neon (database), and Resend (sending sign-in, verification,
-  and alert emails). Each receives only what it needs to do its job.
+  and alert emails), and Sentry (error reports). Each receives only what it
+  needs to do its job.
 - **With administrators.** The site operator's admin panel can view account
   and content data to run, secure, and support the service. Every change an
   administrator makes is recorded in an audit log.
