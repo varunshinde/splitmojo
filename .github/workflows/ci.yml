@@ -74,3 +74,43 @@ jobs:
           Branch: ${{ github.ref_name }}
 
           Pick up this issue, reproduce against the test database, fix on a branch, and open a PR that closes it." || true
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Prepare env
+        run: touch .env.local
+      - name: Generate Prisma client
+        run: npx prisma generate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_TEST }}
+      - name: Apply migrations (test database)
+        run: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_TEST }}
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Run e2e smoke suite (test database)
+        run: npm run test:e2e
+        env:
+          E2E_DATABASE_URL: ${{ secrets.DATABASE_URL_TEST }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL_TEST }}
+      - name: Open issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue create \
+            --title "CI failure: ${{ github.workflow }} run ${{ github.run_number }} (${{ github.event_name }})" \
+            --label "ci-failure" \
+            --body "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          Commit: ${{ github.sha }}
+          Branch: ${{ github.ref_name }}
+
+          Pick up this issue, reproduce against the test database, fix on a branch, and open a PR that closes it." || true
