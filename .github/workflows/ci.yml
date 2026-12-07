@@ -76,7 +76,7 @@ jobs:
           Pick up this issue, reproduce against the test database, fix on a branch, and open a PR that closes it." || true
 
   e2e:
-  needs: test-and-build
+    needs: test-and-build
       ns-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
