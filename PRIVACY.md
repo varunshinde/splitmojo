@@ -1,0 +1,100 @@
+# SplitMojo Privacy Policy
+
+_Last updated: November 29, 2026_
+
+SplitMojo is a free, open-source expense-splitting app. This policy describes
+what the hosted service at [splitmojo.com](https://splitmojo.com) collects,
+why, and what you can do about it. It is written to match what the code
+actually does — the source is public, so you can verify every claim here.
+
+If you self-host SplitMojo, you are your own operator and this policy does not
+apply to your instance.
+
+## Who operates SplitMojo
+
+SplitMojo is an open-source project maintained by its contributors. Questions about
+privacy: open an issue at
+[github.com/varunshinde/splitmojo](https://github.com/varunshinde/splitmojo)
+or use the contact options on that page.
+
+## What we collect
+
+**Account information.** Your name, email address, and a securely hashed
+password (bcrypt — we never store or see your actual password). If someone
+invites you by email before you have an account, we store that email address
+as a placeholder account so the invitation can find you when you sign up.
+
+**Content you create.** The expenses, splits, groups, friendships, settlements,
+notes, and categories you add — this is the service working as intended. If you
+attach a receipt photo to an expense, the image is stored so the people sharing
+that expense can see it. Receipt scanning (OCR) runs **entirely in your
+browser**; the image is only uploaded if you choose to attach it.
+
+**Security records.** To protect accounts, we log sign-in attempts (email,
+time, success or failure) and, for devices you mark as trusted, the device's
+browser type, IP address, and approximate location (city, region, country)
+derived from that IP address by our hosting provider. We use this to email you
+when your account is accessed from a new device or location, and to throttle
+abuse. Trusted-device records expire after 90 days of inactivity.
+
+**Cookies.** SplitMojo uses only functional cookies: a session cookie that
+keeps you signed in, a trusted-device cookie that remembers browsers you've
+approved, and a short-lived cookie used during sign-in verification. There are
+**no advertising cookies, no analytics, and no third-party trackers** anywhere
+in the app.
+
+**What we never collect.** We do not process payments and never see your bank,
+card, or payment-app details — a "settlement" in SplitMojo is a record that
+money changed hands, not a transfer. We do not sell personal data. We do not
+run ads.
+
+## How your information is shared
+
+- **With the people you share with.** Friends and group members can see the
+  expenses, splits, and receipts that involve them — that's the point of the
+  app. Your email address is visible to people you are friends with or share a
+  group with.
+- **With service providers that run the app:** Vercel (hosting and receipt
+  file storage), Neon (database), and Resend (sending sign-in, verification,
+  and alert emails). Each receives only what it needs to do its job.
+- **With administrators.** The site operator's admin panel can view account
+  and content data to run, secure, and support the service. Every change an
+  administrator makes is recorded in an audit log.
+- **For legal reasons.** We may disclose information if required by law, or to
+  protect the security of the service and its users.
+- **Never for marketing.** No sale, no rental, no ad networks.
+
+## Your controls
+
+- **Export.** You can download your data from Settings at any time.
+- **Delete your account.** Deleting your account in Settings permanently
+  removes your name, email, password, sessions, trusted devices, and receipts.
+  So that shared group history stays accurate for the other members, your past
+  expenses remain visible under the name "Deleted user" with no link back to
+  your identity.
+- **Revoke devices.** You can un-trust any signed-in device from Settings,
+  which signs it out and requires a fresh verification code next time.
+
+## Retention
+
+We keep your information for as long as your account exists. Security logs are
+kept only as long as they are useful for protecting accounts. Deleted-account
+data is anonymized as described above.
+
+## Security
+
+Passwords are hashed with bcrypt; sign-in and setup links use single-use,
+hashed tokens; the site is served over HTTPS; and database access for the app
+is restricted to the minimum permissions it needs. No system is perfectly
+secure, but the codebase is open — audits and reports are welcome on GitHub.
+
+## Children
+
+SplitMojo is not directed at children under 13, and we do not knowingly
+collect their information.
+
+## Changes to this policy
+
+If this policy changes materially, we will update the date above and note the
+change in the project changelog on GitHub. The current version always lives at
+[splitmojo.com/privacy](https://splitmojo.com/privacy) and in this repository.

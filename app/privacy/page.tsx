@@ -1,0 +1,202 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+export const metadata = {
+  title: "Privacy Policy — SplitMojo",
+  description:
+    "What SplitMojo collects, why, and what you can do about it. No ads, no analytics, no data sales.",
+};
+
+/* The public privacy policy. The canonical text lives in PRIVACY.md in the
+   repository; this page renders the same policy for the hosted service.
+   Keep the two in sync when either changes. */
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-semibold text-neutral-900">{title}</h2>
+      <div className="space-y-2 text-[15px] leading-relaxed text-neutral-700">{children}</div>
+    </section>
+  );
+}
+
+export default function PrivacyPage() {
+  return (
+    <div className="min-h-screen bg-[#F7F7F7]">
+      <div className="mx-auto max-w-3xl px-5 py-10">
+        <header className="mb-8 flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo-mark.svg" alt="" className="h-10 w-10" />
+            <span className="text-xl font-bold text-neutral-900">
+              Split<span className="text-brand">Mojo</span>
+            </span>
+          </Link>
+        </header>
+
+        <h1 className="text-3xl font-bold text-neutral-900">Privacy Policy</h1>
+        <p className="mt-1 text-sm text-neutral-500">Last updated: November 29, 2026</p>
+
+        <div className="mt-8 space-y-8">
+          <p className="text-[15px] leading-relaxed text-neutral-700">
+            SplitMojo is a free, open-source expense-splitting app. This policy describes what the
+            hosted service at splitmojo.com collects, why, and what you can do about it. It is
+            written to match what the code actually does — the source is public, so you can verify
+            every claim here. If you self-host SplitMojo, you are your own operator and this policy
+            does not apply to your instance.
+          </p>
+
+          <Section title="Who operates SplitMojo">
+            <p>
+              SplitMojo is an open-source project maintained by its contributors. Questions about
+              privacy: open an issue at{" "}
+              <a
+                href="https://github.com/varunshinde/splitmojo"
+                target="_blank"
+                rel="noreferrer"
+                className="text-brand underline"
+              >
+                github.com/varunshinde/splitmojo
+              </a>{" "}
+              or use the contact options on that page.
+            </p>
+          </Section>
+
+          <Section title="What we collect">
+            <p>
+              <strong>Account information.</strong> Your name, email address, and a securely hashed
+              password (bcrypt — we never store or see your actual password). If someone invites
+              you by email before you have an account, we store that email address as a placeholder
+              account so the invitation can find you when you sign up.
+            </p>
+            <p>
+              <strong>Content you create.</strong> The expenses, splits, groups, friendships,
+              settlements, notes, and categories you add — this is the service working as intended.
+              If you attach a receipt photo to an expense, the image is stored so the people
+              sharing that expense can see it. Receipt scanning (OCR) runs{" "}
+              <strong>entirely in your browser</strong>; the image is only uploaded if you choose
+              to attach it.
+            </p>
+            <p>
+              <strong>Security records.</strong> To protect accounts, we log sign-in attempts
+              (email, time, success or failure) and, for devices you mark as trusted, the
+              device&apos;s browser type, IP address, and approximate location (city, region,
+              country) derived from that IP address by our hosting provider. We use this to email
+              you when your account is accessed from a new device or location, and to throttle
+              abuse. Trusted-device records expire after 90 days of inactivity.
+            </p>
+            <p>
+              <strong>Cookies.</strong> SplitMojo uses only functional cookies: a session cookie
+              that keeps you signed in, a trusted-device cookie that remembers browsers you&apos;ve
+              approved, and a short-lived cookie used during sign-in verification. There are{" "}
+              <strong>no advertising cookies, no analytics, and no third-party trackers</strong>{" "}
+              anywhere in the app.
+            </p>
+            <p>
+              <strong>What we never collect.</strong> We do not process payments and never see your
+              bank, card, or payment-app details — a &ldquo;settlement&rdquo; in SplitMojo is a
+              record that money changed hands, not a transfer. We do not sell personal data. We do
+              not run ads.
+            </p>
+          </Section>
+
+          <Section title="How your information is shared">
+            <ul className="list-disc space-y-2 pl-5">
+              <li>
+                <strong>With the people you share with.</strong> Friends and group members can see
+                the expenses, splits, and receipts that involve them — that&apos;s the point of the
+                app. Your email address is visible to people you are friends with or share a group
+                with.
+              </li>
+              <li>
+                <strong>With service providers that run the app:</strong> Vercel (hosting and
+                receipt file storage), Neon (database), and Resend (sending sign-in, verification,
+                and alert emails). Each receives only what it needs to do its job.
+              </li>
+              <li>
+                <strong>With administrators.</strong> The site operator&apos;s admin panel can view
+                account and content data to run, secure, and support the service. Every change an
+                administrator makes is recorded in an audit log.
+              </li>
+              <li>
+                <strong>For legal reasons.</strong> We may disclose information if required by law,
+                or to protect the security of the service and its users.
+              </li>
+              <li>
+                <strong>Never for marketing.</strong> No sale, no rental, no ad networks.
+              </li>
+            </ul>
+          </Section>
+
+          <Section title="Your controls">
+            <ul className="list-disc space-y-2 pl-5">
+              <li>
+                <strong>Export.</strong> You can download your data from Settings at any time.
+              </li>
+              <li>
+                <strong>Delete your account.</strong> Deleting your account in Settings permanently
+                removes your name, email, password, sessions, trusted devices, and receipts. So
+                that shared group history stays accurate for the other members, your past expenses
+                remain visible under the name &ldquo;Deleted user&rdquo; with no link back to your
+                identity.
+              </li>
+              <li>
+                <strong>Revoke devices.</strong> You can un-trust any signed-in device from
+                Settings, which signs it out and requires a fresh verification code next time.
+              </li>
+            </ul>
+          </Section>
+
+          <Section title="Retention">
+            <p>
+              We keep your information for as long as your account exists. Security logs are kept
+              only as long as they are useful for protecting accounts. Deleted-account data is
+              anonymized as described above.
+            </p>
+          </Section>
+
+          <Section title="Security">
+            <p>
+              Passwords are hashed with bcrypt; sign-in and setup links use single-use, hashed
+              tokens; the site is served over HTTPS; and database access for the app is restricted
+              to the minimum permissions it needs. No system is perfectly secure, but the codebase
+              is open — audits and reports are welcome on GitHub.
+            </p>
+          </Section>
+
+          <Section title="Children">
+            <p>
+              SplitMojo is not directed at children under 13, and we do not knowingly collect their
+              information.
+            </p>
+          </Section>
+
+          <Section title="Changes to this policy">
+            <p>
+              If this policy changes materially, we will update the date above and note the change
+              in the project changelog on GitHub. The current version always lives on this page and
+              in the project repository.
+            </p>
+          </Section>
+        </div>
+
+        <footer className="mt-12 flex flex-col items-center justify-between gap-2 border-t border-neutral-200 pt-5 text-sm text-neutral-500 sm:flex-row">
+          <span>SplitMojo — split expenses, stay friends.</span>
+          <span className="flex gap-4">
+            <Link href="/" className="hover:text-brand">
+              Home
+            </Link>
+            <a
+              href="https://github.com/varunshinde/splitmojo"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-brand"
+            >
+              GitHub
+            </a>
+          </span>
+        </footer>
+      </div>
+    </div>
+  );
+}

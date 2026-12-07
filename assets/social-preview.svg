@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640">
+  <rect width="1280" height="640" fill="#F7F7F7"/>
+  <g transform="translate(490,52) scale(4.6875)">
+    <defs>
+      <clipPath id="coin">
+        <circle cx="32" cy="32" r="28"/>
+      </clipPath>
+    </defs>
+    <circle cx="32" cy="32" r="28" fill="#1CC29F"/>
+    <g clip-path="url(#coin)">
+      <path d="M32 4 A28 28 0 0 1 32 60 A14 14 0 0 1 32 32 A14 14 0 0 0 32 4 Z" fill="#FF652F"/>
+      <path d="M32 60 A14 14 0 0 1 32 32 A14 14 0 0 0 32 4" fill="none" stroke="#FFFFFF" stroke-width="3.2"/>
+    </g>
+  </g>
+  <text x="640" y="478" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="96" font-weight="bold" fill="#2E2E2E">Split<tspan fill="#1CC29F">Mojo</tspan></text>
+  <text x="640" y="540" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="34" fill="#737373">Split expenses with friends and groups</text>
+</svg>

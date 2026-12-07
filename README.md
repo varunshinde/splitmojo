@@ -1,0 +1,289 @@
+<div align="center">
+
+<img src="assets/logo-mark.svg" alt="SplitMojo logo" width="112" />
+
+# SplitMojo
+
+**Split expenses with friends and groups — without the awkward math.**
+
+An open-source expense splitter with real accounts, groups, receipts, and settle-up.
+No ads, no daily limits, no premium paywall on the basics.
+
+[Live app](https://splitmojo.com) · [Features](#-features) · [Quick start](#-quick-start) · [Security](#-security) · [Architecture](#-architecture)
+
+</div>
+
+> 💰 **Money is always integer cents** — no floats for money or exchange rates anywhere in the core math (`lib/splits.ts`, `lib/debt.ts`, `lib/balances.ts`).
+
+---
+
+## ✨ Features
+
+- **Groups & friends** — roommates, trips, teams, family. Add friends by email and start splitting with them right away — no waiting for them to accept the request (they can accept whenever, and declining never erases expenses already recorded). Invite people to groups before they even sign up — their share is waiting when they join. Friend requests reach existing users by email and surface on their dashboard — no push-notification infrastructure, just one query at page load.
+- **Feedback built in** — a Feedback link in the nav: tell us about a bug or an idea in up to 1,000 characters; it lands in the admin inbox.
+- **Every expense is editable** — fix a typo, change the amount, re-split it: any participant can edit from the group page, the friend page, or the receipt page. Itemized expenses keep their amounts on the receipt page, where the itemization owns them.
+- **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
+- **Splits that fit the bill** — equal, exact amounts, percentages, or shares (weights — a couple counts as 2, rent by nights stayed), available in every add/edit form, across 100+ currencies.
+- **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
+- **Settle up you can trust** — a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.
+- **Receipt scanning built in** — snap the bill and free, on-device OCR reads the line items (the photo never leaves the browser for scanning). Assign each line to whoever had it; tax/tip splits automatically.
+- **Insights, not just totals** — monthly spending bars, category donuts, who-fronted-the-money rankings, and your largest expenses — for you, per friend, and per group.
+- **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so charts actually mean something.
+- **Try before you sign up** — the homepage has a fully interactive demo (seeded group, working expenses, balances, settle-up, charts, and receipt splitting). Demo data never leaves the tab.
+- **Search, activity & export** — a full activity feed, fast search across your expenses, and a complete JSON export of your data, any time.
+
+---
+
+## 🚀 Quick start
+
+### Option A — Docker Compose (app + database)
+
+```bash
+cp .env.example .env
+docker compose up --build
+# → http://localhost:3000  (compose pushes the schema, seeds reference data, starts the app)
+```
+
+### Option B — Local
+
+```bash
+cp .env.example .env          # point DATABASE_URL at your Postgres
+docker compose up db -d       # just Postgres — or use your own / a Neon database
+npm install
+npx prisma generate
+npx prisma db push            # or: npx prisma migrate dev
+npm run db:seed               # reference data only: currency rates + feature flags
+npm run dev                   # → http://localhost:3000
+```
+
+Then **sign up** — you'll get an emailed setup link to choose your password.
+
+> 📧 **Email in development:** with no `RESEND_API_KEY` set, setup / verification / reset
+> emails (including the links) are logged to the server console instead of sent.
+
+---
+
+## 🧱 Tech stack
+
+| Layer | Choice |
+|---|---|
+| Framework | **Next.js 16** (App Router) + **React 19** + **TypeScript** |
+| Styling | **Tailwind CSS v4**, hand-written shadcn-style primitives, **Recharts** |
+| Database | **PostgreSQL** via **Prisma 7** (Neon in production) |
+| Auth | Custom — bcrypt (cost 12), DB-backed sessions, emailed sign-in codes for new devices, Resend for mail |
+| Receipts | **Vercel Blob** (production) · local filesystem (dev); **Tesseract.js** OCR runs in the browser |
+| Hosting | **Vercel** + **Neon** Postgres |
+| Tests | **Vitest** — 152 tests, including DB-backed two-user authorization (IDOR) suites |
+
+**Design system:** brand teal `#1CC29F` · "you owe" orange `#FF652F` · ink `#2E2E2E` ·
+white cards on `#F7F7F7` · initial avatars with a deterministic color palette.
+
+---
+
+## 🏗 Architecture
+
+```
+app/            Routes (App Router) — pages + server actions
+  auth-actions.ts   signup · login · device verification · logout · password reset
+  actions.ts        expenses · settlements · groups · friends · receipts · items
+  api/export/       session-scoped JSON export
+  api/receipts/     receipt file serving (participants only)
+components/     UI primitives, charts, demo playground, receipt scanner, forms
+lib/
+  auth.ts           session lifecycle (create / resolve / revoke)
+  data.ts           every query scoped to the session user — the IDOR boundary
+  splits.ts         split math (equal / exact / percentage / itemized), integer cents
+  debt.ts           balances + debt simplification
+  categories.ts     the curated category list
+  ocr-parse.ts      receipt-text → line items (pure, unit-tested)
+  ratelimit.ts      login lockout · signup + email-send throttles
+  mail.ts           Resend REST client (no SDK)
+  storage.ts        StorageProvider: Vercel Blob / local filesystem
+prisma/         Schema + seed (reference data only — no demo users)
+tests/          Unit + DB-backed suites (auth, friends, IDOR, settlements, items, OCR parsing)
+```
+
+### How the core flows work
+
+**Auth.** Signup is passwordless: enter your email, get a setup link, choose a password.
+Login is email + password; signing in from a **new device** also requires a one-time code
+emailed to you (10-minute expiry, attempt-capped). "Trust this device" skips the code for
+90 days via a random token cookie — one token per account, so several accounts can share
+a browser without un-trusting each other. Sessions are hashed tokens in an `httpOnly` cookie;
+logout deletes the session server-side, and a password change or reset revokes **all**
+sessions and un-trusts every device.
+
+**Friends & groups.** Friend requests need the other person's consent — no silent adds.
+Group membership is by invitation: nobody is split into a group (or owes anything in it)
+before they accept. People without accounts exist as placeholders and claim their
+history when they sign up with that email. Inviting someone who has no account yet
+emails them a setup link (24 hours, single-use, one live link per account — a newer
+link invalidates the older ones); setting their password claims the placeholder with
+the request or invitation already waiting.
+
+**Balances & settling.** Balances are pairwise and span friend + group expenses with no
+double counting. A settlement starts as *pending* and moves the balance only when the
+counterparty confirms; voiding a confirmed payment needs the other side's agreement too.
+
+**Receipts & OCR.** Upload a receipt photo (magic-byte validated, quota-capped, visible
+to the payer and participants only). OCR runs **on the device** (Tesseract.js WASM) and
+proposes line items — nothing is saved until you review and confirm them. Itemization
+assigns each line to any subset of participants; applying it rewrites the expense's
+splits, with the un-itemized remainder (tax, tip, extras) split equally.
+
+---
+
+## 🔐 Security
+
+Security is a design priority — this app is built to be safe on the public internet.
+The full model lives in [SECURITY.md](SECURITY.md); the short version:
+
+| Area | What's enforced |
+|---|---|
+| **Passwords** | bcrypt cost **12**, minimum length **10**; hashes never logged, returned, or exported |
+| **Sessions** | Hashed tokens at rest, `httpOnly` + `Secure` + `SameSite=Lax`, idle + absolute expiry, revocation on password change/reset |
+| **Device verification** | Emailed one-time codes for new devices/locations; random-token trusted devices (90-day sliding expiry) |
+| **Throttling** | Login lockout per account+IP plus a per-email backstop; code attempts claimed atomically; signup and email sends rate-limited per email and per IP |
+| **No enumeration** | Login, signup, resend, and reset responses never reveal whether an account exists |
+| **Authorization (IDOR)** | Every read/write is scoped to the session user in `lib/data.ts`; non-members get **404**; covered by two-user DB tests |
+| **Settlements** | Two-step record → confirm; voids of confirmed payments need counterparty agreement |
+| **Activity privacy** | Feeds store structured references, never names — a deleted user's history reads "Deleted user" everywhere |
+| **Headers** | Per-request nonce CSP (`strict-dynamic`, no `unsafe-inline` for scripts in production), HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options: DENY` |
+| **Database** | The app connects as a **limited-privilege role** (row CRUD only — no DDL, no DROP); the owner credential is not in the app's environment |
+
+<details>
+<summary><b>Production email requirement</b></summary>
+
+Mail is sent via Resend. The default test sender (`onboarding@resend.dev`) only delivers
+to the Resend account owner's own inbox — for real users, verify a sending domain in
+Resend and set `RESEND_FROM` to an address on it. Without `RESEND_API_KEY`, production
+signup honestly reports that email is unavailable instead of faking success.
+</details>
+
+---
+
+## 🗺 Routes
+
+| Route | What |
+|---|---|
+| `/` | Marketing homepage + interactive demo → redirects to `/dashboard` when logged in |
+| `/signup` · `/login` | Passwordless signup (setup link) · login (+ resend verification) |
+| `/verify-device` | One-time code step for new devices/locations |
+| `/verify-email?token=…` | Consumes a setup/verification token |
+| `/forgot-password` · `/reset-password?token=…` | Password reset via emailed single-use link |
+| `/logged-out` | Branded sign-out confirmation |
+| `/dashboard` | Balances, your spending insights, largest expenses, friends, groups |
+| `/friends` · `/friends/[id]` | Friends, per-friend balances, pair insights, settle up |
+| `/expenses/new` | Add expense: group **or** friends, payer, category, split mode |
+| `/settle` | Record a payment against any outstanding balance |
+| `/activity` | Your expense + settlement feed |
+| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Expenses · Balances (per-person / simplify debts) · Settle Up · Charts · Members · Activity |
+| `/search` | Search *your* expenses by description, amount, date, participant |
+| `/settings` | Profile, change password, trusted devices, storage, JSON export, delete account |
+| `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |
+| `/api/export` | Download your data as JSON (session only, password hashes stripped) |
+
+---
+
+## ⚙️ Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres connection string (pooled) |
+| `DATABASE_URL_UNPOOLED` | Direct connection string (migrations / `db push`) |
+| `RESEND_API_KEY` | Resend API key for setup, code & reset email |
+| `RESEND_FROM` | Sender identity, e.g. `SplitMojo <no-reply@yourdomain>` |
+| `BLOB_READ_WRITE_TOKEN` | Enables Vercel Blob receipt storage (auto-set on Vercel) |
+| `NEXT_PUBLIC_APP_URL` | Public base URL used in emailed links |
+| `TRUST_PROXY` | `1` when behind a trusted proxy, so client IPs come from forwarding headers |
+
+See [`.env.example`](.env.example) for the full template.
+
+---
+
+## 🧪 Tests
+
+```bash
+npm test   # vitest — 201 tests
+```
+
+- **Unit:** split & settlement math, debt simplification, currency round-trips, token lifecycle, lockout/throttle logic, input & upload validation, redirect safety, receipt-text parsing
+- **DB-backed:** two-user IDOR suites, the full signup → login → device-code → reset flows (mail layer mocked), friend consent & group invitation rules, settlement confirm/void flows, itemization, account deletion & tombstoning
+
+DB suites require `DATABASE_URL` pointing at the dedicated **test database**
+(`splitmojo_test`) — never production — and clean up after themselves.
+GitHub CI runs the full suite against the test database on every push and
+nightly. Schema changes ship as versioned Prisma migrations in
+`prisma/migrations/` (baseline: `20261205174500_baseline`); nobody applies
+DDL to production by hand.
+
+---
+
+## 📦 Feature status
+
+| Feature | Status |
+|---|---|
+| Expenses, groups, friends, settle-up, activity | ✅ Implemented |
+| Simplify debts (groups + friends) | ✅ Implemented |
+| Receipt upload + itemization v2 | ✅ Implemented |
+| Receipt OCR (on-device, free) | ✅ Implemented |
+| Charts & insights (dashboard, friend, group) | ✅ Implemented |
+| Interactive homepage demo | ✅ Implemented |
+| Transaction import | 🟡 Stub — CSV rows → expenses; no live bank API |
+| Currency conversion | 🟡 Static seeded rate table; interface ready for a live rates API |
+
+**Explicit non-goals:** payment processing (Venmo/PayPal), websockets, live bank APIs, OAuth/social login.
+
+---
+
+## 🛠️ Admin panel
+
+Users with the `isAdmin` flag get an **Admin** section at `/admin` (everyone
+else gets a 404 — there is no separate admin login; the flag unlocks the
+panel on a normal account). Grant it directly in the database, e.g.
+`UPDATE "User" SET "isAdmin" = true WHERE "email" = 'you@example.com';`
+
+- **Overview** — user/group/expense totals, 30-day signup & expense charts,
+  active users, live sessions, receipt storage, expense volume by currency,
+  and the top failing sign-in IPs. Plus geo analytics (signups by country,
+  active users by last-login country, top cities — stamped from the
+  platform's IP-geo headers at signup and login, no tracking scripts) and
+  database hygiene: a count of unclaimed bogus-style signups, with a nightly
+  cleanup (Vercel cron) that deletes never-claimed signups older than 7 days
+  and prunes login attempts older than 90 days. Disposable temp-mail
+  domains are blocked at signup.
+- **Users** — search and filter every account (including by signup
+  country); per-user controls: grant/remove
+  Pro or admin, verify an email, resend verification, send a password reset,
+  sign out everywhere, remove trusted devices, suspend (blocks login after
+  password verification and kills live sessions), and delete (tombstones the
+  account, like self-service deletion; requires typing the account's email).
+- **Groups** — browse and inspect any group; remove members; delete a group
+  (requires typing its exact name).
+- **Activity & Security** — the platform-wide activity feed, sign-in attempt
+  analytics, most-targeted emails, and top failing IPs.
+- **Feature flags** — manage the per-user rollout lists in `FeatureFlag`.
+- **Feedback** — the in-app feedback inbox (Bug / Idea / Other), with
+  resolve/reopen.
+- **Audit log** — every mutating admin action is recorded (who, what, target,
+  IP, timestamp) in `AdminAuditLog`, and the trail survives account deletions.
+
+Safety rails: an admin cannot suspend, demote, or delete their own account,
+and suspended accounts (including admins) lose access immediately.
+
+---
+
+## 📄 License
+
+[MIT](LICENSE)
+
+The MIT license covers the code in this repository. The **SplitMojo** name and
+the Split Coin logo are trademarks of the project owner and are **not** licensed
+under MIT — please don't use them to brand a fork or another service.
+
+## 🔒 Privacy
+
+The hosted service's privacy policy is in [PRIVACY.md](PRIVACY.md) and at
+[splitmojo.com/privacy](https://splitmojo.com/privacy). Short version: no ads,
+no analytics, no trackers, no data sales — and receipt scanning runs entirely
+in your browser.
