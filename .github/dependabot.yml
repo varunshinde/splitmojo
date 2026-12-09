@@ -7,6 +7,12 @@ updates:
     groups:
       dependencies:
         patterns: ["*"]
+    ignore:
+      # eslint-config-next 16.5.x caps its typescript peer at <6.1.0, which
+      # conflicts with this repo's TypeScript 7 pin and breaks `npm ci`
+      # with ERESOLVE (CI run 112 / issue #28). Re-enable once upstream
+      # widens the peer range to include TypeScript 7.
+      - dependency-name: "eslint-config-next"
   - package-ecosystem: github-actions
     directory: /
     schedule:
