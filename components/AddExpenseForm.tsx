@@ -1,9 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { addExpenseForm } from "@/app/actions";
 import { Avatar } from "./Avatar";
 import { CategorySelect } from "./CategorySelect";
 import { Button, Input, Label, selectClass } from "./ui/ui";
+import { CameraIcon, ScanReceiptButton } from "./ScanReceipt";
+import { takePendingScan, type PendingScan } from "@/lib/scan-handoff";
 
 interface Person { id: string; name: string; email?: string; isPlaceholder?: boolean; pending?: boolean }
 interface GroupOpt { id: string; name: string; baseCurrency: string; members: Person[] }
@@ -22,6 +24,51 @@ export function AddExpenseForm({
   const [paidById, setPaidById] = useState(me.id);
   const [participants, setParticipants] = useState<string[] | null>(null); // null = "everyone involved"
   const [mode, setMode] = useState<"equal" | "exact" | "percentage" | "shares">("equal");
+  // Scan-first state: prefilled fields stay fully editable; the photo and
+  // scanned items ride along on save (see handleSubmit).
+  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [scan, setScan] = useState<PendingScan | null>(null);
+  const [saving, startSaving] = useTransition();
+
+  function applyScan(next: PendingScan) {
+    setScan((prev) => {
+      if (prev) URL.revokeObjectURL(prev.previewUrl);
+      return next;
+    });
+    if (next.parsed.merchant) setDescription(next.parsed.merchant);
+    if (next.parsed.totalInCents !== null) setAmount((next.parsed.totalInCents / 100).toFixed(2));
+    if (next.parsed.date) setDate(next.parsed.date);
+  }
+
+  // Pick up a scan started from the tab bar / header / dashboard banner.
+  useEffect(() => {
+    const pending = takePendingScan();
+    if (pending) applyScan(pending);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function removeScan() {
+    if (scan) URL.revokeObjectURL(scan.previewUrl);
+    setScan(null);
+  }
+
+  // With a scanned photo/items attached, submit manually so the File
+  // travels with the form (it is uploaded only now, on save — never
+  // before). Without a scan, the plain server-action submit runs.
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    if (!scan) return;
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    formData.set("receipt", scan.file);
+    if (scan.parsed.items.length > 0) {
+      formData.set("scannedItems", JSON.stringify(scan.parsed.items));
+    }
+    startSaving(async () => {
+      await addExpenseForm(formData);
+    });
+  }
 
   const group = groups.find((g) => g.id === groupId);
   const involved: Person[] = useMemo(() => {
@@ -36,8 +83,40 @@ export function AddExpenseForm({
   const toggleIn = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
   return (
-    <form action={addExpenseForm} className="space-y-4">
+    <form action={addExpenseForm} onSubmit={handleSubmit} className="space-y-4">
       <input type="hidden" name="context" value={context} />
+      {scan ? (
+        <div className="flex items-center gap-3 rounded-xl border border-brand/30 bg-brand-light/50 p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={scan.previewUrl} alt="Scanned receipt" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-semibold text-ink">Receipt attached</p>
+            <p className="text-neutral-600">
+              {scan.ocrFailed
+                ? "We couldn't read that photo — enter the details below. The photo still saves with the expense."
+                : scan.parsed.totalInCents === null
+                  ? "Couldn't read the total — enter it below. The photo saves with the expense."
+                  : "Check the amount and details below — the photo saves with the expense."}
+              {scan.parsed.items.length > 0 && <> {scan.parsed.items.length} item{scan.parsed.items.length === 1 ? "" : "s"} read — saved for itemization on the receipt page.</>}
+            </p>
+            {effectivePayer !== me.id && (
+              <p className="mt-1 font-medium text-owe">Heads up: the photo only attaches when you are the payer.</p>
+            )}
+          </div>
+          <button type="button" onClick={removeScan} className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-semibold text-neutral-500 transition duration-150 hover:bg-white hover:text-red-600 active:scale-95 md:min-h-0">
+            Remove
+          </button>
+        </div>
+      ) : (
+        <ScanReceiptButton
+          onScanned={applyScan}
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-brand/50 bg-brand-light/40 px-4 py-3 font-semibold text-brand-dark transition duration-150 hover:bg-brand-light active:scale-[0.99]"
+        >
+          <CameraIcon className="h-6 w-6" />
+          Scan receipt
+          <span className="text-sm font-normal text-neutral-500">— snap the bill, we fill this in</span>
+        </ScanReceiptButton>
+      )}
       <div>
         <Label>Split with</Label>
         <div className="mb-2 flex gap-2">
@@ -67,10 +146,10 @@ export function AddExpenseForm({
         )}
       </div>
 
-      <div><Label htmlFor="description">Description</Label><Input id="description" name="description" required maxLength={200} placeholder="Dinner, rent, taxi…" /></div>
+      <div><Label htmlFor="description">Description</Label><Input id="description" name="description" required maxLength={200} placeholder="Dinner, rent, taxi…" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
 
       <div className="grid grid-cols-2 gap-3">
-        <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" step="0.01" min="0.01" required placeholder="0.00" /></div>
+        <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" step="0.01" min="0.01" required placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
         <div><Label htmlFor="currency">Currency</Label><Input id="currency" name="currency" defaultValue="USD" maxLength={3} /></div>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -78,7 +157,7 @@ export function AddExpenseForm({
           <select id="paidById" name="paidById" value={effectivePayer} onChange={(e) => setPaidById(e.target.value)} className={`${selectClass} w-full`}>
             {payerOptions.map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? "You" : p.name}</option>)}
           </select></div>
-        <div><Label htmlFor="date">Date</Label><Input id="date" name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} /></div>
+        <div><Label htmlFor="date">Date</Label><Input id="date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
       </div>
       <div><Label htmlFor="category">Category</Label><CategorySelect id="category" /></div>
 
@@ -119,7 +198,7 @@ export function AddExpenseForm({
       </div>
 
       <div><Label htmlFor="notes">Notes (optional)</Label><Input id="notes" name="notes" maxLength={1000} /></div>
-      <Button type="submit" className="w-full py-2.5">Save expense</Button>
+      <Button type="submit" disabled={saving} className="w-full py-2.5">{saving ? "Saving…" : "Save expense"}</Button>
     </form>
   );
 }

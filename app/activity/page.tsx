@@ -5,6 +5,7 @@ import { getMyExpenses, getMySettlements } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
 import { Card } from "@/components/ui/ui";
+import { EditExpenseLink } from "@/components/EditExpenseLink";
 export const dynamic = "force-dynamic";
 
 // Global activity feed: every expense and settlement the session user is
@@ -68,6 +69,7 @@ export default async function ActivityPage() {
               </div>
               <span className="shrink-0 font-semibold tabular-nums">{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
               {item.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
+              {!item.expense.voidedAt && <EditExpenseLink expenseId={item.expense.id} />}
             </div>
           ) : item.kind === "decline" ? (
             <div key={item.key} className="flex min-h-11 items-center gap-3 px-2 py-2.5">

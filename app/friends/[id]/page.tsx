@@ -9,6 +9,7 @@ import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render
 import { formatMoney } from "@/lib/format";
 import { confirmSettlementForm, confirmVoidSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, settleFriendForm, voidSettlementForm } from "../../actions";
 import { Avatar } from "@/components/Avatar";
+import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { DonutChart, MonthlyBars } from "@/components/Charts";
 import { convertCurrency } from "@/lib/currency";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
@@ -248,7 +249,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
               <div className="text-xs text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : friend.name} paid {formatMoney(h.expense.amountInCents, h.expense.currency)}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
             </div>
             {effectColumn(h.deltaCents, h.balanceAfterCents)}
-            {!h.expense.voidedAt && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/expenses/${h.expense.id}/edit`}>Edit</Link>}
+            {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} />}
             {h.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
           </Card>
         ) : (

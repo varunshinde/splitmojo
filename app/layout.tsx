@@ -6,6 +6,7 @@ import { logoutAction } from "./auth-actions";
 import { Avatar } from "@/components/Avatar";
 import { NavLinks } from "@/components/NavLinks";
 import { MobileTabBar } from "@/components/MobileTabBar";
+import { DesktopAddMenu } from "@/components/AddExpenseMenu";
 import { VersionCheck } from "@/components/VersionCheck";
 import { BUILD_ID } from "@/lib/version";
 import { Button } from "@/components/ui/ui";
@@ -50,7 +51,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Logo href="/dashboard" />
                 <div className="ml-auto flex items-center gap-2">
                   <Link href="/settle"><Button variant="owe">Settle up</Button></Link>
-                  <Link href="/expenses/new" className="hidden md:block"><Button>+ Add expense</Button></Link>
+                  <DesktopAddMenu />
                   <details className="group relative">
                     <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center md:min-h-0 md:min-w-0 [&::-webkit-details-marker]:hidden">
                       <Avatar name={user.name} seed={user.email} />

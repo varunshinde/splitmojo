@@ -54,3 +54,29 @@ describe("parseReceiptText", () => {
     expect(totalInCents).toBeNull();
   });
 });
+
+describe("parseReceiptText merchant + date (scan-first prefill)", () => {
+  it("reads the merchant from the header, skipping address/contact lines", () => {
+    expect(parseReceiptText(RECEIPT).merchant).toBe("TASCA DO CHICO");
+    const cafe = "Blue Bottle Coffee\n315 Linden Street\nTel: 415 555 0100\nLatte 5.50\nTotal 5.50\n";
+    expect(parseReceiptText(cafe).merchant).toBe("Blue Bottle Coffee");
+  });
+
+  it("returns null merchant when the header is only numbers/footers", () => {
+    expect(parseReceiptText("123456\nTotal 9.99\n").merchant).toBeNull();
+  });
+
+  it("extracts dates in common receipt formats", () => {
+    expect(parseReceiptText("Cafe\n2026-11-02 14:31\nCoffee 3.50\nTotal 3.50\n").date).toBe("2026-11-02");
+    expect(parseReceiptText("Cafe\n11/02/2026\nCoffee 3.50\nTotal 3.50\n").date).toBe("2026-11-02");
+    expect(parseReceiptText("Cafe\n11/02/26\nCoffee 3.50\nTotal 3.50\n").date).toBe("2026-11-02");
+    expect(parseReceiptText("Cafe\n2 Nov 2026\nCoffee 3.50\nTotal 3.50\n").date).toBe("2026-11-02");
+    expect(parseReceiptText("Cafe\nNov 2, 2026\nCoffee 3.50\nTotal 3.50\n").date).toBe("2026-11-02");
+  });
+
+  it("rejects impossible and future dates", () => {
+    expect(parseReceiptText("Cafe\n2026-02-30\nCoffee 3.50\n").date).toBeNull();
+    expect(parseReceiptText("Cafe\n2999-01-01\nCoffee 3.50\n").date).toBeNull();
+    expect(parseReceiptText("Cafe\nCoffee 3.50\nTotal 3.50\n").date).toBeNull();
+  });
+});

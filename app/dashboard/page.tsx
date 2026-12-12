@@ -9,12 +9,16 @@ import { formatMoney } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card } from "@/components/ui/ui";
 import { BalanceHero, DivergingBalanceRow, SettleCard } from "@/components/BalanceViz";
+import { CameraIcon, ScanReceiptButton } from "@/components/ScanReceipt";
+import { EditExpenseLink } from "@/components/EditExpenseLink";
+import { flashText } from "@/lib/flash";
 import { maxAbsBalance, settleQueue } from "@/lib/balance-viz";
 import { acceptFriendForm, acceptGroupInviteForm, blockUserForm, declineFriendForm, declineGroupInviteForm } from "../actions";
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ notice?: string; error?: string }> }) {
   const me = await requireUser();
+  const sp = await searchParams;
   const cur = me.defaultCurrency;
   const [expensesRaw, settlementsRaw, groups, invitations, friendReq] = await Promise.all([
     getMyExpenses(me.id),
@@ -70,6 +74,8 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Dashboard</h1>
+      {flashText(sp.notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
+      {flashText(sp.error, "error") && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
 
       {invitations.length > 0 && (
         <Card className="border-brand/40 bg-brand-light/40">
@@ -227,10 +233,11 @@ export default async function DashboardPage() {
       </Card>
 
       {!isNewUser && (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-brand/30 bg-brand-light/50 px-4 py-3 text-sm">
-          <span aria-hidden="true">📸</span>
-          <span className="min-w-0 flex-1"><strong>New — receipt scanning:</strong> open any expense&apos;s receipt page, add a photo of the bill, and SplitMojo reads the line items for you. Free OCR that runs in your browser — the photo never leaves your device for scanning.</span>
-        </div>
+        <ScanReceiptButton className="flex w-full flex-wrap items-center gap-3 rounded-2xl border border-brand/30 bg-brand-light/50 px-4 py-3 text-left text-sm transition duration-150 hover:bg-brand-light active:scale-[0.99]">
+          <CameraIcon className="h-7 w-7 shrink-0 text-brand-dark" />
+          <span className="min-w-0 flex-1"><strong>Scan a receipt:</strong> tap to snap the bill — SplitMojo reads the total and line items and starts the expense for you. Free OCR that runs in your browser — the photo never leaves your device for scanning.</span>
+          <span className="shrink-0 font-semibold text-brand-dark">Scan →</span>
+        </ScanReceiptButton>
       )}
 
       {!isNewUser && myShares.length > 0 && (
@@ -247,15 +254,18 @@ export default async function DashboardPage() {
             <p className="mb-2 text-sm text-neutral-500">Ranked by your share of each bill, in {cur}.</p>
             <div className="divide-y divide-neutral-100">
               {myLargest.map((s, i) => (
-                <Link key={s.id} href={s.href} className="flex min-h-11 items-center gap-3 py-2 hover:bg-neutral-50">
-                  <span className="w-6 text-sm font-bold text-neutral-400">#{i + 1}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{s.description}</span>
-                    <span className="block text-xs text-neutral-500">{s.where} · {s.date.toISOString().slice(0, 10)}</span>
-                  </span>
-                  <span className="hidden text-sm text-neutral-500 sm:inline">your share</span>
-                  <b className="shrink-0 tabular-nums">{formatMoney(s.cents, cur)}</b>
-                </Link>
+                <div key={s.id} className="flex min-h-11 items-center gap-1 py-2">
+                  <Link href={s.href} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg hover:bg-neutral-50">
+                    <span className="w-6 shrink-0 text-sm font-bold text-neutral-400">#{i + 1}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{s.description}</span>
+                      <span className="block text-xs text-neutral-500">{s.where} · {s.date.toISOString().slice(0, 10)}</span>
+                    </span>
+                    <span className="hidden shrink-0 text-sm text-neutral-500 sm:inline">your share</span>
+                    <b className="shrink-0 tabular-nums">{formatMoney(s.cents, cur)}</b>
+                  </Link>
+                  <EditExpenseLink expenseId={s.id} />
+                </div>
               ))}
             </div>
           </Card>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { parseReceiptText, type OcrSuggestion } from "@/lib/ocr-parse";
 import { formatMoney } from "@/lib/format";
 import { addOcrItemsForm } from "@/app/actions";
+import { startReceiptOcr } from "@/lib/ocr-client";
 
 /* Receipt scanning with Tesseract.js — the OCR runs ENTIRELY in the
    browser (WASM, assets served same-origin from /ocr/). The receipt image
@@ -18,21 +19,11 @@ type ScanState =
   | { phase: "empty" }
   | { phase: "error"; message: string };
 
-const STATUS_LABELS: Record<string, string> = {
-  "loading tesseract core": "Loading the OCR engine",
-  "initializing tesseract": "Starting the OCR engine",
-  "loading language traineddata": "Loading English language data",
-  "initializing api": "Preparing the scan",
-  "recognizing text": "Reading the receipt",
-};
-
 export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: string; receiptId: string; currency: string }) {
   const [state, setState] = useState<ScanState>({ phase: "idle" });
 
   async function scan() {
     setState({ phase: "working", label: "Fetching the receipt", pct: 0 });
-    type OcrWorker = { recognize: (img: Blob) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> };
-    let worker: OcrWorker | null = null;
     try {
       const res = await fetch(`/api/receipts/${receiptId}`);
       if (!res.ok) throw new Error("fetch_failed");
@@ -42,19 +33,9 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
         return;
       }
       const blob = await res.blob();
-      const Tesseract = await import("tesseract.js");
-      worker = (await Tesseract.createWorker("eng", Tesseract.OEM.LSTM_ONLY, {
-        workerPath: "/ocr/worker.min.js",
-        corePath: "/ocr/core",
-        langPath: "/ocr/lang",
-        gzip: true,
-        workerBlobURL: false,
-        logger: (m: { status: string; progress: number }) => {
-          setState({ phase: "working", label: STATUS_LABELS[m.status] ?? "Scanning", pct: Math.round((m.progress ?? 0) * 100) });
-        },
-      })) as unknown as OcrWorker;
-      const { data } = await worker.recognize(blob);
-      const parsed = parseReceiptText(data.text);
+      const run = startReceiptOcr(blob, (p) => setState({ phase: "working", label: p.label, pct: p.pct }));
+      const text = await run.promise;
+      const parsed = parseReceiptText(text);
       if (parsed.items.length === 0) {
         setState({ phase: "empty" });
       } else {
@@ -62,8 +43,6 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
       }
     } catch {
       setState({ phase: "error", message: "The scan didn't work this time. A straight-on, well-lit photo works best — or add the items manually below." });
-    } finally {
-      await worker?.terminate().catch(() => {});
     }
   }
 
