@@ -2,28 +2,28 @@ import { notFound } from "next/navigation";
 import { flashText } from "@/lib/flash";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { getMyGroup } from "@/lib/data";
+import { getFriends, getMyGroup } from "@/lib/data";
 import { prisma } from "@/lib/db";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
 import { formatMoney } from "@/lib/format";
 import { computeBalances, computeSimplifiedDebts } from "@/lib/debt";
 import { convertCurrency } from "@/lib/currency";
 import { hasProAccess } from "@/lib/pro";
-import { acceptGroupInviteForm, addGroupExpenseForm, addGroupMemberForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, deleteExpenseForm, grantTripPassForm, leaveGroupForm, recordSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, restoreExpenseForm, voidSettlementForm } from "../../actions";
-import { SpendingCharts } from "@/components/Charts";
+import { acceptGroupInviteForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, deleteExpenseForm, grantTripPassForm, leaveGroupForm, recordSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, restoreExpenseForm, voidSettlementForm } from "../../actions";
+import { GroupSpending } from "@/components/Charts";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
-import { CategorySelect } from "@/components/CategorySelect";
+import { GroupExpenseForm } from "@/components/GroupExpenseForm";
+import { InviteMembersForm } from "@/components/GroupInviteForms";
 import { Avatar } from "@/components/Avatar";
-import { Button, Card, Input, Label, selectClass } from "@/components/ui/ui";
-import { DivergingBalanceRow, SettleCard } from "@/components/BalanceViz";
-import { maxAbsBalance } from "@/lib/balance-viz";
+import { Button, Card } from "@/components/ui/ui";
+import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 export const dynamic = "force-dynamic";
 
 export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; view?: string; notice?: string; error?: string }> }) {
   const me = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
-  const tab = sp.tab ?? "expenses";
+  const tab = sp.tab === "settle" ? "balances" : sp.tab === "charts" ? "expenses" : sp.tab ?? "balances";
   // Membership-scoped fetch: a non-member gets a 404, never the group's data.
   const group = await getMyGroup(me.id, id).catch(() => null);
   if (!group) notFound();
@@ -93,16 +93,15 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const nameOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.name ?? "Former member";
   const seedOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.email;
   const myBalance = balances.get(me.id) ?? 0;
-  // Member net positions for the diverging bars: every current member
-  // (plus anyone with a lingering balance), creditors first; settled
-  // members collapse into one muted line.
+  // Member net positions: every current member (plus anyone with a
+  // lingering balance), creditors first; settled members collapse into
+  // one muted line.
   const memberBalanceRows = [
     ...group.members.filter((m) => m.status === "MEMBER").map((m) => m.userId),
     ...[...balances.keys()].filter((uid) => !group.members.some((m) => m.userId === uid)),
   ].map((uid) => ({ uid, value: balances.get(uid) ?? 0 }));
   const activeBalanceRows = memberBalanceRows.filter((r) => r.value !== 0).sort((a, b) => b.value - a.value);
   const settledMembers = memberBalanceRows.filter((r) => r.value === 0);
-  const groupMaxAbs = maxAbsBalance(memberBalanceRows.map((r) => r.value));
   const settleAction = (d: { from: string; to: string; amountInCents: number }, back: string) =>
     d.from === me.id || d.to === me.id ? (
       <form action={recordSettlementForm}>
@@ -117,193 +116,229 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     ) : undefined;
 
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const byMonthMap = new Map<string, number>(); const byCatMap = new Map<string, number>(); const byPayerMap = new Map<string, number>();
+  const byMonthMap = new Map<string, number>();
+  const byCatMap = new Map<string, number>();
+  const byPayerMap = new Map<string, number>();
   for (const e of group.expenses) {
-    if (e.voidedAt) continue; // voided expenses don't count as spending
+    if (e.voidedAt) continue;
     const base = convertCurrency(e.amountInCents, e.currency, group.baseCurrency);
-    const monthKey = e.date.toISOString().slice(0, 7); // yyyy-mm, sorts chronologically
-    byMonthMap.set(monthKey, (byMonthMap.get(monthKey) ?? 0) + base / 100);
-    byCatMap.set(e.category, (byCatMap.get(e.category) ?? 0) + base / 100);
-    byPayerMap.set(e.paidBy.name, (byPayerMap.get(e.paidBy.name) ?? 0) + base / 100);
+    const monthKey = e.date.toISOString().slice(0, 7);
+    byMonthMap.set(monthKey, (byMonthMap.get(monthKey) ?? 0) + base);
+    byCatMap.set(e.category, (byCatMap.get(e.category) ?? 0) + base);
+    byPayerMap.set(e.paidBy.name, (byPayerMap.get(e.paidBy.name) ?? 0) + base);
   }
-  const byMonth = [...byMonthMap.entries()].sort().map(([key, amount]) => ({ month: `${MONTH_NAMES[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`, amount }));
+  const ranked = (map: Map<string, number>) => {
+    const total = [...map.values()].reduce((sum, cents) => sum + cents, 0);
+    return [...map.entries()]
+      .map(([name, cents]) => ({ name, cents, percent: total > 0 ? Math.round((cents / total) * 100) : 0 }))
+      .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+  };
+  const now = new Date();
+  const currentMonthIndex = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  const byMonth = Array.from({ length: 6 }, (_, offset) => {
+    const index = currentMonthIndex - 5 + offset;
+    const year = Math.floor(index / 12);
+    const month = index % 12;
+    const key = `${year}-${String(month + 1).padStart(2, "0")}`;
+    return {
+      key,
+      label: `${MONTH_NAMES[month]} ${year}`,
+      shortLabel: MONTH_NAMES[month],
+      cents: byMonthMap.get(key) ?? 0,
+      isCurrent: index === currentMonthIndex,
+    };
+  });
+  const byCategory = ranked(byCatMap);
+  const byPayer = ranked(byPayerMap);
   const largestExpenses = group.expenses
     .filter((e) => !e.voidedAt)
     .map((e) => ({ e, base: convertCurrency(e.amountInCents, e.currency, group.baseCurrency) }))
     .sort((a, b) => b.base - a.base)
     .slice(0, 5);
+  const memberIds = new Set(group.members.map((m) => m.userId));
+  const inviteFriends = (await getFriends(me.id))
+    .filter((friend) => !memberIds.has(friend.id))
+    .map((friend) => ({ id: friend.id, name: friend.name, email: friend.email, isPlaceholder: friend.isPlaceholder }));
   const tabs = [
-    { key: "expenses", label: "Expenses" },
     { key: "balances", label: "Balances" },
-    { key: "settle", label: "Settle Up" },
-    { key: "charts", label: "Charts" },
+    { key: "expenses", label: "Expenses" },
     { key: "members", label: "Members" },
     { key: "activity", label: "Activity" },
   ];
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-[60rem] space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-light text-xl font-bold text-brand-dark">{group.name.slice(0, 1).toUpperCase()}</span>
-        <div className="min-w-0 flex-1">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-light text-xl font-bold text-brand-dark">{group.name.slice(0, 1).toUpperCase()}</span>
+        <div className="min-w-0 flex-1 basis-56">
           <h1 className="break-words text-2xl font-bold">{group.name}</h1>
-          <p className="text-sm text-neutral-500">
-            Base currency {group.baseCurrency} ·{" "}
-            <span className={myBalance > 0 ? "font-semibold text-brand" : myBalance < 0 ? "font-semibold text-owe" : ""}>
-              {myBalance === 0 ? "you are settled up in this group" : myBalance > 0 ? `you are owed ${formatMoney(myBalance, group.baseCurrency)}` : `you owe ${formatMoney(-myBalance, group.baseCurrency)}`}
-            </span>
+          <p className={myBalance > 0 ? "mt-0.5 text-base font-semibold tabular-nums text-brand" : myBalance < 0 ? "mt-0.5 text-base font-semibold tabular-nums text-owe" : "mt-0.5 text-base text-neutral-500"}>
+            {myBalance === 0
+              ? `You’re settled up in ${group.name}`
+              : myBalance > 0
+                ? `You’re owed ${formatMoney(myBalance, group.baseCurrency)} in ${group.name}`
+                : `You owe ${formatMoney(-myBalance, group.baseCurrency)} in ${group.name}`}
           </p>
+          <p className="text-[13px] text-neutral-400">Base currency {group.baseCurrency}</p>
         </div>
-        <Link href={`/expenses/new`}><Button>+ Add expense</Button></Link>
+        <Link href={`/groups/${id}?tab=expenses`}><Button>+ Add expense</Button></Link>
       </div>
-      {flashText(sp.notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
-      {flashText(sp.error, "error") && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
+      {flashText(sp.notice, "notice") && <div className="rounded-xl border border-brand/30 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
+      {flashText(sp.error, "error") && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
 
-      <nav className="flex flex-wrap gap-1.5">
+      <nav aria-label="Group sections" className="grid grid-cols-4 rounded-xl bg-neutral-200/70 p-1 sm:inline-grid sm:min-w-[28rem]">
         {tabs.map((t) => (
-          <Link key={t.key} href={`/groups/${id}?tab=${t.key}`} className={`inline-flex min-h-11 items-center rounded-lg px-3 py-1.5 text-sm font-medium md:min-h-0 ${tab === t.key ? "bg-brand text-white" : "border border-neutral-300 bg-white hover:border-brand"}`}>{t.label}</Link>
+          <Link
+            key={t.key}
+            href={`/groups/${id}?tab=${t.key}`}
+            aria-current={tab === t.key ? "page" : undefined}
+            className={`flex min-h-11 items-center justify-center rounded-lg px-2 text-sm font-semibold transition md:min-h-10 ${tab === t.key ? "bg-white text-ink shadow-sm" : "text-neutral-600 hover:text-ink"}`}
+          >
+            {t.label}
+          </Link>
         ))}
       </nav>
 
       {tab === "expenses" && (
-        <div className="space-y-4">
-          <div className="space-y-2">
-            {group.expenses.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No expenses in this group yet — add the first one below.</Card>}
-            {group.expenses.map((e) => (
-              <Card key={e.id} className="py-3">
-                <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 truncate font-medium">{e.description} <span className="text-sm font-normal text-neutral-500">({e.category})</span>{e.voidedAt && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}</span><b className={e.voidedAt ? "shrink-0 tabular-nums text-neutral-400 line-through" : "shrink-0 tabular-nums"}>{formatMoney(e.amountInCents, e.currency)}</b></div>
-                <div className="text-sm text-neutral-500">Paid by {e.paidBy.name} · {e.date.toISOString().slice(0, 10)} · splits: {e.splits.map((s) => `${nameOf(s.userId)} ${formatMoney(s.amountOwedInCents, e.currency)}`).join(", ")}{e.voidedAt ? ` · voided by ${e.voidedById ? nameOf(e.voidedById) : "a participant"} on ${e.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
-                {e.notes && <div className="text-sm text-neutral-500">📝 {e.notes}</div>}
-                {e.receiptId && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${e.id}`}>Receipt / itemize</Link>}
-                <div className="mt-1 flex items-center gap-3 text-sm">
-                  {!e.voidedAt && <EditExpenseLink expenseId={e.id} />}
-                  {!e.voidedAt ? (
-                    <form action={deleteExpenseForm}>
-                      <input type="hidden" name="expenseId" value={e.id} />
-                      <button type="submit" className="inline-flex min-h-11 items-center font-medium text-red-600 hover:underline md:min-h-0">Void</button>
-                    </form>
-                  ) : e.paidById === me.id ? (
-                    <form action={restoreExpenseForm}>
-                      <input type="hidden" name="expenseId" value={e.id} />
-                      <button type="submit" className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0">Restore</button>
-                    </form>
-                  ) : null}
-                </div>
-              </Card>
-            ))}
-          </div>
-          <Card>
-            <h2 className="mb-2 font-semibold">Add expense to this group</h2>
-            <form action={addGroupExpenseForm} className="space-y-2">
-              <input type="hidden" name="groupId" value={id} />
-              <div><Label>Description</Label><Input name="description" required maxLength={200} /></div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <div><Label>Amount</Label><Input name="amount" type="number" step="0.01" min="0.01" required /></div>
-                <div><Label>Currency</Label><Input name="currency" defaultValue={group.baseCurrency} maxLength={3} /></div>
-                <div className="col-span-2 sm:col-span-1"><Label>Category</Label><CategorySelect /></div>
-              </div>
-              <div><Label>Paid by</Label>
-                <select name="paidById" className={`${selectClass} w-full`} defaultValue={me.id}>
-                  {group.members.filter((m) => m.status === "MEMBER").map((m) => <option key={m.userId} value={m.userId}>{m.userId === me.id ? "You" : m.user.name}</option>)}
-                </select></div>
-              <div><Label>Split mode</Label>
-                <select name="mode" className={`${selectClass} w-full`}><option value="equal">Equal</option><option value="exact">Exact amounts</option><option value="percentage">Percentages</option><option value="shares">Shares (weights)</option></select></div>
-              <div className="space-y-1 text-sm">
-                {group.members.filter((m) => m.status === "MEMBER").map((m) => (
-                  <div key={m.userId} className="flex flex-wrap items-center gap-2">
-                    <label className="flex min-h-11 min-w-0 flex-1 basis-36 cursor-pointer items-center gap-2"><input type="checkbox" name="participantIds" value={m.userId} defaultChecked className="h-4 w-4 shrink-0 accent-[#1cc29f]" /> <span className="truncate">{m.userId === me.id ? "You" : m.user.name}</span></label>
-                    <Input name={`pct_${m.userId}`} type="number" placeholder="% (percentage mode)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
-                    <Input name={`exact_${m.userId}`} type="number" step="0.01" placeholder="$ (exact mode)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
-                    <Input name={`share_${m.userId}`} type="number" min="1" max="1000" placeholder="Shares (default 1)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
-                  </div>
+        <div className="space-y-8">
+          <section aria-label="Group expenses">
+            <h2 className="mb-1 text-lg font-semibold">Expenses</h2>
+            {group.expenses.length === 0 ? (
+              <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">No expenses yet. Add the first one below.</p>
+            ) : (
+              <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-4">
+                {group.expenses.map((e) => (
+                  <article key={e.id} className="py-3">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <h3 className="min-w-0 break-words text-base font-medium">
+                        {e.description}
+                        {e.voidedAt && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
+                      </h3>
+                      <span className={e.voidedAt ? "shrink-0 text-base font-semibold tabular-nums text-neutral-400 line-through" : "shrink-0 text-base font-semibold tabular-nums"}>
+                        {formatMoney(e.amountInCents, e.currency)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[13px] leading-5 text-neutral-500">
+                      {e.category} · Paid by {e.paidById === me.id ? "You" : e.paidBy.name} · {e.date.toISOString().slice(0, 10)}
+                    </p>
+                    <p className="text-[13px] leading-5 text-neutral-400">
+                      Split: {e.splits.map((split) => `${split.userId === me.id ? "You" : nameOf(split.userId)} ${formatMoney(split.amountOwedInCents, e.currency)}`).join(" · ")}
+                      {e.voidedAt ? ` · voided by ${e.voidedById ? nameOf(e.voidedById) : "a participant"} on ${e.voidedAt.toISOString().slice(0, 10)}` : ""}
+                    </p>
+                    {e.notes && <p className="mt-1 text-sm text-neutral-500">{e.notes}</p>}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-4 text-sm">
+                      {e.receiptId && <Link className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1" href={`/receipts/${e.id}`}>Receipt / itemize</Link>}
+                      {!e.voidedAt && <EditExpenseLink expenseId={e.id} />}
+                      {!e.voidedAt ? (
+                        <form action={deleteExpenseForm}>
+                          <input type="hidden" name="expenseId" value={e.id} />
+                          <button type="submit" className="inline-flex min-h-11 items-center font-medium text-red-600 hover:underline md:min-h-0 md:py-1">Void</button>
+                        </form>
+                      ) : e.paidById === me.id ? (
+                        <form action={restoreExpenseForm}>
+                          <input type="hidden" name="expenseId" value={e.id} />
+                          <button type="submit" className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1">Restore</button>
+                        </form>
+                      ) : null}
+                    </div>
+                  </article>
                 ))}
               </div>
-              <Button type="submit">Add expense</Button>
-            </form>
+            )}
+          </section>
+
+          <Card>
+            <h2 className="mb-4 text-lg font-semibold">Add expense</h2>
+            <GroupExpenseForm
+              groupId={id}
+              baseCurrency={group.baseCurrency}
+              meId={me.id}
+              members={group.members
+                .filter((m) => m.status === "MEMBER")
+                .map((m) => ({ id: m.userId, name: m.user.name, email: m.user.email }))}
+            />
           </Card>
+
+          <section aria-label="Group spending" className="rounded-2xl bg-white px-5 py-5">
+            <h2 className="mb-4 text-lg font-semibold">Group spending</h2>
+            <GroupSpending byMonth={byMonth} byCategory={byCategory} byPayer={byPayer} currency={group.baseCurrency} />
+            {largestExpenses.length > 0 && (
+              <div className="mt-8">
+                <h3 className="mb-1 font-semibold">Largest expenses</h3>
+                <div className="divide-y divide-neutral-100">
+                  {largestExpenses.map(({ e, base }) => (
+                    <div key={e.id} className="flex min-h-[52px] items-center gap-3 py-2 md:min-h-12">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-base font-medium">{e.description}</span>
+                        <span className="block text-[13px] text-neutral-500">{e.category} · Paid by {e.paidBy.name} · {e.date.toISOString().slice(0, 10)}</span>
+                      </span>
+                      <span className="shrink-0 text-base font-semibold tabular-nums">{formatMoney(base, group.baseCurrency)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
         </div>
       )}
 
       {tab === "balances" && (
-        <div className="space-y-4">
-          <Card>
-            <h2 className="mb-2 font-semibold">Member balances</h2>
-            {activeBalanceRows.length === 0 ? (
-              <p className="text-sm text-neutral-500">Everyone is settled up in this group. 🎉</p>
+        <div className="space-y-8">
+          <section aria-label="Simplest way to settle">
+            <h2 className="text-lg font-semibold">Simplest way to settle</h2>
+            <p className="mb-2 text-sm text-neutral-500">Fewer payments — everyone&rsquo;s total stays the same.</p>
+            {debts.length === 0 ? (
+              <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">All settled up in this group.</p>
             ) : (
-              <div className="divide-y divide-neutral-100">
+              <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
+                {debts.map((d, i) => (
+                  <SettleRow
+                    key={i}
+                    fromName={d.from === me.id ? "You" : nameOf(d.from)}
+                    fromSeed={seedOf(d.from)}
+                    toName={d.to === me.id ? "You" : nameOf(d.to)}
+                    toSeed={seedOf(d.to)}
+                    amountCents={d.amountInCents}
+                    currency={group.baseCurrency}
+                    tone={d.from === me.id ? "owe" : d.to === me.id ? "owed" : "neutral"}
+                    action={settleAction(d, `/groups/${id}?tab=balances`)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section aria-label="Everyone">
+            <h2 className="mb-1 text-lg font-semibold">Everyone</h2>
+            {activeBalanceRows.length === 0 ? (
+              <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">Everyone is settled up in this group.</p>
+            ) : (
+              <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
                 {activeBalanceRows.map(({ uid, value }) => (
-                  <DivergingBalanceRow
+                  <BalanceRow
                     key={uid}
                     name={uid === me.id ? "You" : nameOf(uid)}
                     seed={seedOf(uid)}
-                    valueCents={value}
-                    maxAbsCents={groupMaxAbs}
-                    caption={value > 0 ? `gets back ${formatMoney(value, group.baseCurrency)}` : `owes ${formatMoney(-value, group.baseCurrency)}`}
+                    direction={value > 0 ? "gets back" : "owes"}
+                    amountCents={value}
+                    currency={group.baseCurrency}
+                    tone={value > 0 ? "owed" : "owe"}
                   />
                 ))}
               </div>
             )}
             {settledMembers.length > 0 && activeBalanceRows.length > 0 && (
-              <p className="mt-2 border-t border-neutral-100 px-2 pt-2 text-sm text-neutral-400">
+              <p className="mt-2 px-2 text-[13px] text-neutral-400">
                 Settled up: {settledMembers.map((r) => (r.uid === me.id ? "You" : nameOf(r.uid))).join(", ")}
               </p>
             )}
-          </Card>
-
-          <section aria-label="Simplest way to settle" className="space-y-2">
-            <div>
-              <h2 className="font-semibold">Simplest way to settle</h2>
-              <p className="text-sm text-neutral-500">Fewer payments — everyone&rsquo;s total stays the same.</p>
-            </div>
-            {debts.length === 0 ? (
-              <Card className="p-6 text-center text-sm text-neutral-500">All settled up in this group. 🎉</Card>
-            ) : debts.map((d, i) => (
-              <SettleCard
-                key={i}
-                fromName={d.from === me.id ? "You" : nameOf(d.from)}
-                fromSeed={seedOf(d.from)}
-                toName={d.to === me.id ? "You" : nameOf(d.to)}
-                toSeed={seedOf(d.to)}
-                amountCents={d.amountInCents}
-                currency={group.baseCurrency}
-                tone={d.from === me.id ? "owe" : d.to === me.id ? "owed" : "neutral"}
-                // Land on the Settle Up tab after recording: that is
-                // where the pending entry is visible, so the payment
-                // cannot be recorded twice from this card unseen.
-                action={settleAction(d, `/groups/${id}?tab=settle`)}
-              />
-            ))}
           </section>
-        </div>
-      )}
 
-      {tab === "settle" && (
-        <div className="space-y-4">
-          {debts.length === 0 ? (
-            <Card className="p-6 text-center text-sm text-neutral-500">All settled up in this group. 🎉</Card>
-          ) : (
-            <div className="space-y-2">
-              {debts.map((d, i) => (
-                <SettleCard
-                  key={i}
-                  fromName={d.from === me.id ? "You" : nameOf(d.from)}
-                  fromSeed={seedOf(d.from)}
-                  toName={d.to === me.id ? "You" : nameOf(d.to)}
-                  toSeed={seedOf(d.to)}
-                  amountCents={d.amountInCents}
-                  currency={group.baseCurrency}
-                  tone={d.from === me.id ? "owe" : d.to === me.id ? "owed" : "neutral"}
-                  action={settleAction(d, `/groups/${id}?tab=settle`)}
-                />
-              ))}
-            </div>
-          )}
           {group.settlements.length > 0 && (
-          <Card>
+          <section aria-label="Recorded payments" className="rounded-2xl bg-white px-5 py-5">
             <div>
-              <h3 className="mb-1 text-sm font-semibold">Recorded payments</h3>
+              <h2 className="mb-1 text-lg font-semibold">Recorded payments</h2>
               {group.settlements.map((s) => (
-                <div key={s.id} className="flex flex-wrap items-center gap-2 py-1 text-sm text-neutral-600">
+                <div key={s.id} className="flex min-h-[52px] flex-wrap items-center gap-2 border-t border-neutral-100 py-2 text-sm text-neutral-600 first:border-t-0 md:min-h-12">
                   <span className="min-w-0 flex-1 basis-48">{s.fromUser.name} paid {s.toUser.name} <b className="tabular-nums">{formatMoney(s.amountInCents, s.currency)}</b> · {s.createdAt.toISOString().slice(0, 10)}
                     {s.status === "PENDING" && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
                     {s.status === "VOIDED" && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
@@ -354,57 +389,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 </div>
               ))}
             </div>
-          </Card>
-          )}
-        </div>
-      )}
-
-      {tab === "charts" && (
-        <div className="space-y-4">
-          <Card>
-            {byMonth.length === 0 ? <p className="text-sm text-neutral-500">No spending to chart yet.</p> : (
-              <SpendingCharts
-                byMonth={byMonth}
-                byCategory={[...byCatMap.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)}
-                byPayer={[...byPayerMap.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)}
-              />
-            )}
-          </Card>
-          {largestExpenses.length > 0 && (
-            <Card>
-              <h3 className="mb-1 font-semibold">Largest expenses</h3>
-              <p className="mb-2 text-sm text-neutral-500">The biggest charges in this group so far, in {group.baseCurrency}.</p>
-              <div className="divide-y divide-neutral-100">
-                {largestExpenses.map(({ e, base }, i) => (
-                  <div key={e.id} className="flex min-h-11 items-center gap-3 py-2">
-                    <span className="w-6 text-sm font-bold text-neutral-400">#{i + 1}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{e.description}</span>
-                      <span className="block text-xs text-neutral-500">Paid by {e.paidBy.name} · {e.date.toISOString().slice(0, 10)} · {e.category}</span>
-                    </span>
-                    <b className="shrink-0 tabular-nums">{formatMoney(base, group.baseCurrency)}</b>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
-          {byPayerMap.size > 0 && (
-            <Card>
-              <h3 className="mb-1 font-semibold">Who fronted the money</h3>
-              <div className="divide-y divide-neutral-100">
-                {[...byPayerMap.entries()].sort((a, b) => b[1] - a[1]).map(([name, cents], i) => {
-                  const total = [...byPayerMap.values()].reduce((s, v) => s + v, 0);
-                  return (
-                    <div key={name} className="flex min-h-11 items-center gap-3 py-2 text-sm">
-                      <span className="w-6 font-bold text-neutral-400">#{i + 1}</span>
-                      <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-                      <span className="text-neutral-500">{total > 0 ? `${Math.round((cents / total) * 100)}%` : ""}</span>
-                      <b className="shrink-0 tabular-nums">{formatMoney(Math.round(cents * 100), group.baseCurrency)}</b>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
+          </section>
           )}
         </div>
       )}
@@ -418,17 +403,17 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     (never the account's real name — that was an email->name
                     oracle). After acceptance, co-members see the name;
                     the email itself is shown only to its owner. */}
-                <Avatar name={m.status === "INVITED" ? m.user.email : m.user.name} seed={m.user.email} size="sm" />
+                <Avatar name={m.status === "INVITED" ? m.user.email : m.user.name} seed={m.user.email} size="balance" />
                 <div className="min-w-0 flex-1">
                   {m.status === "INVITED" ? (
                     <>
-                      <div className="truncate font-medium">{m.user.email}</div>
-                      <div className="text-xs text-neutral-500">invitation pending{m.user.isPlaceholder ? " · not signed up yet" : ""}</div>
+                      <div className="truncate text-base font-medium">{m.user.email}</div>
+                      <div className="text-[13px] text-neutral-500">invitation pending{m.user.isPlaceholder ? " · not signed up yet" : ""}</div>
                     </>
                   ) : (
                     <>
-                      <div className="truncate font-medium">{m.userId === me.id ? "You" : m.user.name}{m.user.isPro ? " · Pro" : ""}</div>
-                      <div className="truncate text-xs text-neutral-500">{m.userId === me.id ? m.user.email : `Joined ${m.joinedAt.toISOString().slice(0, 10)}`}</div>
+                      <div className="truncate text-base font-medium">{m.userId === me.id ? "You" : m.user.name}{m.user.isPro ? " · Pro" : ""}</div>
+                      <div className="truncate text-[13px] text-neutral-500">{m.userId === me.id ? m.user.email : `Joined ${m.joinedAt.toISOString().slice(0, 10)}`}</div>
                     </>
                   )}
                 </div>
@@ -436,13 +421,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             ))}
           </Card>
           <Card>
-            <h2 className="mb-1 font-semibold">Invite a member by email</h2>
-            <p className="mb-3 text-sm text-neutral-500">They&rsquo;ll get an invitation and become a member only when they accept — no account needed to be invited. Nothing is charged to them before they accept.</p>
-            <form action={addGroupMemberForm} className="flex flex-wrap items-end gap-2">
-              <input type="hidden" name="groupId" value={id} />
-              <div className="w-full min-w-0 flex-1 sm:min-w-64"><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required placeholder="friend@example.com" /></div>
-              <Button type="submit">Send invitation</Button>
-            </form>
+            <h2 className="mb-1 text-lg font-semibold">Invite members</h2>
+            <p className="mb-4 text-sm text-neutral-500">They become members only when they accept. Nothing is charged to them before that.</p>
+            <InviteMembersForm groupId={id} friends={inviteFriends} />
           </Card>
           <Card>
             <h2 className="mb-1 font-semibold">Leave this group</h2>
@@ -456,8 +437,22 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       )}
 
       {tab === "activity" && (
-        <div className="space-y-3">
-          <Card>{group.activities.length === 0 ? <p className="text-sm text-neutral-500">No activity yet.</p> : group.activities.map((a) => <div key={a.id} className="py-1 text-sm">{a.createdAt.toISOString().slice(0, 16).replace("T", " ")} — {renderActivity(a, activityLabelOf)}</div>)}</Card>
+        <div className="space-y-6">
+          <section aria-label="Group activity" className="rounded-2xl bg-white px-5 py-5">
+            <h2 className="mb-1 text-lg font-semibold">Activity</h2>
+            {group.activities.length === 0 ? (
+              <p className="text-sm text-neutral-500">No activity yet.</p>
+            ) : (
+              <div className="divide-y divide-neutral-100">
+                {group.activities.map((a) => (
+                  <div key={a.id} className="flex min-h-[52px] flex-col justify-center py-2 md:min-h-12">
+                    <span className="text-sm text-ink">{renderActivity(a, activityLabelOf)}</span>
+                    <span className="text-[13px] tabular-nums text-neutral-400">{a.createdAt.toISOString().slice(0, 16).replace("T", " ")}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
           <Card>
             <h2 className="mb-1 font-semibold">Trip Pass</h2>
             <p className="mb-2 text-sm text-neutral-500">{group.tripPasses.some((p) => hasProAccess({ isPro: false }, [p])) ? "An active Trip Pass gives this group Pro access." : "No active Trip Pass. A Pro member can grant one for 30 days."}</p>

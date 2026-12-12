@@ -24,25 +24,46 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     orderBy: { date: "desc" }, take: 200,
   }).catch(() => []);
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Search your expenses</h1>
-      <form className="grid gap-2 md:grid-cols-5">
-        <div><Label>Description</Label><Input name="q" defaultValue={sp.q ?? ""} /></div>
-        <div><Label>Min $</Label><Input name="min" type="number" step="0.01" /></div>
-        <div><Label>Max $</Label><Input name="max" type="number" step="0.01" /></div>
-        <div><Label>From date</Label><Input name="from" type="date" /></div>
-        <div><Label>Participant name</Label><Input name="participant" defaultValue={sp.participant ?? ""} /></div>
-        <Button type="submit">Search</Button>
-      </form>
-      <div className="space-y-2">
-        {expenses.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No matching expenses. Try a different search — or <Link href="/expenses/new" className="font-semibold text-brand hover:underline">add an expense</Link>.</Card>}
-        {expenses.map((e) => (
-          <Card key={e.id} className="py-3">
-            <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 truncate font-medium">{e.description} <span className="text-sm font-normal text-neutral-500">{e.group ? `in ${e.group.name}` : "· friend expense"}</span></span><b className="shrink-0 tabular-nums">{formatMoney(e.amountInCents, e.currency)}</b></div>
-            <div className="text-sm text-neutral-500">{e.date.toISOString().slice(0, 10)} · paid by {e.paidById === me.id ? "you" : e.paidBy.name} · {e.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")}</div>
-          </Card>
-        ))}
-      </div>
+    <div className="mx-auto max-w-[60rem] space-y-6">
+      <h1 className="text-2xl font-bold">Search</h1>
+      <Card>
+        <form className="grid gap-3 md:grid-cols-5">
+          <div className="md:col-span-2"><Label htmlFor="search-q">Description</Label><Input id="search-q" name="q" defaultValue={sp.q ?? ""} /></div>
+          <div className="grid grid-cols-2 gap-3 md:contents">
+            <div><Label htmlFor="search-min">Min amount</Label><Input id="search-min" name="min" type="number" inputMode="decimal" step="0.01" defaultValue={sp.min ?? ""} className="text-right tabular-nums" /></div>
+            <div><Label htmlFor="search-max">Max amount</Label><Input id="search-max" name="max" type="number" inputMode="decimal" step="0.01" defaultValue={sp.max ?? ""} className="text-right tabular-nums" /></div>
+          </div>
+          <div><Label htmlFor="search-from">From date</Label><Input id="search-from" name="from" type="date" defaultValue={sp.from ?? ""} /></div>
+          <div><Label htmlFor="search-participant">Participant</Label><Input id="search-participant" name="participant" defaultValue={sp.participant ?? ""} /></div>
+          <div className="md:col-span-5">
+            <Button type="submit" className="min-h-12 w-full sm:w-auto md:min-h-11">Search</Button>
+          </div>
+        </form>
+      </Card>
+      <section aria-label="Search results">
+        {expenses.length === 0 ? (
+          <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">
+            No matching expenses. <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link>
+          </p>
+        ) : (
+          <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-4">
+            {expenses.map((e) => (
+              <article key={e.id} className="flex min-h-[52px] items-center gap-3 py-3 md:min-h-12">
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-base font-medium">{e.description}</h2>
+                  <p className="truncate text-[13px] text-neutral-500">
+                    {e.group ? e.group.name : "Friend expense"} · {e.date.toISOString().slice(0, 10)} · paid by {e.paidById === me.id ? "you" : e.paidBy.name}
+                  </p>
+                  <p className="truncate text-[13px] text-neutral-400">
+                    Split with {e.splits.map((split) => (split.userId === me.id ? "you" : split.user.name)).join(", ")}
+                  </p>
+                </div>
+                <span className="shrink-0 text-base font-semibold tabular-nums">{formatMoney(e.amountInCents, e.currency)}</span>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

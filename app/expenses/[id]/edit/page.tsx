@@ -3,9 +3,9 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getMyExpense } from "@/lib/data";
-import { editExpenseForm, restoreExpenseForm } from "@/app/actions";
-import { Button, Card, Input, Label, selectClass } from "@/components/ui/ui";
-import { CategorySelect } from "@/components/CategorySelect";
+import { restoreExpenseForm } from "@/app/actions";
+import { Button, Card } from "@/components/ui/ui";
+import { EditExpenseForm } from "@/components/EditExpenseForm";
 import { flashText } from "@/lib/flash";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ export default async function EditExpensePage({
   const expense = await getMyExpense(me.id, id).catch(() => null);
   if (!expense) notFound();
 
-  const backHref = expense.groupId ? `/groups/${expense.groupId}` : "/dashboard";
+  const backHref = expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard";
 
   if (expense.voidedAt) {
     return (
@@ -51,40 +51,40 @@ export default async function EditExpensePage({
   }
 
   const [splits, itemCount] = await Promise.all([
-    prisma.expenseSplit.findMany({ where: { expenseId: id }, include: { user: { select: { id: true, name: true } } } }),
+    prisma.expenseSplit.findMany({ where: { expenseId: id }, include: { user: { select: { id: true, name: true, email: true } } } }),
     prisma.expenseItem.count({ where: { expenseId: id } }),
   ]);
   const hasItems = itemCount > 0;
   const splitByUser = new Map(splits.map((s) => [s.userId, s.amountOwedInCents]));
-  const partyIds = new Set<string>([expense.paidById, ...splits.map((s) => s.userId)]);
 
   // People who may appear on this expense: existing parties always; plus
   // current group members (group) or my accepted/pending friends (friend expense).
-  const people = new Map<string, { id: string; name: string }>();
-  for (const s of splits) people.set(s.user.id, { id: s.user.id, name: s.user.name });
+  const people = new Map<string, { id: string; name: string; email?: string }>();
+  for (const s of splits) people.set(s.user.id, { id: s.user.id, name: s.user.name, email: s.user.email });
   if (!people.has(expense.paidById)) {
-    const payer = await prisma.user.findUnique({ where: { id: expense.paidById }, select: { id: true, name: true } });
+    const payer = await prisma.user.findUnique({ where: { id: expense.paidById }, select: { id: true, name: true, email: true } });
     if (payer) people.set(payer.id, payer);
   }
   if (expense.groupId) {
     const members = await prisma.groupMember.findMany({
       where: { groupId: expense.groupId, status: "MEMBER" },
-      include: { user: { select: { id: true, name: true } } },
+      include: { user: { select: { id: true, name: true, email: true } } },
     });
-    for (const m of members) people.set(m.user.id, { id: m.user.id, name: m.user.name });
+    for (const m of members) people.set(m.user.id, { id: m.user.id, name: m.user.name, email: m.user.email });
   } else {
     const rows = await prisma.friendship.findMany({
       where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
       include: {
-        userA: { select: { id: true, name: true } },
-        userB: { select: { id: true, name: true } },
+        userA: { select: { id: true, name: true, email: true } },
+        userB: { select: { id: true, name: true, email: true } },
       },
     });
     for (const r of rows) {
       const other = r.userAId === me.id ? r.userB : r.userA;
-      people.set(other.id, { id: other.id, name: other.name });
+      people.set(other.id, { id: other.id, name: other.name, email: other.email });
     }
   }
+  if (!people.has(me.id)) people.set(me.id, { id: me.id, name: me.name, email: me.email });
   const peopleList = [...people.values()].sort((a, b) => (a.id === me.id ? -1 : b.id === me.id ? 1 : a.name.localeCompare(b.name)));
 
   const amounts = splits.map((s) => s.amountOwedInCents);
@@ -105,57 +105,25 @@ export default async function EditExpensePage({
         </div>
       )}
       <Card>
-        <form action={editExpenseForm} className="space-y-3">
-          <input type="hidden" name="expenseId" value={expense.id} />
-          <div><Label>Description</Label><Input name="description" required maxLength={200} defaultValue={expense.description} /></div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            <div><Label>Amount</Label><Input name="amount" type="number" step="0.01" min="0.01" required defaultValue={(expense.amountInCents / 100).toFixed(2)} disabled={hasItems} /></div>
-            <div><Label>Currency</Label><Input name="currency" defaultValue={expense.currency} maxLength={3} disabled={hasItems} /></div>
-            <div className="col-span-2 sm:col-span-1"><Label>Category</Label><CategorySelect defaultValue={expense.category} /></div>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div><Label>Date</Label><Input name="date" type="date" defaultValue={expense.date.toISOString().slice(0, 10)} /></div>
-            <div><Label>Notes</Label><Input name="notes" defaultValue={expense.notes ?? ""} /></div>
-          </div>
-          <div>
-            <Label>Paid by</Label>
-            <select name="paidById" className={`${selectClass} w-full`} defaultValue={expense.paidById} disabled={hasItems}>
-              {peopleList.map((p) => (
-                <option key={p.id} value={p.id}>{p.id === me.id ? "You" : p.name}</option>
-              ))}
-            </select>
-          </div>
-          {!hasItems && (
-            <>
-              <div>
-                <Label>Split mode</Label>
-                <select name="mode" className={`${selectClass} w-full`} defaultValue={defaultMode}>
-                  <option value="equal">Equal</option>
-                  <option value="exact">Exact amounts</option>
-                  <option value="percentage">Percentages</option>
-                  <option value="shares">Shares (weights)</option>
-                </select>
-              </div>
-              <div className="space-y-1 text-sm">
-                {peopleList.map((p) => (
-                  <div key={p.id} className="flex flex-wrap items-center gap-2">
-                    <label className="flex min-h-11 min-w-0 flex-1 basis-36 cursor-pointer items-center gap-2">
-                      <input type="checkbox" name="participantIds" value={p.id} defaultChecked={partyIds.has(p.id)} className="h-4 w-4 shrink-0 accent-[#1cc29f]" />
-                      <span className="truncate">{p.id === me.id ? "You" : p.name}</span>
-                    </label>
-                    <Input name={`pct_${p.id}`} type="number" placeholder="% (percentage mode)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
-                    <Input name={`exact_${p.id}`} type="number" step="0.01" placeholder="$ (exact mode)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" defaultValue={splitByUser.has(p.id) ? (splitByUser.get(p.id)! / 100).toFixed(2) : ""} />
-                    <Input name={`share_${p.id}`} type="number" min="1" max="1000" placeholder="Shares (default 1)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-          <div className="flex gap-2 pt-1">
-            <Button type="submit">Save changes</Button>
-            <Link href={backHref}><Button type="button" variant="secondary">Cancel</Button></Link>
-          </div>
-        </form>
+        <EditExpenseForm
+          expense={{
+            id: expense.id,
+            description: expense.description,
+            amountInCents: expense.amountInCents,
+            currency: expense.currency,
+            category: expense.category,
+            dateISO: expense.date.toISOString().slice(0, 10),
+            notes: expense.notes,
+            paidById: expense.paidById,
+          }}
+          people={peopleList}
+          partyIds={splits.map((split) => split.userId)}
+          splitByUser={Object.fromEntries(splitByUser)}
+          defaultMode={defaultMode}
+          hasItems={hasItems}
+          backHref={backHref}
+          meId={me.id}
+        />
       </Card>
     </div>
   );

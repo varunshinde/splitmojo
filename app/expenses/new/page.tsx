@@ -16,7 +16,7 @@ export default async function NewExpensePage({ searchParams }: { searchParams: P
       {flashText(sp.error, "error") && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
       <Card className="p-5">
         <AddExpenseForm
-          me={{ id: me.id, name: me.name, email: me.email }}
+          me={{ id: me.id, name: me.name, email: me.email, defaultCurrency: me.defaultCurrency }}
           friends={friends.map((f) => ({ id: f.id, name: f.name, email: f.email, isPlaceholder: f.isPlaceholder, pending: f.pending }))}
           groups={groups.map((g) => ({
             id: g.id, name: g.name, baseCurrency: g.baseCurrency,

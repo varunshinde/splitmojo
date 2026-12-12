@@ -27,17 +27,17 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
     settlementsRaw.map((s) => settlementToCurrency(s, cur)),
   );
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-[60rem] space-y-6">
       <h1 className="text-2xl font-bold">Friends</h1>
-      {flashText(sp.error, "error") && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
-      {flashText(sp.notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
+      {flashText(sp.error, "error") && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
+      {flashText(sp.notice, "notice") && <div className="rounded-xl border border-brand/30 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
 
       <Card>
-        <h2 className="mb-1 font-semibold">Add a friend by email</h2>
-        <p className="mb-3 text-sm text-neutral-500">Send them a friend request. Once they accept, you can split expenses together. If they don&rsquo;t have an account yet, the request waits for them until they sign up with the same email.</p>
-        <form action={addFriendForm} className="flex flex-wrap items-end gap-2">
+        <h2 className="mb-1 text-lg font-semibold">Add a friend</h2>
+        <p className="mb-3 text-sm text-neutral-500">They can split expenses with you after accepting. If they don&rsquo;t have an account yet, the request waits for that email.</p>
+        <form action={addFriendForm} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="w-full min-w-0 flex-1 sm:min-w-64"><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required placeholder="friend@example.com" /></div>
-          <Button type="submit">Send request</Button>
+          <Button type="submit" className="min-h-12 w-full sm:w-auto md:min-h-11">Send request</Button>
         </form>
       </Card>
 
@@ -45,23 +45,23 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           <h2 className="px-2 pb-1 pt-2 font-semibold">Friend requests</h2>
           {requests.incoming.map((f) => (
-            <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex-nowrap">
-              <Avatar name={f.name} seed={f.email} />
+            <div key={f.id} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
+              <Avatar name={f.name} seed={f.email} size="balance" />
               <div className="min-w-0 flex-1 basis-40">
-                <div className="font-medium">{f.name}</div>
-                <div className="truncate text-xs text-neutral-500">{f.email} wants to split expenses with you</div>
+                <div className="truncate text-base font-medium">{f.name}</div>
+                <div className="truncate text-[13px] text-neutral-500">{f.email} wants to split expenses with you</div>
               </div>
               <form action={acceptFriendForm}>
                 <input type="hidden" name="friendId" value={f.id} />
-                <Button type="submit" className="px-3 py-1.5 text-xs">Accept</Button>
+                <Button type="submit" className="min-h-11 px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">Accept</Button>
               </form>
               <form action={declineFriendForm}>
                 <input type="hidden" name="friendId" value={f.id} />
-                <Button type="submit" variant="secondary" className="px-3 py-1.5 text-xs">Decline</Button>
+                <Button type="submit" variant="secondary" className="min-h-11 px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">Decline</Button>
               </form>
               <form action={blockUserForm}>
                 <input type="hidden" name="friendId" value={f.id} />
-                <Button type="submit" variant="ghost" className="px-2 py-1.5 text-xs text-neutral-400 hover:text-red-600">Block</Button>
+                <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-400 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Block</Button>
               </form>
             </div>
           ))}
@@ -72,19 +72,19 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           <h2 className="px-2 pb-1 pt-2 font-semibold">Requests you sent</h2>
           {requests.outgoing.map((f) => (
-            <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex-nowrap">
+            <div key={f.id} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
               {/* N6: show only the email I typed — rendering the account's
                   real name here would turn "add a friend" into an
                   email->name lookup oracle. The name appears once they
                   accept and become a friend. */}
-              <Avatar name={f.email} seed={f.email} />
+              <Avatar name={f.email} seed={f.email} size="balance" />
               <div className="min-w-0 flex-1 basis-40">
-                <div className="font-medium">{f.email}</div>
-                <div className="truncate text-xs text-neutral-500">awaiting acceptance</div>
+                <div className="truncate text-base font-medium">{f.email}</div>
+                <div className="truncate text-[13px] text-neutral-500">awaiting acceptance</div>
               </div>
               <form action={cancelFriendRequestForm}>
                 <input type="hidden" name="friendId" value={f.id} />
-                <Button type="submit" variant="ghost" className="px-2 py-1.5 text-xs text-neutral-400 hover:text-red-600">Cancel</Button>
+                <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-400 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Cancel</Button>
               </form>
             </div>
           ))}
@@ -92,32 +92,32 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
       )}
 
       {friends.length === 0 ? (
-        <Card className="p-6 text-center">
-          <p className="mb-1 font-semibold">No friends yet</p>
-          <p className="text-sm text-neutral-500">Add your first friend by email above, then split an expense with them.</p>
-        </Card>
+        <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">No friends yet. Add one by email above.</p>
       ) : (
         <Card className="divide-y divide-neutral-100 p-2">
-          {friends.map((f) => {
+          {[...friends].sort((a, b) => Math.abs(nets.get(b.id) ?? 0) - Math.abs(nets.get(a.id) ?? 0)).map((f) => {
             const net = nets.get(f.id) ?? 0;
             return (
-              <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex-nowrap">
-                <Avatar name={f.name} seed={f.email} />
+              <div key={f.id} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
+                <Avatar name={f.name} seed={f.email} size="balance" />
                 <div className="min-w-0 flex-1 basis-40">
-                  <Link href={`/friends/${f.id}`} className="block truncate font-medium hover:text-brand">{f.name}</Link>
-                  <div className="truncate text-xs text-neutral-500">{f.email}{f.isPlaceholder ? " · invited, not signed up yet" : ""}</div>
+                  <Link href={`/friends/${f.id}`} className="block truncate text-base font-medium hover:text-brand">{f.name}</Link>
+                  <div className="truncate text-[13px] text-neutral-500">{f.email}{f.isPlaceholder ? " · invited, not signed up yet" : ""}</div>
                 </div>
-                <span className={net > 0 ? "shrink-0 font-semibold tabular-nums text-brand" : net < 0 ? "shrink-0 font-semibold tabular-nums text-owe" : "shrink-0 text-sm text-neutral-400"}>
-                  {net === 0 ? "settled up" : net > 0 ? `owes you ${formatMoney(net, cur)}` : `you owe ${formatMoney(-net, cur)}`}
+                <span className="shrink-0 text-right">
+                  <span className={net > 0 ? "block text-base font-semibold tabular-nums text-brand" : net < 0 ? "block text-base font-semibold tabular-nums text-owe" : "block text-base font-semibold text-neutral-400"}>
+                    {net === 0 ? "settled up" : formatMoney(Math.abs(net), cur)}
+                  </span>
+                  {net !== 0 && <span className="block text-[13px] text-neutral-500">{net > 0 ? "owes you" : "you owe"}</span>}
                 </span>
-                <Link href={`/expenses/new?friend=${f.id}`}><Button variant="secondary" className="px-3 py-1.5 text-xs">+ Expense</Button></Link>
+                <Link href={`/expenses/new?friend=${f.id}`}><Button variant="secondary" className="min-h-11 px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">+ Expense</Button></Link>
                 <form action={removeFriendForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <Button type="submit" variant="ghost" className="px-2 py-1.5 text-xs text-neutral-400 hover:text-red-600">Remove</Button>
+                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-400 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
                 </form>
                 <form action={blockUserForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <Button type="submit" variant="ghost" className="px-2 py-1.5 text-xs text-neutral-400 hover:text-red-600">Block</Button>
+                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-400 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Block</Button>
                 </form>
               </div>
             );
@@ -129,15 +129,15 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           <h2 className="px-2 pb-1 pt-2 font-semibold">Blocked</h2>
           {blocked.map((f) => (
-            <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex-nowrap">
-              <Avatar name={f.name} seed={f.email} />
+            <div key={f.id} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
+              <Avatar name={f.name} seed={f.email} size="balance" />
               <div className="min-w-0 flex-1 basis-40">
-                <div className="font-medium">{f.name}</div>
-                <div className="truncate text-xs text-neutral-500">{f.email} · can&rsquo;t send you requests</div>
+                <div className="truncate text-base font-medium">{f.name}</div>
+                <div className="truncate text-[13px] text-neutral-500">{f.email} · can&rsquo;t send you requests</div>
               </div>
               <form action={removeFriendForm}>
                 <input type="hidden" name="friendId" value={f.id} />
-                <Button type="submit" variant="secondary" className="px-3 py-1.5 text-xs">Unblock</Button>
+                <Button type="submit" variant="secondary" className="min-h-11 px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">Unblock</Button>
               </form>
             </div>
           ))}

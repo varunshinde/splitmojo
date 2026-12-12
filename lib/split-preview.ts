@@ -1,0 +1,86 @@
+import { computeSplit, type SplitShare } from "./splits";
+
+export type SplitMode = "equal" | "exact" | "percentage" | "shares";
+
+export interface SplitPreview {
+  shares: SplitShare[];
+  error: string | null;
+}
+
+function numericValue(raw: string | undefined): number {
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * Live preview for split forms. This deliberately delegates all money
+ * math to computeSplit so the preview can never drift from the server.
+ */
+export function splitPreview({
+  amountCents,
+  mode,
+  participantIds,
+  values,
+}: {
+  amountCents: number | null;
+  mode: SplitMode;
+  participantIds: string[];
+  values: Record<string, string>;
+}): SplitPreview {
+  if (participantIds.length === 0) {
+    return { shares: [], error: "Choose at least one person to split with." };
+  }
+  if (amountCents === null || !Number.isInteger(amountCents) || amountCents <= 0) {
+    return { shares: [], error: "Enter an amount to preview each person's share." };
+  }
+
+  if (mode === "exact") {
+    const shares = participantIds.map((userId) => ({
+      userId,
+      amountOwedInCents: Math.round(numericValue(values[userId]) * 100),
+    }));
+    const allocated = shares.reduce((sum, share) => sum + share.amountOwedInCents, 0);
+    if (shares.some((share) => share.amountOwedInCents < 0)) {
+      return { shares, error: "Exact amounts cannot be negative." };
+    }
+    if (allocated !== amountCents) {
+      const difference = amountCents - allocated;
+      return {
+        shares,
+        error:
+          difference > 0
+            ? `${(difference / 100).toFixed(2)} still needs to be assigned.`
+            : `${Math.abs(difference / 100).toFixed(2)} over the total.`,
+      };
+    }
+    return { shares: computeSplit(amountCents, mode, shares), error: null };
+  }
+
+  if (mode === "percentage") {
+    const parts = participantIds.map((userId) => ({
+      userId,
+      percentage: Math.trunc(numericValue(values[userId])),
+    }));
+    const total = parts.reduce((sum, part) => sum + part.percentage, 0);
+    if (parts.some((part) => part.percentage < 0 || part.percentage > 100)) {
+      return { shares: [], error: "Each percentage must be between 0 and 100." };
+    }
+    if (total !== 100) {
+      return { shares: [], error: `Percentages add up to ${total}% — they need to total 100%.` };
+    }
+    return { shares: computeSplit(amountCents, mode, parts), error: null };
+  }
+
+  if (mode === "shares") {
+    const parts = participantIds.map((userId) => ({
+      userId,
+      shares: Math.trunc(numericValue(values[userId] ?? "1")),
+    }));
+    if (parts.some((part) => part.shares < 1 || part.shares > 1000)) {
+      return { shares: [], error: "Each share weight must be between 1 and 1000." };
+    }
+    return { shares: computeSplit(amountCents, mode, parts), error: null };
+  }
+
+  return { shares: computeSplit(amountCents, mode, participantIds), error: null };
+}

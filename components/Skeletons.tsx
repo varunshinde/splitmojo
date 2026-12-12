@@ -34,14 +34,14 @@ export function HeadingSkeleton({ className }: { className?: string }) {
 
 /** White card shell with the same chrome as components/ui Card. */
 export function CardSkeleton({ className, children }: { className?: string; children?: ReactNode }) {
-  return <div className={clsx("rounded-xl border border-neutral-200 bg-white p-4 shadow-sm", className)}>{children}</div>;
+  return <div className={clsx("rounded-2xl border border-neutral-200/80 bg-white p-4", className)}>{children}</div>;
 }
 
 /** Avatar + two text lines + right-aligned amount, like the person/expense rows. */
 export function RowSkeleton({ className }: { className?: string }) {
   return (
-    <div className={clsx("flex min-h-11 items-center gap-3 px-2 py-2", className)}>
-      <Block className="h-8 w-8 shrink-0 rounded-full" />
+    <div className={clsx("flex min-h-[52px] items-center gap-3 px-2 py-2 md:min-h-12", className)}>
+      <Block className="h-9 w-9 shrink-0 rounded-full" />
       <div className="min-w-0 flex-1 space-y-1.5">
         <Block className="h-4 w-2/5" />
         <Block className="h-3 w-1/4" />
