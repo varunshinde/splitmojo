@@ -61,6 +61,8 @@ export const FLASH_MESSAGES = {
   itemization_applied: "Itemized split applied — everyone's share now follows the receipt items.",
   receipt_uploaded: "Receipt saved. You can itemize it below.",
   ocr_items_added: "Scan items added — check the amounts, assign them, then apply the itemization when ready.",
+  scan_items_saved: "Expense saved with the scanned items — assign them on the receipt page when ready.",
+  receipt_attach_failed: "Expense saved, but the receipt photo couldn't be attached — you can add it from the receipt page.",
 } as const;
 
 export type FlashCode = keyof typeof FLASH_MESSAGES;

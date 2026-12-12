@@ -12,7 +12,7 @@ import { storage } from "@/lib/storage";
 import { ocrReceipt } from "@/lib/ocr";
 import { decideAddFriend, isValidEmail, normalizeEmail, normalizePair } from "@/lib/friends";
 import { checkActionThrottle, clientIp, recordAction } from "@/lib/ratelimit";
-import { flashUrl } from "@/lib/flash";
+import { flashUrl, type FlashCode } from "@/lib/flash";
 import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
@@ -512,9 +512,49 @@ export async function addExpenseForm(formData: FormData) {
     }
     throw e;
   }
+  // Scan-first flow: the captured photo and OCR items ride along with the
+  // create. The photo attaches through the same payer-only, quota-capped
+  // upload path as the receipt page; if it can't attach (someone else
+  // paid, quota, bad file) the expense still stands and we say so.
+  let notice: FlashCode | null = null;
+  const receiptFile = formData.get("receipt");
+  if (receiptFile instanceof File && receiptFile.size > 0) {
+    try {
+      const data = Buffer.from(await receiptFile.arrayBuffer());
+      await uploadReceipt(expense.id, receiptFile.name, data, receiptFile.type);
+    } catch {
+      notice = "receipt_attach_failed";
+    }
+  }
+  const scannedRaw = formData.get("scannedItems");
+  if (typeof scannedRaw === "string" && scannedRaw) {
+    try {
+      const parsed = JSON.parse(scannedRaw) as unknown;
+      if (Array.isArray(parsed)) {
+        const rows = parsed
+          .slice(0, 60)
+          .map((it) => {
+            const o = it as { description?: unknown; amountInCents?: unknown };
+            return {
+              expenseId: expense.id,
+              description: String(o.description ?? "").trim().slice(0, 200),
+              amountInCents: Number(o.amountInCents),
+              assignedToUserIds: [] as string[],
+            };
+          })
+          .filter((r) => r.description.length >= 2 && Number.isInteger(r.amountInCents) && r.amountInCents > 0);
+        if (rows.length > 0) {
+          await prisma.expenseItem.createMany({ data: rows });
+          if (!notice) notice = "scan_items_saved";
+        }
+      }
+    } catch {
+      /* malformed scan payload — the expense itself is already saved */
+    }
+  }
   revalidatePath("/dashboard");
-  if (expense.groupId) redirect(`/groups/${expense.groupId}`);
-  redirect("/dashboard");
+  if (expense.groupId) redirect(notice ? flashUrl(`/groups/${expense.groupId}`, "notice", notice) : `/groups/${expense.groupId}`);
+  redirect(notice ? flashUrl("/dashboard", "notice", notice) : "/dashboard");
 }
 
 /** Group page "Add expense" form — keeps equal/exact/percentage modes. */

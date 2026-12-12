@@ -3,15 +3,17 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
+import { MobileAddTab } from "./AddExpenseMenu";
 
 // Mobile bottom tab bar (below md): the thumb-first primary navigation.
 // Home / Friends / Add / Groups / Activity, with Add as a raised filled
-// brand circle in the center. Desktop keeps the sidebar nav instead.
+// brand circle in the center opening the Add/Scan chooser sheet.
+// Desktop keeps the sidebar nav instead.
 // Each tab flips to its active treatment the moment it is tapped
 // (useLinkStatus pending state, same pattern as NavLinks) so navigation
 // never feels dead while the destination renders.
 
-type Tab = { href: string; label: string; icon: ReactNode; center?: boolean };
+type Tab = { href: string; label: string; icon: ReactNode };
 
 const iconProps = {
   fill: "none",
@@ -48,16 +50,6 @@ const TABS: Tab[] = [
     ),
   },
   {
-    href: "/expenses/new",
-    label: "Add",
-    center: true,
-    icon: (
-      <svg {...iconProps} strokeWidth={2.2} className="h-6 w-6">
-        <path d="M12 5v14M5 12h14" />
-      </svg>
-    ),
-  },
-  {
     href: "/groups",
     label: "Groups",
     icon: (
@@ -83,29 +75,6 @@ const TABS: Tab[] = [
 // it clears when navigation commits and pathname takes over.
 function TabContent({ tab, active }: { tab: Tab; active: boolean }) {
   const { pending } = useLinkStatus();
-  if (tab.center) {
-    return (
-      <span className="flex h-full flex-col items-center justify-end gap-1 pb-2">
-        <span
-          className={clsx(
-            "-mt-6 flex h-12 w-12 items-center justify-center rounded-full text-white shadow-md ring-4 ring-white transition duration-150 active:scale-95",
-            active || pending ? "bg-brand-dark" : "bg-brand",
-            pending && !active && "animate-pulse",
-          )}
-        >
-          {tab.icon}
-        </span>
-        <span
-          className={clsx(
-            "text-[11px] font-medium leading-none",
-            active || pending ? "text-brand-dark" : "text-neutral-500",
-          )}
-        >
-          {tab.label}
-        </span>
-      </span>
-    );
-  }
   return (
     <span
       className={clsx(
@@ -128,7 +97,21 @@ export function MobileTabBar() {
       className="fixed inset-x-0 bottom-0 z-30 border-t border-neutral-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
       <div className="mx-auto flex h-[60px] max-w-xl items-stretch px-1">
-        {TABS.map((tab) => {
+        {TABS.slice(0, 2).map((tab) => {
+          const active = pathname === tab.href || pathname.startsWith(tab.href + "/");
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              aria-current={active ? "page" : undefined}
+              className="min-w-0 flex-1"
+            >
+              <TabContent tab={tab} active={active} />
+            </Link>
+          );
+        })}
+        <MobileAddTab />
+        {TABS.slice(2).map((tab) => {
           const active = pathname === tab.href || pathname.startsWith(tab.href + "/");
           return (
             <Link

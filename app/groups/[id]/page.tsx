@@ -11,6 +11,7 @@ import { convertCurrency } from "@/lib/currency";
 import { hasProAccess } from "@/lib/pro";
 import { acceptGroupInviteForm, addGroupExpenseForm, addGroupMemberForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, deleteExpenseForm, grantTripPassForm, leaveGroupForm, recordSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, restoreExpenseForm, voidSettlementForm } from "../../actions";
 import { SpendingCharts } from "@/components/Charts";
+import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { CategorySelect } from "@/components/CategorySelect";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card, Input, Label, selectClass } from "@/components/ui/ui";
@@ -174,7 +175,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 {e.notes && <div className="text-sm text-neutral-500">📝 {e.notes}</div>}
                 {e.receiptId && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${e.id}`}>Receipt / itemize</Link>}
                 <div className="mt-1 flex items-center gap-3 text-sm">
-                  {!e.voidedAt && <Link className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0" href={`/expenses/${e.id}/edit`}>Edit</Link>}
+                  {!e.voidedAt && <EditExpenseLink expenseId={e.id} />}
                   {!e.voidedAt ? (
                     <form action={deleteExpenseForm}>
                       <input type="hidden" name="expenseId" value={e.id} />
