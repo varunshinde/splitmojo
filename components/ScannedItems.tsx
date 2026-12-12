@@ -136,7 +136,7 @@ export function ScannedItems({
                   step="0.01"
                   min="0"
                   placeholder="0.00"
-                  aria-label={`Amount for ${item.description || "item"}`}
+                  aria-label={`Amount for ${item.description.trim() || "item"}`}
                   className="w-24 shrink-0 text-right tabular-nums"
                 />
                 <button
