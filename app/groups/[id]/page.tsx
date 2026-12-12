@@ -14,6 +14,8 @@ import { SpendingCharts } from "@/components/Charts";
 import { CategorySelect } from "@/components/CategorySelect";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card, Input, Label, selectClass } from "@/components/ui/ui";
+import { DivergingBalanceRow, SettleCard } from "@/components/BalanceViz";
+import { maxAbsBalance } from "@/lib/balance-viz";
 export const dynamic = "force-dynamic";
 
 export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; view?: string; notice?: string; error?: string }> }) {
@@ -21,7 +23,6 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const { id } = await params;
   const sp = await searchParams;
   const tab = sp.tab ?? "expenses";
-  const balanceView = sp.view === "simplify" ? "simplify" : "person";
   // Membership-scoped fetch: a non-member gets a 404, never the group's data.
   const group = await getMyGroup(me.id, id).catch(() => null);
   if (!group) notFound();
@@ -89,7 +90,30 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   }
   const debts = computeSimplifiedDebts(balances);
   const nameOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.name ?? "Former member";
+  const seedOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.email;
   const myBalance = balances.get(me.id) ?? 0;
+  // Member net positions for the diverging bars: every current member
+  // (plus anyone with a lingering balance), creditors first; settled
+  // members collapse into one muted line.
+  const memberBalanceRows = [
+    ...group.members.filter((m) => m.status === "MEMBER").map((m) => m.userId),
+    ...[...balances.keys()].filter((uid) => !group.members.some((m) => m.userId === uid)),
+  ].map((uid) => ({ uid, value: balances.get(uid) ?? 0 }));
+  const activeBalanceRows = memberBalanceRows.filter((r) => r.value !== 0).sort((a, b) => b.value - a.value);
+  const settledMembers = memberBalanceRows.filter((r) => r.value === 0);
+  const groupMaxAbs = maxAbsBalance(memberBalanceRows.map((r) => r.value));
+  const settleAction = (d: { from: string; to: string; amountInCents: number }, back: string) =>
+    d.from === me.id || d.to === me.id ? (
+      <form action={recordSettlementForm}>
+        <input type="hidden" name="fromUserId" value={d.from} />
+        <input type="hidden" name="toUserId" value={d.to} />
+        <input type="hidden" name="groupId" value={id} />
+        <input type="hidden" name="currency" value={group.baseCurrency} />
+        <input type="hidden" name="amount" value={(d.amountInCents / 100).toFixed(2)} />
+        <input type="hidden" name="back" value={back} />
+        <Button type="submit" variant="owe">Record payment</Button>
+      </form>
+    ) : undefined;
 
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const byMonthMap = new Map<string, number>(); const byCatMap = new Map<string, number>(); const byPayerMap = new Map<string, number>();
@@ -199,73 +223,80 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       )}
 
       {tab === "balances" && (
-        <div className="space-y-3">
-          {/* Balances view toggle: per-person net balances, or the
-              simplified payment plan (fewest payments that settles everyone). */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-neutral-300 bg-white p-0.5">
-              <Link href={`/groups/${id}?tab=balances`} className={`inline-flex min-h-11 items-center rounded-md px-3 py-1.5 text-sm font-medium md:min-h-0 ${balanceView === "person" ? "bg-brand text-white" : "text-neutral-600 hover:text-brand-dark"}`}>Per-person balances</Link>
-              <Link href={`/groups/${id}?tab=balances&view=simplify`} className={`inline-flex min-h-11 items-center rounded-md px-3 py-1.5 text-sm font-medium md:min-h-0 ${balanceView === "simplify" ? "bg-brand text-white" : "text-neutral-600 hover:text-brand-dark"}`}>Simplify debts</Link>
+        <div className="space-y-4">
+          <Card>
+            <h2 className="mb-2 font-semibold">Member balances</h2>
+            {activeBalanceRows.length === 0 ? (
+              <p className="text-sm text-neutral-500">Everyone is settled up in this group. 🎉</p>
+            ) : (
+              <div className="divide-y divide-neutral-100">
+                {activeBalanceRows.map(({ uid, value }) => (
+                  <DivergingBalanceRow
+                    key={uid}
+                    name={uid === me.id ? "You" : nameOf(uid)}
+                    seed={seedOf(uid)}
+                    valueCents={value}
+                    maxAbsCents={groupMaxAbs}
+                    caption={value > 0 ? `gets back ${formatMoney(value, group.baseCurrency)}` : `owes ${formatMoney(-value, group.baseCurrency)}`}
+                  />
+                ))}
+              </div>
+            )}
+            {settledMembers.length > 0 && activeBalanceRows.length > 0 && (
+              <p className="mt-2 border-t border-neutral-100 px-2 pt-2 text-sm text-neutral-400">
+                Settled up: {settledMembers.map((r) => (r.uid === me.id ? "You" : nameOf(r.uid))).join(", ")}
+              </p>
+            )}
+          </Card>
+
+          <section aria-label="Simplest way to settle" className="space-y-2">
+            <div>
+              <h2 className="font-semibold">Simplest way to settle</h2>
+              <p className="text-sm text-neutral-500">Fewer payments — everyone&rsquo;s total stays the same.</p>
             </div>
-            {balanceView === "simplify" && <span className="text-sm text-neutral-500">The fewest payments that settles everyone up.</span>}
-          </div>
-          {balanceView === "person" ? (
-            <Card className="divide-y divide-neutral-100 py-2">
-              {[...balances.entries()].map(([uid, v]) => (
-                <div key={uid} className="flex min-h-11 items-center gap-3 px-2 py-2">
-                  <Avatar name={nameOf(uid)} size="sm" />
-                  <span className="min-w-0 flex-1 truncate font-medium">{uid === me.id ? "You" : nameOf(uid)}</span>
-                  <b className={v > 0 ? "shrink-0 tabular-nums text-brand" : v < 0 ? "shrink-0 tabular-nums text-owe" : "shrink-0 tabular-nums text-neutral-400"}>
-                    {v === 0 ? "settled up" : v > 0 ? `gets back ${formatMoney(v, group.baseCurrency)}` : `owes ${formatMoney(-v, group.baseCurrency)}`}
-                  </b>
-                </div>
-              ))}
-            </Card>
-          ) : (
-            <Card className="py-2">
-              {debts.length === 0 ? (
-                <p className="px-2 py-2 text-neutral-500">All settled up in this group. 🎉</p>
-              ) : debts.map((d, i) => (
-                <div key={i} className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-2 py-2.5 last:border-0">
-                  <span className="min-w-0 flex-1 basis-48">{d.from === me.id ? "You" : nameOf(d.from)} → {d.to === me.id ? "You" : nameOf(d.to)}: <b className="tabular-nums">{formatMoney(d.amountInCents, group.baseCurrency)}</b></span>
-                  {(d.from === me.id || d.to === me.id) && (
-                    <form action={recordSettlementForm}>
-                      <input type="hidden" name="fromUserId" value={d.from} />
-                      <input type="hidden" name="toUserId" value={d.to} />
-                      <input type="hidden" name="groupId" value={id} />
-                      <input type="hidden" name="currency" value={group.baseCurrency} />
-                      <input type="hidden" name="amount" value={(d.amountInCents / 100).toFixed(2)} />
-                      <input type="hidden" name="back" value={`/groups/${id}?tab=balances&view=simplify`} />
-                      <Button type="submit" variant="owe" className="px-3 py-1.5 text-xs">Record payment</Button>
-                    </form>
-                  )}
-                </div>
-              ))}
-            </Card>
-          )}
+            {debts.length === 0 ? (
+              <Card className="p-6 text-center text-sm text-neutral-500">All settled up in this group. 🎉</Card>
+            ) : debts.map((d, i) => (
+              <SettleCard
+                key={i}
+                fromName={d.from === me.id ? "You" : nameOf(d.from)}
+                fromSeed={seedOf(d.from)}
+                toName={d.to === me.id ? "You" : nameOf(d.to)}
+                toSeed={seedOf(d.to)}
+                amountCents={d.amountInCents}
+                currency={group.baseCurrency}
+                tone={d.from === me.id ? "owe" : d.to === me.id ? "owed" : "neutral"}
+                action={settleAction(d, `/groups/${id}?tab=balances`)}
+              />
+            ))}
+          </section>
         </div>
       )}
 
       {tab === "settle" && (
-        <Card>
-          {debts.length === 0 ? <p className="text-neutral-500">All settled up in this group. 🎉</p> : debts.map((d, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-2 border-b border-neutral-100 py-2.5 last:border-0">
-              <span className="min-w-0 flex-1 basis-48">{nameOf(d.from)} → {nameOf(d.to)}: <b className="tabular-nums">{formatMoney(d.amountInCents, group.baseCurrency)}</b></span>
-              {(d.from === me.id || d.to === me.id) && (
-                <form action={recordSettlementForm}>
-                  <input type="hidden" name="fromUserId" value={d.from} />
-                  <input type="hidden" name="toUserId" value={d.to} />
-                  <input type="hidden" name="groupId" value={id} />
-                  <input type="hidden" name="currency" value={group.baseCurrency} />
-                  <input type="hidden" name="amount" value={(d.amountInCents / 100).toFixed(2)} />
-                  <input type="hidden" name="back" value={`/groups/${id}?tab=settle`} />
-                  <Button type="submit" variant="owe" className="px-3 py-1.5 text-xs">Record payment</Button>
-                </form>
-              )}
+        <div className="space-y-4">
+          {debts.length === 0 ? (
+            <Card className="p-6 text-center text-sm text-neutral-500">All settled up in this group. 🎉</Card>
+          ) : (
+            <div className="space-y-2">
+              {debts.map((d, i) => (
+                <SettleCard
+                  key={i}
+                  fromName={d.from === me.id ? "You" : nameOf(d.from)}
+                  fromSeed={seedOf(d.from)}
+                  toName={d.to === me.id ? "You" : nameOf(d.to)}
+                  toSeed={seedOf(d.to)}
+                  amountCents={d.amountInCents}
+                  currency={group.baseCurrency}
+                  tone={d.from === me.id ? "owe" : d.to === me.id ? "owed" : "neutral"}
+                  action={settleAction(d, `/groups/${id}?tab=settle`)}
+                />
+              ))}
             </div>
-          ))}
+          )}
           {group.settlements.length > 0 && (
-            <div className="mt-3 border-t border-neutral-100 pt-3">
+          <Card>
+            <div>
               <h3 className="mb-1 text-sm font-semibold">Recorded payments</h3>
               {group.settlements.map((s) => (
                 <div key={s.id} className="flex flex-wrap items-center gap-2 py-1 text-sm text-neutral-600">
@@ -319,8 +350,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 </div>
               ))}
             </div>
+          </Card>
           )}
-        </Card>
+        </div>
       )}
 
       {tab === "charts" && (
