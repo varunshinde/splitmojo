@@ -7,17 +7,17 @@ export default function EditExpenseLoading() {
       <CardSkeleton>
         <div className="space-y-3">
           <FieldSkeleton />
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <FieldSkeleton />
             <FieldSkeleton />
-            <FieldSkeleton />
+            <FieldSkeleton className="col-span-2 sm:col-span-1" />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <FieldSkeleton />
             <FieldSkeleton />
           </div>
           <FieldSkeleton />
-          <Block className="h-9 w-32 rounded-lg" />
+          <Block className="h-11 w-32 rounded-lg md:h-9" />
         </div>
       </CardSkeleton>
     </SkeletonShell>

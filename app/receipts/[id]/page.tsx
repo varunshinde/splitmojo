@@ -34,7 +34,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
   const isPayer = expense.paidById === me.id;
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Receipt — {expense.description}</h1>
+      <h1 className="break-words text-2xl font-bold">Receipt — {expense.description}</h1>
       {flashText(sp.notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
       {flashText(sp.error, "error") && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
       <p className="text-sm text-neutral-500">
@@ -71,7 +71,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
             <input type="hidden" name="expenseId" value={id} />
             <div>
               <Label htmlFor="receipt-file">{expense.receipt ? "Replace receipt" : "Upload receipt"}</Label>
-              <input id="receipt-file" name="receipt" type="file" accept="image/*,.pdf" capture="environment" required className="block text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-brand-light file:px-3 file:py-2 file:text-sm file:font-semibold file:text-brand-dark" />
+              <input id="receipt-file" name="receipt" type="file" accept="image/*,.pdf" capture="environment" required className="block max-w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-brand-light file:px-3 file:py-2 file:text-sm file:font-semibold file:text-brand-dark" />
             </div>
             <Button type="submit" variant="secondary">Save receipt</Button>
           </form>
@@ -105,7 +105,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
               {expense.items.map((it) => {
                 const assignees = assigneesOf(it);
                 return (
-                  <div key={it.id} className="flex items-center gap-3 py-2">
+                  <div key={it.id} className="flex min-h-11 items-center gap-3 py-2">
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{it.description}</span>
                       <span className="block text-xs text-neutral-500">{assignees.length === 0 ? "Shared by everyone" : `Shared by ${assignees.map(nameOf).join(", ")}`}</span>
@@ -115,7 +115,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
                       <form action={deleteItemForm}>
                         <input type="hidden" name="expenseId" value={id} />
                         <input type="hidden" name="itemId" value={it.id} />
-                        <button type="submit" title="Remove item" className="px-1 text-neutral-300 hover:text-red-500">✕</button>
+                        <button type="submit" title="Remove item" aria-label="Remove item" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center text-neutral-300 hover:text-red-500 md:min-h-0 md:min-w-0">✕</button>
                       </form>
                     )}
                   </div>
@@ -140,7 +140,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           <form action={addItemForm} className="space-y-3">
             <input type="hidden" name="expenseId" value={id} />
             <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-44 flex-1"><Label>Description</Label><Input name="description" required maxLength={200} placeholder="e.g. Beef shawarma flatbread" /></div>
+              <div className="w-full min-w-0 flex-1 sm:min-w-44"><Label>Description</Label><Input name="description" required maxLength={200} placeholder="e.g. Beef shawarma flatbread" /></div>
               <div><Label>Amount</Label><Input name="amount" type="number" step="0.01" min="0" required className="w-28" /></div>
               <Button type="submit">Add item</Button>
             </div>
@@ -150,7 +150,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
                 {participantIds.map((uid) => (
                   <label key={uid} className="cursor-pointer">
                     <input type="checkbox" name="assignedToUserIds" value={uid} className="peer sr-only" />
-                    <span className="inline-block rounded-full bg-app px-3 py-1.5 text-sm font-medium text-neutral-600 ring-1 ring-neutral-200 transition peer-checked:bg-brand peer-checked:text-white peer-checked:ring-brand">{nameOf(uid)}</span>
+                    <span className="inline-flex min-h-11 items-center rounded-full bg-app px-3 py-1.5 text-sm font-medium text-neutral-600 ring-1 ring-neutral-200 transition peer-checked:bg-brand peer-checked:text-white peer-checked:ring-brand md:min-h-0">{nameOf(uid)}</span>
                   </label>
                 ))}
               </div>
