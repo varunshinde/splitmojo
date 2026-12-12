@@ -172,12 +172,12 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/verify-email?token=…` | Consumes a setup/verification token |
 | `/forgot-password` · `/reset-password?token=…` | Password reset via emailed single-use link |
 | `/logged-out` | Branded sign-out confirmation |
-| `/dashboard` | Balances, your spending insights, largest expenses, friends, groups |
-| `/friends` · `/friends/[id]` | Friends, per-friend balances, pair insights, settle up |
+| `/dashboard` | Balance hero, settle queue, diverging balance bars, groups, spending insights |
+| `/friends` · `/friends/[id]` | Friends; per-friend balance hero, running-balance ledger, pair insights, settle up |
 | `/expenses/new` | Add expense: group **or** friends, payer, category, split mode |
 | `/settle` | Record a payment against any outstanding balance |
 | `/activity` | Your expense + settlement feed |
-| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Expenses · Balances (per-person / simplify debts) · Settle Up · Charts · Members · Activity |
+| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Expenses · Balances (member net bars + simplest way to settle) · Settle Up · Charts · Members · Activity |
 | `/search` | Search *your* expenses by description, amount, date, participant |
 | `/settings` | Profile, change password, trusted devices, storage, JSON export, delete account |
 | `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |

@@ -8,6 +8,8 @@ import { DonutChart, MonthlyBars } from "@/components/Charts";
 import { formatMoney } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card } from "@/components/ui/ui";
+import { BalanceHero, DivergingBalanceRow, SettleCard } from "@/components/BalanceViz";
+import { maxAbsBalance, settleQueue } from "@/lib/balance-viz";
 import { acceptFriendForm, acceptGroupInviteForm, blockUserForm, declineFriendForm, declineGroupInviteForm } from "../actions";
 export const dynamic = "force-dynamic";
 
@@ -36,8 +38,13 @@ export default async function DashboardPage() {
     userById.set(s.fromUser.id, s.fromUser);
     userById.set(s.toUser.id, s.toUser);
   }
-  const owedToMe = [...nets.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  const iOwe = [...nets.entries()].filter(([, v]) => v < 0).sort((a, b) => a[1] - b[1]);
+  // One balance list, largest magnitude first (either direction), plus
+  // the top-3 "needs attention" settle queue drawn from the same rows.
+  const balanceRows = [...nets.entries()]
+    .map(([userId, netCents]) => ({ userId, netCents }))
+    .sort((a, b) => Math.abs(b.netCents) - Math.abs(a.netCents));
+  const queue = settleQueue(balanceRows, 3);
+  const maxAbs = maxAbsBalance(balanceRows.map((r) => r.netCents));
   const isNewUser = expensesRaw.length === 0 && groups.length === 0;
 
   // Personal insights: MY share of every non-voided expense (converted to my
@@ -59,20 +66,6 @@ export default async function DashboardPage() {
   const myByMonth = [...myMonthMap.entries()].sort().slice(-6).map(([key, amount]) => ({ month: `${MONTH_NAMES[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`, amount }));
   const myByCategory = [...myCatMap.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
   const myLargest = [...myShares].sort((a, b) => b.cents - a.cents).slice(0, 5);
-
-  const personRow = (userId: string, net: number) => {
-    const u = userById.get(userId);
-    if (!u) return null;
-    return (
-      <Link key={userId} href={`/friends/${userId}`} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 hover:bg-neutral-50">
-        <Avatar name={u.name} seed={u.email} size="sm" />
-        <span className="min-w-0 flex-1 truncate font-medium">{u.name}{u.isPlaceholder ? <span className="ml-1 text-xs font-normal text-neutral-400">(invited)</span> : null}</span>
-        <span className={net > 0 ? "shrink-0 font-semibold tabular-nums text-brand" : "shrink-0 font-semibold tabular-nums text-owe"}>
-          {net > 0 ? `owes you ${formatMoney(net, cur)}` : `you owe ${formatMoney(-net, cur)}`}
-        </span>
-      </Link>
-    );
-  };
 
   return (
     <div className="space-y-5">
@@ -136,21 +129,101 @@ export default async function DashboardPage() {
         </Card>
       )}
 
-      <Card className="grid grid-cols-2 p-0 text-center md:grid-cols-3">
-        <div className="col-span-2 border-b border-neutral-200 p-4 md:col-span-1 md:border-b-0 md:border-r">
-          <div className="text-xs font-medium uppercase tracking-wide text-neutral-500">Total balance</div>
-          <div className={`mt-1 text-lg font-bold tabular-nums ${totals.total > 0 ? "text-brand" : totals.total < 0 ? "text-owe" : "text-neutral-500"}`}>
-            {totals.total === 0 ? formatMoney(0, cur) : totals.total > 0 ? `+${formatMoney(totals.total, cur)}` : `-${formatMoney(-totals.total, cur)}`}
+      {!isNewUser && (
+        <>
+          <BalanceHero totalCents={totals.total} youOweCents={totals.youOwe} youAreOwedCents={totals.youAreOwed} currency={cur} />
+
+          {queue.length > 0 && (
+            <section aria-label="Needs attention" className="space-y-2">
+              <h2 className="font-semibold">Needs attention</h2>
+              {queue.map(({ userId, netCents }) => {
+                const u = userById.get(userId);
+                if (!u) return null;
+                const youPay = netCents < 0;
+                return (
+                  <SettleCard
+                    key={userId}
+                    fromName={youPay ? "You" : u.name}
+                    fromSeed={youPay ? me.email : u.email}
+                    toName={youPay ? u.name : "You"}
+                    toSeed={youPay ? u.email : me.email}
+                    amountCents={Math.abs(netCents)}
+                    currency={cur}
+                    tone={youPay ? "owe" : "owed"}
+                    action={
+                      <Link href={`/friends/${userId}`}>
+                        <Button variant={youPay ? "owe" : "secondary"}>{youPay ? "Settle up" : "View"}</Button>
+                      </Link>
+                    }
+                  />
+                );
+              })}
+            </section>
+          )}
+
+          <Card>
+            <h2 className="mb-2 font-semibold">Balances</h2>
+            {balanceRows.length === 0 ? (
+              <p className="text-sm text-neutral-500">You&rsquo;re all settled up — nobody owes anyone right now.</p>
+            ) : (
+              <div className="divide-y divide-neutral-100">
+                {balanceRows.map(({ userId, netCents }) => {
+                  const u = userById.get(userId);
+                  if (!u) return null;
+                  return (
+                    <DivergingBalanceRow
+                      key={userId}
+                      name={u.name}
+                      seed={u.email}
+                      note={u.isPlaceholder ? "(invited)" : undefined}
+                      valueCents={netCents}
+                      maxAbsCents={maxAbs}
+                      caption={netCents > 0 ? `owes you ${formatMoney(netCents, cur)}` : `you owe ${formatMoney(-netCents, cur)}`}
+                      href={`/friends/${userId}`}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </>
+      )}
+
+      {isNewUser && (
+        <Card className="border-brand/40 bg-brand-light p-6 text-center">
+          <h2 className="mb-1 text-lg font-bold">Welcome to SplitMojo, {me.name.split(" ")[0]}!</h2>
+          <p className="mx-auto mb-4 max-w-md text-sm text-neutral-600">You have no expenses yet. Add a friend by email or create a group for a trip or your home, then record your first shared expense.</p>
+          <div className="flex justify-center gap-2">
+            <Link href="/friends"><Button>Add your first friend</Button></Link>
+            <Link href="/groups"><Button variant="secondary">Create a group</Button></Link>
           </div>
+        </Card>
+      )}
+
+
+      <Card>
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="font-semibold">Your groups</h2>
+          <Link href="/groups" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline md:min-h-0">View all</Link>
         </div>
-        <div className="border-r border-neutral-200 p-4">
-          <div className="text-xs font-medium uppercase tracking-wide text-neutral-500">You owe</div>
-          <div className="mt-1 text-lg font-bold tabular-nums text-owe">{formatMoney(totals.youOwe, cur)}</div>
-        </div>
-        <div className="p-4">
-          <div className="text-xs font-medium uppercase tracking-wide text-neutral-500">You are owed</div>
-          <div className="mt-1 text-lg font-bold tabular-nums text-brand">{formatMoney(totals.youAreOwed, cur)}</div>
-        </div>
+        {groups.length === 0 ? (
+          <p className="text-sm text-neutral-500">No groups yet. <Link href="/groups" className="font-semibold text-brand hover:underline">Create one</Link> for a trip, home or couple.</p>
+        ) : (
+          <div className="divide-y divide-neutral-100">
+            {groups.map((g) => {
+              const net = myNet(me.id, g.expenses.map((e) => expenseToCurrency(e, g.baseCurrency)), g.settlements);
+              return (
+                <Link key={g.id} href={`/groups/${g.id}`} className="flex min-h-11 items-center gap-3 py-2.5 hover:bg-neutral-50">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-light text-sm font-bold text-brand-dark">{g.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
+                  <span className={net > 0 ? "shrink-0 font-semibold tabular-nums text-brand" : net < 0 ? "shrink-0 font-semibold tabular-nums text-owe" : "shrink-0 text-sm text-neutral-400"}>
+                    {net === 0 ? "settled up" : net > 0 ? `you are owed ${formatMoney(net, g.baseCurrency)}` : `you owe ${formatMoney(-net, g.baseCurrency)}`}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </Card>
 
       {!isNewUser && (
@@ -189,52 +262,6 @@ export default async function DashboardPage() {
         </>
       )}
 
-      {isNewUser && (
-        <Card className="border-brand/40 bg-brand-light p-6 text-center">
-          <h2 className="mb-1 text-lg font-bold">Welcome to SplitMojo, {me.name.split(" ")[0]}!</h2>
-          <p className="mx-auto mb-4 max-w-md text-sm text-neutral-600">You have no expenses yet. Add a friend by email or create a group for a trip or your home, then record your first shared expense.</p>
-          <div className="flex justify-center gap-2">
-            <Link href="/friends"><Button>Add your first friend</Button></Link>
-            <Link href="/groups"><Button variant="secondary">Create a group</Button></Link>
-          </div>
-        </Card>
-      )}
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <h2 className="mb-2 font-semibold text-owe">You owe</h2>
-          {iOwe.length === 0 ? <p className="text-sm text-neutral-500">You don&rsquo;t owe anyone right now.</p> : iOwe.map(([id, v]) => personRow(id, v))}
-        </Card>
-        <Card>
-          <h2 className="mb-2 font-semibold text-brand">You are owed</h2>
-          {owedToMe.length === 0 ? <p className="text-sm text-neutral-500">Nobody owes you right now.</p> : owedToMe.map(([id, v]) => personRow(id, v))}
-        </Card>
-      </div>
-
-      <Card>
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="font-semibold">Your groups</h2>
-          <Link href="/groups" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline md:min-h-0">View all</Link>
-        </div>
-        {groups.length === 0 ? (
-          <p className="text-sm text-neutral-500">No groups yet. <Link href="/groups" className="font-semibold text-brand hover:underline">Create one</Link> for a trip, home or couple.</p>
-        ) : (
-          <div className="divide-y divide-neutral-100">
-            {groups.map((g) => {
-              const net = myNet(me.id, g.expenses.map((e) => expenseToCurrency(e, g.baseCurrency)), g.settlements);
-              return (
-                <Link key={g.id} href={`/groups/${g.id}`} className="flex min-h-11 items-center gap-3 py-2.5 hover:bg-neutral-50">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-light text-sm font-bold text-brand-dark">{g.name.slice(0, 1).toUpperCase()}</span>
-                  <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
-                  <span className={net > 0 ? "shrink-0 font-semibold tabular-nums text-brand" : net < 0 ? "shrink-0 font-semibold tabular-nums text-owe" : "shrink-0 text-sm text-neutral-400"}>
-                    {net === 0 ? "settled up" : net > 0 ? `you are owed ${formatMoney(net, g.baseCurrency)}` : `you owe ${formatMoney(-net, g.baseCurrency)}`}
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-        )}
-      </Card>
     </div>
   );
 }
