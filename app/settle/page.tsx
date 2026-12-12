@@ -43,13 +43,13 @@ export default async function SettlePage() {
         return (
           <Card key={otherId} className="flex flex-wrap items-center gap-3">
             <Avatar name={u.name} seed={u.email} />
-            <div className="min-w-40 flex-1">
+            <div className="min-w-0 flex-1 basis-40">
               <div className="font-medium">{u.name}</div>
               <div className={net > 0 ? "text-sm font-semibold text-brand" : "text-sm font-semibold text-owe"}>
                 {net > 0 ? `owes you ${formatMoney(net, cur)}` : `you owe ${formatMoney(-net, cur)}`}
               </div>
             </div>
-            <form action={recordSettlementForm} className="flex items-end gap-2">
+            <form action={recordSettlementForm} className="flex flex-wrap items-end gap-2">
               <input type="hidden" name="fromUserId" value={fromUserId} />
               <input type="hidden" name="toUserId" value={toUserId} />
               <input type="hidden" name="currency" value={cur} />

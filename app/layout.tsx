@@ -1,15 +1,20 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "./globals.css";
 import { getCurrentUser } from "@/lib/auth";
 import { logoutAction } from "./auth-actions";
 import { Avatar } from "@/components/Avatar";
 import { NavLinks } from "@/components/NavLinks";
+import { MobileTabBar } from "@/components/MobileTabBar";
 import { VersionCheck } from "@/components/VersionCheck";
 import { BUILD_ID } from "@/lib/version";
 import { Button } from "@/components/ui/ui";
 
 export const metadata: Metadata = { title: "SplitMojo", description: "SplitMojo — split expenses with friends and groups" };
+
+// viewportFit cover lets the mobile tab bar pad itself with
+// env(safe-area-inset-bottom) so it clears the home indicator.
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 function Logo({ href }: { href: string }) {
   return (
@@ -41,13 +46,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         ) : (
           <>
             <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white">
-              <div className="mx-auto flex max-w-6xl items-center gap-3 p-3">
+              <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 md:p-3">
                 <Logo href="/dashboard" />
                 <div className="ml-auto flex items-center gap-2">
                   <Link href="/settle"><Button variant="owe">Settle up</Button></Link>
-                  <Link href="/expenses/new"><Button>+ Add expense</Button></Link>
+                  <Link href="/expenses/new" className="hidden md:block"><Button>+ Add expense</Button></Link>
                   <details className="group relative">
-                    <summary className="list-none cursor-pointer [&::-webkit-details-marker]:hidden">
+                    <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center md:min-h-0 md:min-w-0 [&::-webkit-details-marker]:hidden">
                       <Avatar name={user.name} seed={user.email} />
                     </summary>
                     <div className="absolute right-0 mt-2 w-56 rounded-xl border border-neutral-200 bg-white p-2 shadow-lg">
@@ -55,23 +60,22 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <div className="text-sm font-semibold">{user.name}{user.isPro ? " · Pro" : ""}</div>
                         <div className="truncate text-xs text-neutral-500">{user.email}</div>
                       </div>
-                      <Link href="/settings" className="block rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100">Settings</Link>
+                      <Link href="/settings" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Settings</Link>
+                      <Link href="/search" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Search</Link>
+                      <Link href="/feedback" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Feedback</Link>
                       {user.isAdmin && (
-                        <Link href="/admin" className="block rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:bg-brand-light">Admin panel</Link>
+                        <Link href="/admin" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:bg-brand-light md:min-h-0">Admin panel</Link>
                       )}
-                      <Link href="/activity" className="block rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100">Activity</Link>
+                      <Link href="/activity" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Activity</Link>
                       <form action={logoutAction}>
-                        <button type="submit" className="w-full rounded-lg px-2 py-1.5 text-left text-sm text-red-600 hover:bg-red-50">Log out</button>
+                        <button type="submit" className="flex min-h-11 w-full items-center rounded-lg px-2 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 md:min-h-0">Log out</button>
                       </form>
                     </div>
                   </details>
                 </div>
               </div>
-              <div className="border-t border-neutral-100 px-3 py-1.5 md:hidden">
-                <NavLinks isAdmin={user.isAdmin} />
-              </div>
             </header>
-            <div className="mx-auto flex max-w-6xl gap-6 p-4">
+            <div className="mx-auto flex max-w-6xl gap-6 p-4 pb-28 md:pb-4">
               <aside className="sticky top-24 hidden h-fit w-52 shrink-0 md:block">
                 <div className="mb-4 flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 shadow-sm">
                   <Avatar name={user.name} seed={user.email} />
@@ -84,6 +88,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </aside>
               <main className="min-w-0 flex-1">{children}</main>
             </div>
+            <MobileTabBar />
             <VersionCheck buildId={BUILD_ID} />
           </>
         )}

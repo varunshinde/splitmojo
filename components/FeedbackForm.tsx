@@ -27,7 +27,7 @@ export function FeedbackForm() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Tell us what happened, what you expected, or what you'd love to see…"
-          className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none"
+          className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base focus:border-brand focus:outline-none md:text-sm"
         />
         <p className={`mt-1 text-right text-xs ${text.length >= FEEDBACK_MAX_CHARS ? "font-semibold text-red-600" : "text-neutral-400"}`}>
           {text.length} / {FEEDBACK_MAX_CHARS}

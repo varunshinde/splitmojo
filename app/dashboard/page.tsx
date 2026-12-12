@@ -64,10 +64,10 @@ export default async function DashboardPage() {
     const u = userById.get(userId);
     if (!u) return null;
     return (
-      <Link key={userId} href={`/friends/${userId}`} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-neutral-50">
+      <Link key={userId} href={`/friends/${userId}`} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 hover:bg-neutral-50">
         <Avatar name={u.name} seed={u.email} size="sm" />
         <span className="min-w-0 flex-1 truncate font-medium">{u.name}{u.isPlaceholder ? <span className="ml-1 text-xs font-normal text-neutral-400">(invited)</span> : null}</span>
-        <span className={net > 0 ? "font-semibold text-brand" : "font-semibold text-owe"}>
+        <span className={net > 0 ? "shrink-0 font-semibold tabular-nums text-brand" : "shrink-0 font-semibold tabular-nums text-owe"}>
           {net > 0 ? `owes you ${formatMoney(net, cur)}` : `you owe ${formatMoney(-net, cur)}`}
         </span>
       </Link>
@@ -84,7 +84,7 @@ export default async function DashboardPage() {
           <div className="space-y-2">
             {invitations.map(({ group, invitedById, invitedByName }) => (
               <div key={group.id} className="flex flex-wrap items-center gap-3">
-                <span className="min-w-0 flex-1 text-sm">
+                <span className="min-w-0 flex-1 basis-48 text-sm">
                   <strong>{group.name}</strong>{invitedByName ? <> — invited by {invitedByName}</> : null}
                 </span>
                 <form action={acceptGroupInviteForm}>
@@ -116,7 +116,7 @@ export default async function DashboardPage() {
           <div className="space-y-2">
             {friendRequests.map((requester) => (
               <div key={requester.id} className="flex flex-wrap items-center gap-3">
-                <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                <span className="flex min-w-0 flex-1 basis-48 items-center gap-2 text-sm">
                   <Avatar name={requester.name} seed={requester.email} size="sm" />
                   <span className="truncate"><strong>{requester.name}</strong> <span className="text-neutral-500">({requester.email}) wants to split expenses with you</span></span>
                 </span>
@@ -136,20 +136,20 @@ export default async function DashboardPage() {
         </Card>
       )}
 
-      <Card className="grid grid-cols-3 divide-x divide-neutral-200 p-0 text-center">
-        <div className="p-4">
+      <Card className="grid grid-cols-2 p-0 text-center md:grid-cols-3">
+        <div className="col-span-2 border-b border-neutral-200 p-4 md:col-span-1 md:border-b-0 md:border-r">
           <div className="text-xs font-medium uppercase tracking-wide text-neutral-500">Total balance</div>
-          <div className={`mt-1 text-lg font-bold ${totals.total > 0 ? "text-brand" : totals.total < 0 ? "text-owe" : "text-neutral-500"}`}>
+          <div className={`mt-1 text-lg font-bold tabular-nums ${totals.total > 0 ? "text-brand" : totals.total < 0 ? "text-owe" : "text-neutral-500"}`}>
             {totals.total === 0 ? formatMoney(0, cur) : totals.total > 0 ? `+${formatMoney(totals.total, cur)}` : `-${formatMoney(-totals.total, cur)}`}
           </div>
         </div>
-        <div className="p-4">
+        <div className="border-r border-neutral-200 p-4">
           <div className="text-xs font-medium uppercase tracking-wide text-neutral-500">You owe</div>
-          <div className="mt-1 text-lg font-bold text-owe">{formatMoney(totals.youOwe, cur)}</div>
+          <div className="mt-1 text-lg font-bold tabular-nums text-owe">{formatMoney(totals.youOwe, cur)}</div>
         </div>
         <div className="p-4">
           <div className="text-xs font-medium uppercase tracking-wide text-neutral-500">You are owed</div>
-          <div className="mt-1 text-lg font-bold text-brand">{formatMoney(totals.youAreOwed, cur)}</div>
+          <div className="mt-1 text-lg font-bold tabular-nums text-brand">{formatMoney(totals.youAreOwed, cur)}</div>
         </div>
       </Card>
 
@@ -174,14 +174,14 @@ export default async function DashboardPage() {
             <p className="mb-2 text-sm text-neutral-500">Ranked by your share of each bill, in {cur}.</p>
             <div className="divide-y divide-neutral-100">
               {myLargest.map((s, i) => (
-                <Link key={s.id} href={s.href} className="flex items-center gap-3 py-2 hover:bg-neutral-50">
+                <Link key={s.id} href={s.href} className="flex min-h-11 items-center gap-3 py-2 hover:bg-neutral-50">
                   <span className="w-6 text-sm font-bold text-neutral-400">#{i + 1}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{s.description}</span>
                     <span className="block text-xs text-neutral-500">{s.where} · {s.date.toISOString().slice(0, 10)}</span>
                   </span>
-                  <span className="text-sm text-neutral-500">your share</span>
-                  <b>{formatMoney(s.cents, cur)}</b>
+                  <span className="hidden text-sm text-neutral-500 sm:inline">your share</span>
+                  <b className="shrink-0 tabular-nums">{formatMoney(s.cents, cur)}</b>
                 </Link>
               ))}
             </div>
@@ -214,7 +214,7 @@ export default async function DashboardPage() {
       <Card>
         <div className="mb-2 flex items-center justify-between">
           <h2 className="font-semibold">Your groups</h2>
-          <Link href="/groups" className="text-sm font-semibold text-brand hover:underline">View all</Link>
+          <Link href="/groups" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline md:min-h-0">View all</Link>
         </div>
         {groups.length === 0 ? (
           <p className="text-sm text-neutral-500">No groups yet. <Link href="/groups" className="font-semibold text-brand hover:underline">Create one</Link> for a trip, home or couple.</p>
@@ -223,10 +223,10 @@ export default async function DashboardPage() {
             {groups.map((g) => {
               const net = myNet(me.id, g.expenses.map((e) => expenseToCurrency(e, g.baseCurrency)), g.settlements);
               return (
-                <Link key={g.id} href={`/groups/${g.id}`} className="flex items-center gap-3 py-2.5 hover:bg-neutral-50">
+                <Link key={g.id} href={`/groups/${g.id}`} className="flex min-h-11 items-center gap-3 py-2.5 hover:bg-neutral-50">
                   <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-light text-sm font-bold text-brand-dark">{g.name.slice(0, 1).toUpperCase()}</span>
-                  <span className="flex-1 font-medium">{g.name}</span>
-                  <span className={net > 0 ? "font-semibold text-brand" : net < 0 ? "font-semibold text-owe" : "text-sm text-neutral-400"}>
+                  <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
+                  <span className={net > 0 ? "shrink-0 font-semibold tabular-nums text-brand" : net < 0 ? "shrink-0 font-semibold tabular-nums text-owe" : "shrink-0 text-sm text-neutral-400"}>
                     {net === 0 ? "settled up" : net > 0 ? `you are owed ${formatMoney(net, g.baseCurrency)}` : `you owe ${formatMoney(-net, g.baseCurrency)}`}
                   </span>
                 </Link>

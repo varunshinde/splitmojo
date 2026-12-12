@@ -38,7 +38,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         {expenses.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No matching expenses. Try a different search — or <Link href="/expenses/new" className="font-semibold text-brand hover:underline">add an expense</Link>.</Card>}
         {expenses.map((e) => (
           <Card key={e.id} className="py-3">
-            <div className="flex justify-between"><span className="font-medium">{e.description} <span className="text-sm font-normal text-neutral-500">{e.group ? `in ${e.group.name}` : "· friend expense"}</span></span><b>{formatMoney(e.amountInCents, e.currency)}</b></div>
+            <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 truncate font-medium">{e.description} <span className="text-sm font-normal text-neutral-500">{e.group ? `in ${e.group.name}` : "· friend expense"}</span></span><b className="shrink-0 tabular-nums">{formatMoney(e.amountInCents, e.currency)}</b></div>
             <div className="text-sm text-neutral-500">{e.date.toISOString().slice(0, 10)} · paid by {e.paidById === me.id ? "you" : e.paidBy.name} · {e.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")}</div>
           </Card>
         ))}

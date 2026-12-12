@@ -41,8 +41,8 @@ export function AddExpenseForm({
       <div>
         <Label>Split with</Label>
         <div className="mb-2 flex gap-2">
-          <button type="button" onClick={() => { setContext("friends"); setParticipants(null); }} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${context === "friends" ? "bg-brand text-white" : "border border-neutral-300 bg-white"}`}>Friends</button>
-          <button type="button" onClick={() => { setContext("group"); setParticipants(null); }} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${context === "group" ? "bg-brand text-white" : "border border-neutral-300 bg-white"}`}>A group</button>
+          <button type="button" onClick={() => { setContext("friends"); setParticipants(null); }} className={`inline-flex min-h-11 items-center rounded-lg px-4 py-1.5 text-sm font-medium md:min-h-0 md:px-3 ${context === "friends" ? "bg-brand text-white" : "border border-neutral-300 bg-white"}`}>Friends</button>
+          <button type="button" onClick={() => { setContext("group"); setParticipants(null); }} className={`inline-flex min-h-11 items-center rounded-lg px-4 py-1.5 text-sm font-medium md:min-h-0 md:px-3 ${context === "group" ? "bg-brand text-white" : "border border-neutral-300 bg-white"}`}>A group</button>
         </div>
         {context === "group" ? (
           groups.length === 0 ? (
@@ -56,10 +56,10 @@ export function AddExpenseForm({
           <div className="space-y-1.5">
             {friends.length === 0 && <p className="text-sm text-neutral-500">No friends yet — add one by email from the Friends page first.</p>}
             {friends.map((f) => (
-              <label key={f.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 hover:border-brand">
+              <label key={f.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 hover:border-brand">
                 <input type="checkbox" checked={friendIds.includes(f.id)} onChange={() => { setFriendIds(toggleIn(friendIds, f.id)); setParticipants(null); }} className="h-4 w-4 accent-[#1cc29f]" />
                 <Avatar name={f.name} seed={f.email} size="sm" />
-                <span className="font-medium">{f.name}</span>
+                <span className="min-w-0 truncate font-medium">{f.name}</span>
                 <span className="truncate text-xs text-neutral-500">{f.email}{f.isPlaceholder ? " · invited" : ""}{f.pending ? " · request pending — you can split now" : ""}</span>
               </label>
             ))}
@@ -73,7 +73,7 @@ export function AddExpenseForm({
         <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" step="0.01" min="0.01" required placeholder="0.00" /></div>
         <div><Label htmlFor="currency">Currency</Label><Input id="currency" name="currency" defaultValue="USD" maxLength={3} /></div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div><Label htmlFor="paidById">Paid by</Label>
           <select id="paidById" name="paidById" value={effectivePayer} onChange={(e) => setPaidById(e.target.value)} className={`${selectClass} w-full`}>
             {payerOptions.map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? "You" : p.name}</option>)}
@@ -96,17 +96,17 @@ export function AddExpenseForm({
         <Label>{mode === "equal" ? "Split equally between" : "Split between"}</Label>
         <div className="space-y-1.5">
           {involved.map((p) => (
-            <div key={p.id} className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2">
-              <label className="flex flex-1 cursor-pointer items-center gap-2">
+            <div key={p.id} className="flex min-h-11 items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                 <input type="checkbox" name="participantIds" value={p.id} checked={splitWith.includes(p.id)}
                   onChange={() => setParticipants(toggleIn(splitWith, p.id))} className="h-4 w-4 accent-[#1cc29f]" />
                 <Avatar name={p.name} seed={p.email} size="sm" />
-                <span className="font-medium">{p.id === me.id ? "You" : p.name}</span>
+                <span className="min-w-0 truncate font-medium">{p.id === me.id ? "You" : p.name}</span>
                 {p.id === effectivePayer && <span className="text-xs text-neutral-400">(paid)</span>}
               </label>
-              {mode === "exact" && splitWith.includes(p.id) && <Input name={`exact_${p.id}`} type="number" step="0.01" min="0" placeholder="$ owed" className="w-28" />}
-              {mode === "percentage" && splitWith.includes(p.id) && <Input name={`pct_${p.id}`} type="number" min="0" max="100" placeholder="% " className="w-24" />}
-              {mode === "shares" && splitWith.includes(p.id) && <Input name={`share_${p.id}`} type="number" min="1" max="1000" defaultValue={1} className="w-24" aria-label={`Shares for ${p.name}`} />}
+              {mode === "exact" && splitWith.includes(p.id) && <Input name={`exact_${p.id}`} type="number" step="0.01" min="0" placeholder="$ owed" className="w-28 shrink-0" />}
+              {mode === "percentage" && splitWith.includes(p.id) && <Input name={`pct_${p.id}`} type="number" min="0" max="100" placeholder="% " className="w-24 shrink-0" />}
+              {mode === "shares" && splitWith.includes(p.id) && <Input name={`share_${p.id}`} type="number" min="1" max="1000" defaultValue={1} className="w-24 shrink-0" aria-label={`Shares for ${p.name}`} />}
             </div>
           ))}
         </div>
