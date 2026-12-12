@@ -17,7 +17,7 @@ export function Button({ className, variant = "primary", ...props }: ButtonHTMLA
   return (
     <button
       className={clsx(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition-colors disabled:opacity-50",
+        "inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition duration-150 active:scale-[0.98] disabled:opacity-50",
         VARIANTS[variant],
         className,
       )}
