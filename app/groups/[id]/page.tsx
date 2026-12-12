@@ -266,7 +266,10 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 amountCents={d.amountInCents}
                 currency={group.baseCurrency}
                 tone={d.from === me.id ? "owe" : d.to === me.id ? "owed" : "neutral"}
-                action={settleAction(d, `/groups/${id}?tab=balances`)}
+                // Land on the Settle Up tab after recording: that is
+                // where the pending entry is visible, so the payment
+                // cannot be recorded twice from this card unseen.
+                action={settleAction(d, `/groups/${id}?tab=settle`)}
               />
             ))}
           </section>

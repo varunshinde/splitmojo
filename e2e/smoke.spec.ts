@@ -125,6 +125,11 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   // A records the settlement from the Settle Up tab. New settlements
   // start PENDING: they move no balance until the other party confirms.
   await pageA.locator(`a[href="/groups/${groupId}?tab=settle"]`).click();
+  // The balances tab's settle-plan card has a same-named "Record
+  // payment" button, still in the DOM until navigation commits.
+  // Wait for the balances content to leave so the click below can
+  // only land on the Settle Up tab's button.
+  await expect(pageA.getByRole("heading", { name: "Member balances" })).toHaveCount(0);
   await pageA.getByRole("button", { name: "Record payment" }).click();
   await expect(pageA.getByText("Pending confirmation")).toBeVisible();
 
