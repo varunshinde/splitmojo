@@ -4,13 +4,19 @@ export default function DashboardLoading() {
   return (
     <SkeletonShell className="space-y-5">
       <TitleSkeleton />
-      <CardSkeleton className="grid grid-cols-3 divide-x divide-neutral-200 p-0 text-center">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="flex flex-col items-center p-4">
-            <Block className="h-3 w-16" />
-            <Block className="mt-2 h-6 w-20" />
-          </div>
-        ))}
+      <CardSkeleton className="grid grid-cols-2 p-0 text-center md:grid-cols-3">
+        <div className="col-span-2 flex flex-col items-center border-b border-neutral-200 p-4 md:col-span-1 md:border-b-0 md:border-r">
+          <Block className="h-3 w-16" />
+          <Block className="mt-2 h-6 w-20" />
+        </div>
+        <div className="flex flex-col items-center border-r border-neutral-200 p-4">
+          <Block className="h-3 w-16" />
+          <Block className="mt-2 h-6 w-20" />
+        </div>
+        <div className="flex flex-col items-center p-4">
+          <Block className="h-3 w-16" />
+          <Block className="mt-2 h-6 w-20" />
+        </div>
       </CardSkeleton>
       <CardSkeleton>
         <HeadingSkeleton className="mb-3" />

@@ -37,9 +37,9 @@ export default async function GroupsPage() {
                   <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-brand-light text-lg font-bold text-brand-dark">{g.name.slice(0, 1).toUpperCase()}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold">{g.name}</span>
-                    <span className="block text-xs text-neutral-500">{GROUP_TYPES.find((t) => t.value === g.type)?.label ?? g.type} · {g.members.length} members · {g.expenses.length} expenses</span>
+                    <span className="block truncate text-xs text-neutral-500">{GROUP_TYPES.find((t) => t.value === g.type)?.label ?? g.type} · {g.members.length} members · {g.expenses.length} expenses</span>
                   </span>
-                  <span className={net > 0 ? "font-semibold text-brand" : net < 0 ? "font-semibold text-owe" : "text-sm text-neutral-400"}>
+                  <span className={net > 0 ? "shrink-0 font-semibold tabular-nums text-brand" : net < 0 ? "shrink-0 font-semibold tabular-nums text-owe" : "shrink-0 text-sm text-neutral-400"}>
                     {net === 0 ? "settled up" : net > 0 ? `+${formatMoney(net, g.baseCurrency)}` : `-${formatMoney(-net, g.baseCurrency)}`}
                   </span>
                 </Link>

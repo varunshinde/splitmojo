@@ -108,10 +108,10 @@ export default async function EditExpensePage({
         <form action={editExpenseForm} className="space-y-3">
           <input type="hidden" name="expenseId" value={expense.id} />
           <div><Label>Description</Label><Input name="description" required maxLength={200} defaultValue={expense.description} /></div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <div><Label>Amount</Label><Input name="amount" type="number" step="0.01" min="0.01" required defaultValue={(expense.amountInCents / 100).toFixed(2)} disabled={hasItems} /></div>
             <div><Label>Currency</Label><Input name="currency" defaultValue={expense.currency} maxLength={3} disabled={hasItems} /></div>
-            <div><Label>Category</Label><CategorySelect defaultValue={expense.category} /></div>
+            <div className="col-span-2 sm:col-span-1"><Label>Category</Label><CategorySelect defaultValue={expense.category} /></div>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div><Label>Date</Label><Input name="date" type="date" defaultValue={expense.date.toISOString().slice(0, 10)} /></div>
@@ -138,14 +138,14 @@ export default async function EditExpensePage({
               </div>
               <div className="space-y-1 text-sm">
                 {peopleList.map((p) => (
-                  <div key={p.id} className="flex items-center gap-2">
-                    <label className="flex w-40 items-center gap-2">
-                      <input type="checkbox" name="participantIds" value={p.id} defaultChecked={partyIds.has(p.id)} className="h-4 w-4 accent-[#1cc29f]" />
-                      {p.id === me.id ? "You" : p.name}
+                  <div key={p.id} className="flex flex-wrap items-center gap-2">
+                    <label className="flex min-h-11 min-w-0 flex-1 basis-36 cursor-pointer items-center gap-2">
+                      <input type="checkbox" name="participantIds" value={p.id} defaultChecked={partyIds.has(p.id)} className="h-4 w-4 shrink-0 accent-[#1cc29f]" />
+                      <span className="truncate">{p.id === me.id ? "You" : p.name}</span>
                     </label>
-                    <Input name={`pct_${p.id}`} type="number" placeholder="% (percentage mode)" className="w-44" />
-                    <Input name={`exact_${p.id}`} type="number" step="0.01" placeholder="$ (exact mode)" className="w-44" defaultValue={splitByUser.has(p.id) ? (splitByUser.get(p.id)! / 100).toFixed(2) : ""} />
-                    <Input name={`share_${p.id}`} type="number" min="1" max="1000" placeholder="Shares (default 1)" className="w-44" />
+                    <Input name={`pct_${p.id}`} type="number" placeholder="% (percentage mode)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
+                    <Input name={`exact_${p.id}`} type="number" step="0.01" placeholder="$ (exact mode)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" defaultValue={splitByUser.has(p.id) ? (splitByUser.get(p.id)! / 100).toFixed(2) : ""} />
+                    <Input name={`share_${p.id}`} type="number" min="1" max="1000" placeholder="Shares (default 1)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
                   </div>
                 ))}
               </div>

@@ -34,18 +34,18 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <Avatar name={me.name} seed={me.email} size="lg" />
           <div>
             <div className="font-semibold">{me.name}{me.isPro ? <span className="ml-2 rounded bg-brand px-1.5 py-0.5 text-xs font-bold text-white">PRO</span> : null}</div>
-            <div className="text-sm text-neutral-500">{me.email}</div>
+            <div className="truncate text-sm text-neutral-500">{me.email}</div>
           </div>
         </div>
         <form action={updateProfileForm} className="flex flex-wrap items-end gap-2">
-          <div className="min-w-52 flex-1"><Label htmlFor="name">Name</Label><Input id="name" name="name" defaultValue={me.name} required maxLength={100} /></div>
+          <div className="w-full min-w-0 flex-1 sm:min-w-52"><Label htmlFor="name">Name</Label><Input id="name" name="name" defaultValue={me.name} required maxLength={100} /></div>
           <div><Label htmlFor="defaultCurrency">Default currency</Label><Input id="defaultCurrency" name="defaultCurrency" defaultValue={me.defaultCurrency} maxLength={3} className="w-24" /></div>
           <Button type="submit">Save profile</Button>
         </form>
         <div className="mt-3 text-sm text-neutral-500">
           Receipt storage used: {(Number(me.receiptStorageUsedBytes) / (1024 * 1024)).toFixed(1)} MB of {(Number(me.receiptStorageQuotaBytes) / (1024 * 1024 * 1024)).toFixed(0)} GB
         </div>
-        <a className="mt-2 inline-block font-semibold text-brand hover:underline" href="/api/export">Export all my data (JSON)</a>
+        <a className="mt-2 inline-flex min-h-11 items-center font-semibold text-brand hover:underline md:min-h-0" href="/api/export">Export all my data (JSON)</a>
       </Card>
 
       <Card>
@@ -70,7 +70,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         ) : (
           <div className="divide-y divide-neutral-100">
             {devices.map((d) => (
-              <div key={d.id} className="flex items-center gap-3 py-2.5">
+              <div key={d.id} className="flex min-h-11 items-center gap-3 py-2.5">
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">
                     {describeDevice(d.userAgent)}
@@ -113,7 +113,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <h2 className="font-semibold text-red-700">Delete account</h2>
         <p className="mb-2 text-sm text-neutral-500">Permanently deletes your login, sessions, and trusted devices, and anonymizes your profile. Expenses you shared stay in other people&rsquo;s ledgers under the name &ldquo;Deleted user&rdquo; — their balances would break otherwise. This cannot be undone.</p>
         <form action={deleteAccountAction} className="flex flex-wrap items-end gap-2">
-          <div><Label>Confirm with your password</Label><Input name="current_password" type="password" required autoComplete="current-password" className="w-64" /></div>
+          <div className="w-full sm:w-auto"><Label>Confirm with your password</Label><Input name="current_password" type="password" required autoComplete="current-password" className="w-full sm:w-64" /></div>
           <Button type="submit" className="bg-red-600 text-white hover:bg-red-700">Delete my account</Button>
         </form>
       </Card>

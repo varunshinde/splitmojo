@@ -40,7 +40,7 @@ export function CardSkeleton({ className, children }: { className?: string; chil
 /** Avatar + two text lines + right-aligned amount, like the person/expense rows. */
 export function RowSkeleton({ className }: { className?: string }) {
   return (
-    <div className={clsx("flex items-center gap-3 px-2 py-2", className)}>
+    <div className={clsx("flex min-h-11 items-center gap-3 px-2 py-2", className)}>
       <Block className="h-8 w-8 shrink-0 rounded-full" />
       <div className="min-w-0 flex-1 space-y-1.5">
         <Block className="h-4 w-2/5" />
@@ -67,12 +67,12 @@ export function ListCardSkeleton({ rows = 4, heading = false }: { rows?: number;
   );
 }
 
-/** Label + input field pair, matching the h-10 form inputs. */
+/** Label + input field pair, matching the form inputs (h-11 mobile, h-10 desktop). */
 export function FieldSkeleton({ className }: { className?: string }) {
   return (
     <div className={className}>
       <Block className="mb-1 h-4 w-24" />
-      <Block className="h-10 w-full rounded-lg" />
+      <Block className="h-11 w-full rounded-lg md:h-10" />
     </div>
   );
 }
@@ -86,7 +86,7 @@ export function FormCardSkeleton({ fields = 3, className }: { fields?: number; c
         {Array.from({ length: fields }, (_, i) => (
           <FieldSkeleton key={i} />
         ))}
-        <Block className="h-9 w-32 rounded-lg" />
+        <Block className="h-11 w-32 rounded-lg md:h-9" />
       </div>
     </CardSkeleton>
   );

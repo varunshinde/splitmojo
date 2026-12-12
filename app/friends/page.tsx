@@ -36,7 +36,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <h2 className="mb-1 font-semibold">Add a friend by email</h2>
         <p className="mb-3 text-sm text-neutral-500">Send them a friend request. Once they accept, you can split expenses together. If they don&rsquo;t have an account yet, the request waits for them until they sign up with the same email.</p>
         <form action={addFriendForm} className="flex flex-wrap items-end gap-2">
-          <div className="min-w-64 flex-1"><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required placeholder="friend@example.com" /></div>
+          <div className="w-full min-w-0 flex-1 sm:min-w-64"><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required placeholder="friend@example.com" /></div>
           <Button type="submit">Send request</Button>
         </form>
       </Card>
@@ -45,9 +45,9 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           <h2 className="px-2 pb-1 pt-2 font-semibold">Friend requests</h2>
           {requests.incoming.map((f) => (
-            <div key={f.id} className="flex items-center gap-3 px-2 py-2.5">
+            <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex-nowrap">
               <Avatar name={f.name} seed={f.email} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-40">
                 <div className="font-medium">{f.name}</div>
                 <div className="truncate text-xs text-neutral-500">{f.email} wants to split expenses with you</div>
               </div>
@@ -72,13 +72,13 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           <h2 className="px-2 pb-1 pt-2 font-semibold">Requests you sent</h2>
           {requests.outgoing.map((f) => (
-            <div key={f.id} className="flex items-center gap-3 px-2 py-2.5">
+            <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex-nowrap">
               {/* N6: show only the email I typed — rendering the account's
                   real name here would turn "add a friend" into an
                   email->name lookup oracle. The name appears once they
                   accept and become a friend. */}
               <Avatar name={f.email} seed={f.email} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-40">
                 <div className="font-medium">{f.email}</div>
                 <div className="truncate text-xs text-neutral-500">awaiting acceptance</div>
               </div>
@@ -101,13 +101,13 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
           {friends.map((f) => {
             const net = nets.get(f.id) ?? 0;
             return (
-              <div key={f.id} className="flex items-center gap-3 px-2 py-2.5">
+              <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex-nowrap">
                 <Avatar name={f.name} seed={f.email} />
-                <div className="min-w-0 flex-1">
-                  <Link href={`/friends/${f.id}`} className="font-medium hover:text-brand">{f.name}</Link>
+                <div className="min-w-0 flex-1 basis-40">
+                  <Link href={`/friends/${f.id}`} className="block truncate font-medium hover:text-brand">{f.name}</Link>
                   <div className="truncate text-xs text-neutral-500">{f.email}{f.isPlaceholder ? " · invited, not signed up yet" : ""}</div>
                 </div>
-                <span className={net > 0 ? "font-semibold text-brand" : net < 0 ? "font-semibold text-owe" : "text-sm text-neutral-400"}>
+                <span className={net > 0 ? "shrink-0 font-semibold tabular-nums text-brand" : net < 0 ? "shrink-0 font-semibold tabular-nums text-owe" : "shrink-0 text-sm text-neutral-400"}>
                   {net === 0 ? "settled up" : net > 0 ? `owes you ${formatMoney(net, cur)}` : `you owe ${formatMoney(-net, cur)}`}
                 </span>
                 <Link href={`/expenses/new?friend=${f.id}`}><Button variant="secondary" className="px-3 py-1.5 text-xs">+ Expense</Button></Link>
@@ -129,9 +129,9 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           <h2 className="px-2 pb-1 pt-2 font-semibold">Blocked</h2>
           {blocked.map((f) => (
-            <div key={f.id} className="flex items-center gap-3 px-2 py-2.5">
+            <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex-nowrap">
               <Avatar name={f.name} seed={f.email} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-40">
                 <div className="font-medium">{f.name}</div>
                 <div className="truncate text-xs text-neutral-500">{f.email} · can&rsquo;t send you requests</div>
               </div>

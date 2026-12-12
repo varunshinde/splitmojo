@@ -107,16 +107,16 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
         <Avatar name={friend.name} seed={friend.email} size="lg" />
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold">{friend.name}</h1>
-          <div className="text-sm text-neutral-500">{friend.email}{friend.isPlaceholder ? " · invited, not signed up yet" : ""}</div>
+        <div className="min-w-0 flex-1">
+          <h1 className="break-words text-2xl font-bold">{friend.name}</h1>
+          <div className="truncate text-sm text-neutral-500">{friend.email}{friend.isPlaceholder ? " · invited, not signed up yet" : ""}</div>
         </div>
         <Link href={`/expenses/new?friend=${friend.id}`}><Button>+ Add expense</Button></Link>
       </div>
       {flashText(notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(notice, "notice")}</div>}
 
       <Card className="flex flex-wrap items-center gap-3">
-        <div className="flex-1">
+        <div className="min-w-0 flex-1 basis-48">
           <div className="text-sm text-neutral-500">Overall balance</div>
           <div className={`text-xl font-bold ${net > 0 ? "text-brand" : net < 0 ? "text-owe" : "text-neutral-500"}`}>
             {net === 0 ? "You are settled up" : net > 0 ? `${friend.name} owes you ${formatMoney(net, cur)}` : `You owe ${friend.name} ${formatMoney(-net, cur)}`}
@@ -156,26 +156,26 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
         {history.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No expenses with {friend.name} yet. <Link href={`/expenses/new?friend=${friend.id}`} className="font-semibold text-brand hover:underline">Add the first one</Link>.</Card>}
         {history.map((h) => h.kind === "expense" ? (
           <Card key={`e-${h.expense.id}`} className="flex items-center gap-3 py-3">
-            <div className="flex-1">
-              <div className="font-medium">{h.expense.description}{h.expense.group ? <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark">{h.expense.group.name}</span> : null}{h.expense.voidedAt ? <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}</div>
+            <div className="min-w-0 flex-1">
+              <div className="break-words font-medium">{h.expense.description}{h.expense.group ? <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark">{h.expense.group.name}</span> : null}{h.expense.voidedAt ? <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}</div>
               <div className="text-xs text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : friend.name} paid {formatMoney(h.expense.amountInCents, h.expense.currency)}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
             </div>
             {h.expense.voidedAt ? (
-              <span className="text-sm font-medium text-neutral-400 line-through">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>
+              <span className="shrink-0 text-sm font-medium tabular-nums text-neutral-400 line-through">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>
             ) : (() => {
               const myShare = h.expense.splits.find((s) => s.userId === me.id)?.amountOwedInCents ?? 0;
               const theirShare = h.expense.splits.find((s) => s.userId === friendId)?.amountOwedInCents ?? 0;
               const delta = h.expense.paidById === me.id ? theirShare : -myShare;
-              return <span className={delta > 0 ? "font-semibold text-brand" : delta < 0 ? "font-semibold text-owe" : "text-sm text-neutral-400"}>
+              return <span className={delta > 0 ? "shrink-0 font-semibold tabular-nums text-brand" : delta < 0 ? "shrink-0 font-semibold tabular-nums text-owe" : "shrink-0 text-sm text-neutral-400"}>
                 {delta === 0 ? "not involved" : delta > 0 ? `owes you ${formatMoney(delta, h.expense.currency)}` : `you owe ${formatMoney(-delta, h.expense.currency)}`}
               </span>;
             })()}
-            {!h.expense.voidedAt && <Link className="text-sm font-medium text-brand hover:underline" href={`/expenses/${h.expense.id}/edit`}>Edit</Link>}
-            {h.expense.receiptId && <Link className="text-sm font-medium text-brand hover:underline" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
+            {!h.expense.voidedAt && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/expenses/${h.expense.id}/edit`}>Edit</Link>}
+            {h.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
           </Card>
         ) : (
           <Card key={`s-${h.settlement.id}`} className="flex items-center gap-3 py-3">
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <div className="font-medium">
                 Settlement
                 {h.settlement.status === "PENDING" && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}

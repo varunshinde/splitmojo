@@ -119,8 +119,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-light text-xl font-bold text-brand-dark">{group.name.slice(0, 1).toUpperCase()}</span>
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold">{group.name}</h1>
+        <div className="min-w-0 flex-1">
+          <h1 className="break-words text-2xl font-bold">{group.name}</h1>
           <p className="text-sm text-neutral-500">
             Base currency {group.baseCurrency} ·{" "}
             <span className={myBalance > 0 ? "font-semibold text-brand" : myBalance < 0 ? "font-semibold text-owe" : ""}>
@@ -135,7 +135,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
 
       <nav className="flex flex-wrap gap-1.5">
         {tabs.map((t) => (
-          <Link key={t.key} href={`/groups/${id}?tab=${t.key}`} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t.key ? "bg-brand text-white" : "border border-neutral-300 bg-white hover:border-brand"}`}>{t.label}</Link>
+          <Link key={t.key} href={`/groups/${id}?tab=${t.key}`} className={`inline-flex min-h-11 items-center rounded-lg px-3 py-1.5 text-sm font-medium md:min-h-0 ${tab === t.key ? "bg-brand text-white" : "border border-neutral-300 bg-white hover:border-brand"}`}>{t.label}</Link>
         ))}
       </nav>
 
@@ -145,21 +145,21 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             {group.expenses.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No expenses in this group yet — add the first one below.</Card>}
             {group.expenses.map((e) => (
               <Card key={e.id} className="py-3">
-                <div className="flex justify-between"><span className="font-medium">{e.description} <span className="text-sm font-normal text-neutral-500">({e.category})</span>{e.voidedAt && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}</span><b className={e.voidedAt ? "text-neutral-400 line-through" : ""}>{formatMoney(e.amountInCents, e.currency)}</b></div>
+                <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 truncate font-medium">{e.description} <span className="text-sm font-normal text-neutral-500">({e.category})</span>{e.voidedAt && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}</span><b className={e.voidedAt ? "shrink-0 tabular-nums text-neutral-400 line-through" : "shrink-0 tabular-nums"}>{formatMoney(e.amountInCents, e.currency)}</b></div>
                 <div className="text-sm text-neutral-500">Paid by {e.paidBy.name} · {e.date.toISOString().slice(0, 10)} · splits: {e.splits.map((s) => `${nameOf(s.userId)} ${formatMoney(s.amountOwedInCents, e.currency)}`).join(", ")}{e.voidedAt ? ` · voided by ${e.voidedById ? nameOf(e.voidedById) : "a participant"} on ${e.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
                 {e.notes && <div className="text-sm text-neutral-500">📝 {e.notes}</div>}
-                {e.receiptId && <Link className="text-sm font-medium text-brand hover:underline" href={`/receipts/${e.id}`}>Receipt / itemize</Link>}
+                {e.receiptId && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${e.id}`}>Receipt / itemize</Link>}
                 <div className="mt-1 flex items-center gap-3 text-sm">
-                  {!e.voidedAt && <Link className="font-medium text-brand hover:underline" href={`/expenses/${e.id}/edit`}>Edit</Link>}
+                  {!e.voidedAt && <Link className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0" href={`/expenses/${e.id}/edit`}>Edit</Link>}
                   {!e.voidedAt ? (
                     <form action={deleteExpenseForm}>
                       <input type="hidden" name="expenseId" value={e.id} />
-                      <button type="submit" className="font-medium text-red-600 hover:underline">Void</button>
+                      <button type="submit" className="inline-flex min-h-11 items-center font-medium text-red-600 hover:underline md:min-h-0">Void</button>
                     </form>
                   ) : e.paidById === me.id ? (
                     <form action={restoreExpenseForm}>
                       <input type="hidden" name="expenseId" value={e.id} />
-                      <button type="submit" className="font-medium text-brand hover:underline">Restore</button>
+                      <button type="submit" className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0">Restore</button>
                     </form>
                   ) : null}
                 </div>
@@ -171,10 +171,10 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             <form action={addGroupExpenseForm} className="space-y-2">
               <input type="hidden" name="groupId" value={id} />
               <div><Label>Description</Label><Input name="description" required maxLength={200} /></div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <div><Label>Amount</Label><Input name="amount" type="number" step="0.01" min="0.01" required /></div>
                 <div><Label>Currency</Label><Input name="currency" defaultValue={group.baseCurrency} maxLength={3} /></div>
-                <div><Label>Category</Label><CategorySelect /></div>
+                <div className="col-span-2 sm:col-span-1"><Label>Category</Label><CategorySelect /></div>
               </div>
               <div><Label>Paid by</Label>
                 <select name="paidById" className={`${selectClass} w-full`} defaultValue={me.id}>
@@ -184,11 +184,11 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 <select name="mode" className={`${selectClass} w-full`}><option value="equal">Equal</option><option value="exact">Exact amounts</option><option value="percentage">Percentages</option><option value="shares">Shares (weights)</option></select></div>
               <div className="space-y-1 text-sm">
                 {group.members.filter((m) => m.status === "MEMBER").map((m) => (
-                  <div key={m.userId} className="flex items-center gap-2">
-                    <label className="flex w-40 items-center gap-2"><input type="checkbox" name="participantIds" value={m.userId} defaultChecked className="h-4 w-4 accent-[#1cc29f]" /> {m.userId === me.id ? "You" : m.user.name}</label>
-                    <Input name={`pct_${m.userId}`} type="number" placeholder="% (percentage mode)" className="w-44" />
-                    <Input name={`exact_${m.userId}`} type="number" step="0.01" placeholder="$ (exact mode)" className="w-44" />
-                    <Input name={`share_${m.userId}`} type="number" min="1" max="1000" placeholder="Shares (default 1)" className="w-44" />
+                  <div key={m.userId} className="flex flex-wrap items-center gap-2">
+                    <label className="flex min-h-11 min-w-0 flex-1 basis-36 cursor-pointer items-center gap-2"><input type="checkbox" name="participantIds" value={m.userId} defaultChecked className="h-4 w-4 shrink-0 accent-[#1cc29f]" /> <span className="truncate">{m.userId === me.id ? "You" : m.user.name}</span></label>
+                    <Input name={`pct_${m.userId}`} type="number" placeholder="% (percentage mode)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
+                    <Input name={`exact_${m.userId}`} type="number" step="0.01" placeholder="$ (exact mode)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
+                    <Input name={`share_${m.userId}`} type="number" min="1" max="1000" placeholder="Shares (default 1)" className="min-w-24 flex-1 sm:w-44 sm:flex-none" />
                   </div>
                 ))}
               </div>
@@ -202,20 +202,20 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         <div className="space-y-3">
           {/* Balances view toggle: per-person net balances, or the
               simplified payment plan (fewest payments that settles everyone). */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-neutral-300 bg-white p-0.5">
-              <Link href={`/groups/${id}?tab=balances`} className={`rounded-md px-3 py-1.5 text-sm font-medium ${balanceView === "person" ? "bg-brand text-white" : "text-neutral-600 hover:text-brand-dark"}`}>Per-person balances</Link>
-              <Link href={`/groups/${id}?tab=balances&view=simplify`} className={`rounded-md px-3 py-1.5 text-sm font-medium ${balanceView === "simplify" ? "bg-brand text-white" : "text-neutral-600 hover:text-brand-dark"}`}>Simplify debts</Link>
+              <Link href={`/groups/${id}?tab=balances`} className={`inline-flex min-h-11 items-center rounded-md px-3 py-1.5 text-sm font-medium md:min-h-0 ${balanceView === "person" ? "bg-brand text-white" : "text-neutral-600 hover:text-brand-dark"}`}>Per-person balances</Link>
+              <Link href={`/groups/${id}?tab=balances&view=simplify`} className={`inline-flex min-h-11 items-center rounded-md px-3 py-1.5 text-sm font-medium md:min-h-0 ${balanceView === "simplify" ? "bg-brand text-white" : "text-neutral-600 hover:text-brand-dark"}`}>Simplify debts</Link>
             </div>
             {balanceView === "simplify" && <span className="text-sm text-neutral-500">The fewest payments that settles everyone up.</span>}
           </div>
           {balanceView === "person" ? (
             <Card className="divide-y divide-neutral-100 py-2">
               {[...balances.entries()].map(([uid, v]) => (
-                <div key={uid} className="flex items-center gap-3 px-2 py-2">
+                <div key={uid} className="flex min-h-11 items-center gap-3 px-2 py-2">
                   <Avatar name={nameOf(uid)} size="sm" />
-                  <span className="flex-1 font-medium">{uid === me.id ? "You" : nameOf(uid)}</span>
-                  <b className={v > 0 ? "text-brand" : v < 0 ? "text-owe" : "text-neutral-400"}>
+                  <span className="min-w-0 flex-1 truncate font-medium">{uid === me.id ? "You" : nameOf(uid)}</span>
+                  <b className={v > 0 ? "shrink-0 tabular-nums text-brand" : v < 0 ? "shrink-0 tabular-nums text-owe" : "shrink-0 tabular-nums text-neutral-400"}>
                     {v === 0 ? "settled up" : v > 0 ? `gets back ${formatMoney(v, group.baseCurrency)}` : `owes ${formatMoney(-v, group.baseCurrency)}`}
                   </b>
                 </div>
@@ -227,7 +227,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 <p className="px-2 py-2 text-neutral-500">All settled up in this group. 🎉</p>
               ) : debts.map((d, i) => (
                 <div key={i} className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-2 py-2.5 last:border-0">
-                  <span className="flex-1">{d.from === me.id ? "You" : nameOf(d.from)} → {d.to === me.id ? "You" : nameOf(d.to)}: <b>{formatMoney(d.amountInCents, group.baseCurrency)}</b></span>
+                  <span className="min-w-0 flex-1 basis-48">{d.from === me.id ? "You" : nameOf(d.from)} → {d.to === me.id ? "You" : nameOf(d.to)}: <b className="tabular-nums">{formatMoney(d.amountInCents, group.baseCurrency)}</b></span>
                   {(d.from === me.id || d.to === me.id) && (
                     <form action={recordSettlementForm}>
                       <input type="hidden" name="fromUserId" value={d.from} />
@@ -250,7 +250,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         <Card>
           {debts.length === 0 ? <p className="text-neutral-500">All settled up in this group. 🎉</p> : debts.map((d, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2 border-b border-neutral-100 py-2.5 last:border-0">
-              <span className="flex-1">{nameOf(d.from)} → {nameOf(d.to)}: <b>{formatMoney(d.amountInCents, group.baseCurrency)}</b></span>
+              <span className="min-w-0 flex-1 basis-48">{nameOf(d.from)} → {nameOf(d.to)}: <b className="tabular-nums">{formatMoney(d.amountInCents, group.baseCurrency)}</b></span>
               {(d.from === me.id || d.to === me.id) && (
                 <form action={recordSettlementForm}>
                   <input type="hidden" name="fromUserId" value={d.from} />
@@ -269,7 +269,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
               <h3 className="mb-1 text-sm font-semibold">Recorded payments</h3>
               {group.settlements.map((s) => (
                 <div key={s.id} className="flex flex-wrap items-center gap-2 py-1 text-sm text-neutral-600">
-                  <span className="flex-1">{s.fromUser.name} paid {s.toUser.name} <b>{formatMoney(s.amountInCents, s.currency)}</b> · {s.createdAt.toISOString().slice(0, 10)}
+                  <span className="min-w-0 flex-1 basis-48">{s.fromUser.name} paid {s.toUser.name} <b className="tabular-nums">{formatMoney(s.amountInCents, s.currency)}</b> · {s.createdAt.toISOString().slice(0, 10)}
                     {s.status === "PENDING" && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
                     {s.status === "VOIDED" && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                     {s.status === "VOID_REQUESTED" && <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
@@ -340,13 +340,13 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
               <p className="mb-2 text-sm text-neutral-500">The biggest charges in this group so far, in {group.baseCurrency}.</p>
               <div className="divide-y divide-neutral-100">
                 {largestExpenses.map(({ e, base }, i) => (
-                  <div key={e.id} className="flex items-center gap-3 py-2">
+                  <div key={e.id} className="flex min-h-11 items-center gap-3 py-2">
                     <span className="w-6 text-sm font-bold text-neutral-400">#{i + 1}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{e.description}</span>
                       <span className="block text-xs text-neutral-500">Paid by {e.paidBy.name} · {e.date.toISOString().slice(0, 10)} · {e.category}</span>
                     </span>
-                    <b>{formatMoney(base, group.baseCurrency)}</b>
+                    <b className="shrink-0 tabular-nums">{formatMoney(base, group.baseCurrency)}</b>
                   </div>
                 ))}
               </div>
@@ -359,11 +359,11 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 {[...byPayerMap.entries()].sort((a, b) => b[1] - a[1]).map(([name, cents], i) => {
                   const total = [...byPayerMap.values()].reduce((s, v) => s + v, 0);
                   return (
-                    <div key={name} className="flex items-center gap-3 py-2 text-sm">
+                    <div key={name} className="flex min-h-11 items-center gap-3 py-2 text-sm">
                       <span className="w-6 font-bold text-neutral-400">#{i + 1}</span>
-                      <span className="flex-1 font-medium">{name}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
                       <span className="text-neutral-500">{total > 0 ? `${Math.round((cents / total) * 100)}%` : ""}</span>
-                      <b>{formatMoney(Math.round(cents * 100), group.baseCurrency)}</b>
+                      <b className="shrink-0 tabular-nums">{formatMoney(Math.round(cents * 100), group.baseCurrency)}</b>
                     </div>
                   );
                 })}
@@ -377,22 +377,22 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         <div className="space-y-4">
           <Card className="divide-y divide-neutral-100 py-2">
             {group.members.map((m) => (
-              <div key={m.userId} className="flex items-center gap-3 px-2 py-2">
+              <div key={m.userId} className="flex min-h-11 items-center gap-3 px-2 py-2">
                 {/* N6: before someone accepts, show only the invited email
                     (never the account's real name — that was an email->name
                     oracle). After acceptance, co-members see the name;
                     the email itself is shown only to its owner. */}
                 <Avatar name={m.status === "INVITED" ? m.user.email : m.user.name} seed={m.user.email} size="sm" />
-                <div className="flex-1">
+                <div className="min-w-0 flex-1">
                   {m.status === "INVITED" ? (
                     <>
-                      <div className="font-medium">{m.user.email}</div>
+                      <div className="truncate font-medium">{m.user.email}</div>
                       <div className="text-xs text-neutral-500">invitation pending{m.user.isPlaceholder ? " · not signed up yet" : ""}</div>
                     </>
                   ) : (
                     <>
-                      <div className="font-medium">{m.userId === me.id ? "You" : m.user.name}{m.user.isPro ? " · Pro" : ""}</div>
-                      <div className="text-xs text-neutral-500">{m.userId === me.id ? m.user.email : `Joined ${m.joinedAt.toISOString().slice(0, 10)}`}</div>
+                      <div className="truncate font-medium">{m.userId === me.id ? "You" : m.user.name}{m.user.isPro ? " · Pro" : ""}</div>
+                      <div className="truncate text-xs text-neutral-500">{m.userId === me.id ? m.user.email : `Joined ${m.joinedAt.toISOString().slice(0, 10)}`}</div>
                     </>
                   )}
                 </div>
@@ -404,7 +404,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             <p className="mb-3 text-sm text-neutral-500">They&rsquo;ll get an invitation and become a member only when they accept — no account needed to be invited. Nothing is charged to them before they accept.</p>
             <form action={addGroupMemberForm} className="flex flex-wrap items-end gap-2">
               <input type="hidden" name="groupId" value={id} />
-              <div className="min-w-64 flex-1"><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required placeholder="friend@example.com" /></div>
+              <div className="w-full min-w-0 flex-1 sm:min-w-64"><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required placeholder="friend@example.com" /></div>
               <Button type="submit">Send invitation</Button>
             </form>
           </Card>

@@ -7,7 +7,7 @@ import { selectClass } from "@/components/ui/ui";
 export function CategorySelect({ defaultValue = "General", id }: { defaultValue?: string; id?: string }) {
   const known = EXPENSE_CATEGORIES.some((c) => c.value === defaultValue);
   return (
-    <select id={id} name="category" defaultValue={defaultValue} className={selectClass}>
+    <select id={id} name="category" defaultValue={defaultValue} className={`${selectClass} w-full`}>
       {!known && <option value={defaultValue}>{categoryIcon(defaultValue)} {defaultValue}</option>}
       {EXPENSE_CATEGORIES.map((c) => (
         <option key={c.value} value={c.value}>{c.icon} {c.value}</option>
