@@ -460,6 +460,9 @@ interface CreateExpenseInput {
   participantIds: string[]; // split participants (may exclude the payer)
   splitMode?: "equal" | "exact" | "percentage" | "shares";
   splitValues?: Record<string, number>; // per-user: exact cents | percentage | share weight
+  /** Item-driven splits computed by the caller (scan flow). When set,
+   *  these replace the mode-based split; validated below. */
+  itemSplits?: { userId: string; amountOwedInCents: number }[];
 }
 
 async function createExpense(meId: string, input: CreateExpenseInput) {
@@ -505,10 +508,19 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
         ? uniqueParticipants.map((userId) => ({ userId, shares: values[userId] ?? 1 }))
         : uniqueParticipants;
   let splits;
-  try {
-    splits = computeSplit(input.amountInCents, mode, payload);
-  } catch (e) {
-    throw new FormValidationError("expense_invalid", e instanceof Error ? e.message : "invalid split");
+  if (input.itemSplits) {
+    const sum = input.itemSplits.reduce((acc, share) => acc + share.amountOwedInCents, 0);
+    const valid = sum === input.amountInCents
+      && input.itemSplits.every((share) => uniqueParticipants.includes(share.userId)
+        && Number.isInteger(share.amountOwedInCents) && share.amountOwedInCents >= 0);
+    if (!valid) throw new FormValidationError("expense_invalid", "item splits do not add up to the total");
+    splits = input.itemSplits;
+  } else {
+    try {
+      splits = computeSplit(input.amountInCents, mode, payload);
+    } catch (e) {
+      throw new FormValidationError("expense_invalid", e instanceof Error ? e.message : "invalid split");
+    }
   }
   const expense = await prisma.expense.create({
     data: {
@@ -523,6 +535,38 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
     data: { groupId: input.groupId, userId: meId, type: "expense_added", subjectId: expense.paidById, message: `Expense "${expense.description}" added`, data: { description: expense.description } },
   });
   return expense;
+}
+
+/** Parse the scan flow's reviewed line items from the form payload.
+ *  Anything malformed is dropped; assignments are filtered to the
+ *  split participants so a crafted payload can't assign items (and
+ *  therefore debt) to people outside the expense. */
+function parseScannedItems(
+  raw: FormDataEntryValue | null,
+  participantIds: string[],
+): { description: string; amountInCents: number; assignedToUserIds: string[] }[] {
+  if (typeof raw !== "string" || !raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const allowed = new Set(participantIds);
+    return parsed
+      .slice(0, 60)
+      .map((it) => {
+        const o = it as { description?: unknown; amountInCents?: unknown; assignedToUserIds?: unknown };
+        const assigned = Array.isArray(o.assignedToUserIds)
+          ? [...new Set(o.assignedToUserIds.map(String).filter((id) => allowed.has(id)))]
+          : [];
+        return {
+          description: String(o.description ?? "").trim().slice(0, 200),
+          amountInCents: Number(o.amountInCents),
+          assignedToUserIds: assigned,
+        };
+      })
+      .filter((r) => r.description.length >= 2 && Number.isInteger(r.amountInCents) && r.amountInCents > 0);
+  } catch {
+    return [];
+  }
 }
 
 /** Global "Add expense" form (/expenses/new): group OR friends context.
@@ -544,12 +588,26 @@ export async function addExpenseForm(formData: FormData) {
     else if (splitMode === "percentage") splitValues[pid] = parseInt(String(formData.get(`pct_${pid}`) ?? "0"), 10) || 0;
     else if (splitMode === "shares") splitValues[pid] = parseInt(String(formData.get(`share_${pid}`) ?? "1"), 10) || 1;
   }
+  // Scanned line items (reviewed/edited in the form) with per-item
+  // assignments. Assignments are filtered to the split participants;
+  // an empty assignment means everyone shares the item.
+  const scannedItems = parseScannedItems(formData.get("scannedItems"), participantIds);
+  const useItemSplit = String(formData.get("useItemSplit") ?? "") === "1" && scannedItems.length > 0;
+  const amountInCents = parseAmountToCents(formData.get("amount"));
+  let itemSplits: { userId: string; amountOwedInCents: number }[] | undefined;
+  if (useItemSplit) {
+    try {
+      itemSplits = itemizedSplits(amountInCents, scannedItems, participantIds);
+    } catch {
+      redirect(flashUrl("/expenses/new", "error", "items_exceed_total"));
+    }
+  }
   let expense;
   try {
     expense = await createExpense(me.id, {
       groupId,
       description: String(formData.get("description") ?? ""),
-      amountInCents: parseAmountToCents(formData.get("amount")),
+      amountInCents,
       currency: parseCurrency(formData.get("currency")),
       paidById,
       category: String(formData.get("category") ?? "General") || "General",
@@ -558,6 +616,7 @@ export async function addExpenseForm(formData: FormData) {
       participantIds,
       splitMode,
       splitValues,
+      itemSplits,
     });
   } catch (e) {
     if (e instanceof FormValidationError) {
@@ -579,31 +638,17 @@ export async function addExpenseForm(formData: FormData) {
       notice = "receipt_attach_failed";
     }
   }
-  const scannedRaw = formData.get("scannedItems");
-  if (typeof scannedRaw === "string" && scannedRaw) {
-    try {
-      const parsed = JSON.parse(scannedRaw) as unknown;
-      if (Array.isArray(parsed)) {
-        const rows = parsed
-          .slice(0, 60)
-          .map((it) => {
-            const o = it as { description?: unknown; amountInCents?: unknown };
-            return {
-              expenseId: expense.id,
-              description: String(o.description ?? "").trim().slice(0, 200),
-              amountInCents: Number(o.amountInCents),
-              assignedToUserIds: [] as string[],
-            };
-          })
-          .filter((r) => r.description.length >= 2 && Number.isInteger(r.amountInCents) && r.amountInCents > 0);
-        if (rows.length > 0) {
-          await prisma.expenseItem.createMany({ data: rows });
-          if (!notice) notice = "scan_items_saved";
-        }
-      }
-    } catch {
-      /* malformed scan payload — the expense itself is already saved */
-    }
+  if (scannedItems.length > 0) {
+    await prisma.expenseItem.createMany({
+      data: scannedItems.map((item) => ({
+        expenseId: expense.id,
+        description: item.description,
+        amountInCents: item.amountInCents,
+        assignedToUserIds: item.assignedToUserIds,
+        assignedToUserId: item.assignedToUserIds.length === 1 ? item.assignedToUserIds[0] : null,
+      })),
+    });
+    if (!notice) notice = "scan_items_saved";
   }
   revalidatePath("/dashboard");
   if (expense.groupId) redirect(notice ? flashUrl(`/groups/${expense.groupId}?tab=expenses`, "notice", notice) : `/groups/${expense.groupId}?tab=expenses`);

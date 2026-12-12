@@ -91,7 +91,10 @@ export function SplitParticipantRows({
           return (
             <div key={person.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
               <Avatar name={person.name} seed={person.email} size="sm" />
-              <div className="min-w-0 flex-1 basis-32">
+              {/* Name keeps a guaranteed minimum width in every mode so
+                  the amount input can never squeeze it out of view; on
+                  very narrow screens the input wraps below instead. */}
+              <div className="min-w-28 flex-1 basis-32">
                 <div className="truncate font-medium text-ink">
                   {person.id === meId ? "You" : person.name}
                   {person.id === payerId && <span className="ml-1.5 text-xs font-normal text-neutral-400">paid</span>}

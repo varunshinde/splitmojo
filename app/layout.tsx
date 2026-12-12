@@ -7,6 +7,7 @@ import { Avatar } from "@/components/Avatar";
 import { NavLinks } from "@/components/NavLinks";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { DesktopAddMenu } from "@/components/AddExpenseMenu";
+import { ScanProvider } from "@/components/ScanReceipt";
 import { VersionCheck } from "@/components/VersionCheck";
 import { BUILD_ID } from "@/lib/version";
 import { Button } from "@/components/ui/ui";
@@ -45,7 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <main className="mx-auto max-w-6xl p-4">{children}</main>
           </>
         ) : (
-          <>
+          <ScanProvider>
             <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white">
               <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 md:p-3">
                 <Logo href="/dashboard" />
@@ -92,7 +93,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </div>
             <MobileTabBar />
             <VersionCheck buildId={BUILD_ID} />
-          </>
+          </ScanProvider>
         )}
       </body>
     </html>

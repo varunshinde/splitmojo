@@ -27,10 +27,17 @@ export function Button({ className, variant = "primary", ...props }: ButtonHTMLA
 }
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  // An explicit width in className (w-24, w-28, ...) must win over the
+  // default w-full: both classes on one element is a coin flip decided
+  // by stylesheet order, and when w-full won, split-row amount inputs
+  // expanded and squeezed participant names out of view entirely
+  // (owner-reported: names vanish in non-Equal split modes).
+  const hasExplicitWidth = /(^|\s)w-(?!full(\s|$))/.test(className ?? "");
   return (
     <input
       className={clsx(
-        "flex h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 md:h-10 md:text-sm",
+        "flex h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 md:h-10 md:text-sm",
+        !hasExplicitWidth && "w-full",
         className,
       )}
       {...props}

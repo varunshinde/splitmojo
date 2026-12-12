@@ -6,6 +6,10 @@ import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
 import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
 import { Button, Input, Label, selectClass } from "./ui/ui";
 import { CameraIcon, ScanReceiptButton } from "./ScanReceipt";
+import {
+  ScannedItems, newScanItemDraft, scanItemCents, scanItemsError, validScanItems,
+  type ScanItemDraft,
+} from "./ScannedItems";
 import { takePendingScan, type PendingScan } from "@/lib/scan-handoff";
 
 interface Person { id: string; name: string; email?: string; isPlaceholder?: boolean; pending?: boolean }
@@ -39,6 +43,8 @@ export function AddExpenseForm({
   const [currency, setCurrency] = useState(me.defaultCurrency ?? "USD");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [scan, setScan] = useState<PendingScan | null>(null);
+  const [scanItems, setScanItems] = useState<ScanItemDraft[]>([]);
+  const [useItemSplit, setUseItemSplit] = useState(false);
   const [saving, startSaving] = useTransition();
 
   function applyScan(next: PendingScan) {
@@ -49,6 +55,11 @@ export function AddExpenseForm({
     if (next.parsed.merchant) setDescription(next.parsed.merchant);
     if (next.parsed.totalInCents !== null) setAmount((next.parsed.totalInCents / 100).toFixed(2));
     if (next.parsed.date) setDate(next.parsed.date);
+    // Scanned line items become individual editable rows, assigned to
+    // everyone by default; item splitting starts on so assignments
+    // actually drive who owes what (toggle in the items section).
+    setScanItems(next.parsed.items.map((item) => newScanItemDraft(item.description, item.amountInCents)));
+    setUseItemSplit(next.parsed.items.length > 0);
   }
 
   // Pick up a scan started from the tab bar / header / dashboard banner.
@@ -61,18 +72,26 @@ export function AddExpenseForm({
   function removeScan() {
     if (scan) URL.revokeObjectURL(scan.previewUrl);
     setScan(null);
+    // Reviewed item rows stay — removing the photo shouldn't discard
+    // edits the user already made to them.
   }
 
   // With a scanned photo/items attached, submit manually so the File
   // travels with the form (it is uploaded only now, on save — never
   // before). Without a scan, the plain server-action submit runs.
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    if (!scan) return;
+    if (!scan && scanItems.length === 0) return;
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    formData.set("receipt", scan.file);
-    if (scan.parsed.items.length > 0) {
-      formData.set("scannedItems", JSON.stringify(scan.parsed.items));
+    if (scan) formData.set("receipt", scan.file);
+    const itemsToSave = validScanItems(scanItems).map((item) => ({
+      description: item.description.trim(),
+      amountInCents: scanItemCents(item),
+      assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
+    }));
+    if (itemsToSave.length > 0) {
+      formData.set("scannedItems", JSON.stringify(itemsToSave));
+      if (useItemSplit) formData.set("useItemSplit", "1");
     }
     startSaving(async () => {
       await addExpenseForm(formData);
@@ -97,7 +116,10 @@ export function AddExpenseForm({
   const amountCents = amount.trim() === "" ? null : Math.round(Number(amount) * 100);
   const values = mode === "exact" ? exactValues : mode === "percentage" ? percentageValues : shareValues;
   const setValues = mode === "exact" ? setExactValues : mode === "percentage" ? setPercentageValues : setShareValues;
-  const validationError = splitValidationError({ amountCents, mode, participantIds, values });
+  const itemSplitActive = useItemSplit && scanItems.length > 0;
+  const validationError = itemSplitActive
+    ? scanItemsError({ items: scanItems, totalCents: amountCents, participantCount: participantIds.length })
+    : splitValidationError({ amountCents, mode, participantIds, values });
   const contextError = context === "group" && !group ? "Choose a group first." : null;
   const saveError = contextError ?? validationError;
 
@@ -123,7 +145,7 @@ export function AddExpenseForm({
                 : scan.parsed.totalInCents === null
                   ? "Couldn't read the total — enter it below. The photo saves with the expense."
                   : "Check the amount and details below — the photo saves with the expense."}
-              {scan.parsed.items.length > 0 && <> {scan.parsed.items.length} item{scan.parsed.items.length === 1 ? "" : "s"} read — saved for itemization on the receipt page.</>}
+              {scan.parsed.items.length > 0 && <> {scan.parsed.items.length} item{scan.parsed.items.length === 1 ? "" : "s"} read — review and assign them below.</>}
             </p>
             {effectivePayer !== me.id && (
               <p className="mt-1 font-medium text-owe">Heads up: the photo only attaches when you are the payer.</p>
@@ -191,7 +213,20 @@ export function AddExpenseForm({
       </div>
       <div><Label htmlFor="category">Category</Label><CategorySelect id="category" /></div>
 
-      <SplitModePicker mode={mode} onChange={setMode} />
+      {(scan || scanItems.length > 0) && (
+        <ScannedItems
+          items={scanItems}
+          onItemsChange={setScanItems}
+          participants={pickerPeople.filter((person) => participantIds.includes(person.id))}
+          totalCents={amountCents}
+          currency={currency || "USD"}
+          useItemSplit={useItemSplit}
+          onUseItemSplitChange={setUseItemSplit}
+        />
+      )}
+
+      {!itemSplitActive && <SplitModePicker mode={mode} onChange={setMode} />}
+      {!itemSplitActive && (
       <SplitParticipantRows
         people={pickerPeople}
         selectedIds={participantIds}
@@ -203,6 +238,7 @@ export function AddExpenseForm({
         payerId={effectivePayer}
         meId={me.id}
       />
+      )}
 
       <div><Label htmlFor="notes">Notes (optional)</Label><Input id="notes" name="notes" maxLength={1000} /></div>
       <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 rounded-2xl bg-white/95 p-2 shadow-lg ring-1 ring-neutral-200 backdrop-blur md:static md:bg-transparent md:p-0 md:shadow-none md:ring-0">

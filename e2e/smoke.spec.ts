@@ -157,3 +157,73 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   await contextA.close();
   await contextB.close();
 });
+
+test("scan flow: header menu scan reads a receipt into item rows; exact split shows names", async ({ browser }) => {
+  const contextA = await authedContext(browser, state.tokenA);
+  const page = await contextA.newPage();
+  await page.goto("/dashboard");
+
+  // Draw a clean receipt on a canvas in-page (no binary fixture to
+  // commit) and hand it to the file chooser the menu opens. This is
+  // the regression test for the owner-reported dead "Scan receipt"
+  // menu item: the menu unmounting must not kill the file input.
+  const receiptBase64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 760;
+    canvas.height = 760;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#111111";
+    ctx.font = "bold 34px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("CAFE MOJO", 380, 70);
+    ctx.font = "30px monospace";
+    ctx.textAlign = "left";
+    const lines: [string, string][] = [
+      ["Latte", "5.50"],
+      ["Croissant", "4.75"],
+      ["Subtotal", "10.25"],
+      ["Tax", "0.87"],
+      ["TOTAL", "11.12"],
+    ];
+    lines.forEach(([name, price], i) => {
+      const y = 170 + i * 64;
+      ctx.fillText(name, 60, y);
+      ctx.textAlign = "right";
+      ctx.fillText(price, 700, y);
+      ctx.textAlign = "left";
+    });
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+
+  await page.getByRole("button", { name: "+ Add expense" }).click();
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByRole("menu").getByRole("button", { name: /Scan receipt/ }).click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({
+    name: "receipt.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(receiptBase64, "base64"),
+  });
+
+  // On-device OCR (WASM) can take a while on first load.
+  await page.waitForURL(/\/expenses\/new/, { timeout: 90_000 });
+  await expect(page.getByText("Receipt attached")).toBeVisible();
+  await expect(page.locator('input[name="amount"]')).toHaveValue("11.12");
+  // Scanned items land as individual editable rows.
+  await expect(page.getByLabel("Item description").first()).toHaveValue(/Latte/i);
+  await expect(page.getByText(/Split by these items/)).toBeVisible();
+
+  // Add B as a participant, turn item splitting off, and check the
+  // Exact split rows still show both names (owner-reported defect).
+  await page.getByRole("button", { name: /Split between/ }).click();
+  await page.getByRole("listbox").getByRole("option", { name: new RegExp(state.nameB) }).click();
+  await page.getByRole("button", { name: /Done/ }).click();
+  await page.getByLabel("Split by these items").uncheck();
+  await page.getByRole("button", { name: "Exact", exact: true }).click();
+  await expect(page.getByLabel(new RegExp(`Exact amount for ${state.nameB}`))).toBeVisible();
+  await expect(page.getByText(state.nameB, { exact: false }).first()).toBeVisible();
+
+  await contextA.close();
+});
