@@ -4,7 +4,6 @@ import { setPendingScan, peekPendingScan, takePendingScan, clearPendingScan, typ
 function fakeScan(name: string): PendingScan {
   return {
     file: new File(["x"], name, { type: "image/jpeg" }),
-    previewUrl: `blob:${name}`,
     parsed: { items: [], totalInCents: 100, merchant: "Cafe", date: null },
     ocrFailed: false,
   };

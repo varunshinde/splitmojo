@@ -74,12 +74,7 @@ export function ScanReceiptButton({
     }
     cancelRef.current = null;
     setProgress(null);
-    const scan: PendingScan = {
-      file: photo,
-      previewUrl: URL.createObjectURL(photo),
-      parsed,
-      ocrFailed,
-    };
+    const scan: PendingScan = { file: photo, parsed, ocrFailed };
     if (onScanned) {
       onScanned(scan);
     } else {
