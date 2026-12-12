@@ -7,6 +7,7 @@ import { Avatar } from "@/components/Avatar";
 import { NavLinks } from "@/components/NavLinks";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { DesktopAddMenu } from "@/components/AddExpenseMenu";
+import { ScanProvider } from "@/components/ScanReceipt";
 import { VersionCheck } from "@/components/VersionCheck";
 import { BUILD_ID } from "@/lib/version";
 import { Button } from "@/components/ui/ui";
@@ -45,7 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <main className="mx-auto max-w-6xl p-4">{children}</main>
           </>
         ) : (
-          <>
+          <ScanProvider>
             <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white">
               <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 md:p-3">
                 <Logo href="/dashboard" />
@@ -62,6 +63,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <div className="truncate text-xs text-neutral-500">{user.email}</div>
                       </div>
                       <Link href="/settings" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Settings</Link>
+                      <Link href="/insights" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Insights</Link>
                       <Link href="/search" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Search</Link>
                       <Link href="/feedback" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Feedback</Link>
                       {user.isAdmin && (
@@ -78,7 +80,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </header>
             <div className="mx-auto flex max-w-6xl gap-6 p-4 pb-28 md:pb-4">
               <aside className="sticky top-24 hidden h-fit w-52 shrink-0 md:block">
-                <div className="mb-4 flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 shadow-sm">
+                <div className="mb-4 flex items-center gap-3 rounded-2xl border border-neutral-200/80 bg-white p-3">
                   <Avatar name={user.name} seed={user.email} />
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold">{user.name}</div>
@@ -91,7 +93,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </div>
             <MobileTabBar />
             <VersionCheck buildId={BUILD_ID} />
-          </>
+          </ScanProvider>
         )}
       </body>
     </html>

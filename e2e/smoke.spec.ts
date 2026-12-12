@@ -106,48 +106,124 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   await expect(pageB.getByText("Group invitation")).toHaveCount(0);
 
   // A adds a USD 60 expense, paid by A, split equally (the form default).
-  // Reload first: A's tab still shows the form as rendered before B
+  // Reload first: A's tab still shows the group as rendered before B
   // accepted, when B was not yet a member (and not a participant).
+  // The group opens on Balances; the expense form lives under Expenses.
   await pageA.goto(`/groups/${groupId}`);
+  await pageA.getByRole("navigation", { name: "Group sections" }).getByRole("link", { name: "Expenses" }).click();
   const form = pageA.locator('form:has(input[name="description"])');
   await form.locator('input[name="description"]').fill(state.expenseDesc);
   await form.locator('input[name="amount"]').fill("60");
+  // Participant picker: both members are selected by default; open it,
+  // verify B is selected, search for B, and close with Done.
+  await form.getByRole("button", { name: /Split between/ }).click();
+  await expect(pageA.getByRole("listbox").getByRole("option", { name: new RegExp(state.nameB) })).toHaveAttribute("aria-selected", "true");
+  await pageA.getByLabel("Search people").fill(state.nameB);
+  await expect(pageA.getByRole("listbox").getByRole("option", { name: new RegExp(state.nameB) })).toBeVisible();
+  await pageA.getByRole("button", { name: /Done/ }).click();
   await form.getByRole("button", { name: "Add expense" }).click();
-  await expect(pageA.getByText(state.expenseDesc)).toBeVisible();
-  await expect(pageA.getByText("you are owed USD 30.00")).toBeVisible();
+  await expect(pageA.getByRole("heading", { name: state.expenseDesc })).toBeVisible();
+  await expect(pageA.getByText(new RegExp(`You.re owed USD 30\\.00 in ${state.groupName}`))).toBeVisible();
 
-  // Balances tab: B owes half, A gets half back. (Tab links are
-  // href-scoped: the global nav has look-alike labels like "Settle up".)
-  await pageA.locator(`a[href="/groups/${groupId}?tab=balances"]`).click();
-  await expect(pageA.getByText("owes USD 30.00")).toBeVisible();
-  await expect(pageA.getByText("gets back USD 30.00")).toBeVisible();
+  // Balances tab: settle plan first, then Everyone — B owes half,
+  // A gets half back. (Tab links are href-scoped: the global nav has
+  // look-alike labels.)
+  await pageA.getByRole("navigation", { name: "Group sections" }).getByRole("link", { name: "Balances" }).click();
+  const everyone = pageA.locator('section[aria-label="Everyone"]');
+  await expect(everyone.getByText("owes", { exact: true })).toBeVisible();
+  await expect(everyone.getByText("gets back", { exact: true })).toBeVisible();
+  await expect(everyone.getByText("USD 30.00")).toHaveCount(2);
 
-  // A records the settlement from the Settle Up tab. New settlements
-  // start PENDING: they move no balance until the other party confirms.
-  await pageA.locator(`a[href="/groups/${groupId}?tab=settle"]`).click();
-  // The balances tab's settle-plan card has a same-named "Record
-  // payment" button, still in the DOM until navigation commits.
-  // Wait for the balances content to leave so the click below can
-  // only land on the Settle Up tab's button.
-  await expect(pageA.getByRole("heading", { name: "Member balances" })).toHaveCount(0);
+  // A records the settlement from the settle plan. New settlements
+  // start PENDING: they move no balance until the other party confirms,
+  // and the pending entry is visible on this same tab.
   await pageA.getByRole("button", { name: "Record payment" }).click();
   await expect(pageA.getByText("Pending confirmation")).toBeVisible();
 
   // B confirms the payment. The confirm action commits, then
   // redirects B to the balances tab — wait for that redirect so the
   // settlement is final before A checks the result.
-  await pageB.goto(`/groups/${groupId}?tab=settle`);
+  await pageB.goto(`/groups/${groupId}?tab=balances`);
   await pageB.getByRole("button", { name: "Confirm", exact: true }).click();
   await pageB.waitForURL(/tab=balances/);
-  await expect(pageB.getByText("owes USD 30.00")).toHaveCount(0);
+  await expect(pageB.locator('section[aria-label="Everyone"]').getByText("owes", { exact: true })).toHaveCount(0);
 
   // The group is settled: header and balances both say so.
   await pageA.goto(`/groups/${groupId}`);
-  await expect(pageA.getByText("you are settled up in this group")).toBeVisible();
-  await pageA.locator(`a[href="/groups/${groupId}?tab=balances"]`).click();
-  await expect(pageA.getByText("owes USD 30.00")).toHaveCount(0);
-  await expect(pageA.getByText("settled up").first()).toBeVisible();
+  await expect(pageA.getByText(new RegExp(`You.re settled up in ${state.groupName}`))).toBeVisible();
+  await expect(pageA.getByText("All settled up in this group.")).toBeVisible();
+  await expect(pageA.locator('section[aria-label="Everyone"]').getByText("owes", { exact: true })).toHaveCount(0);
 
   await contextA.close();
   await contextB.close();
+});
+
+test("scan flow: header menu scan reads a receipt into item rows; exact split shows names", async ({ browser }) => {
+  const contextA = await authedContext(browser, state.tokenA);
+  const page = await contextA.newPage();
+  await page.goto("/dashboard");
+
+  // Draw a clean receipt on a canvas in-page (no binary fixture to
+  // commit) and hand it to the file chooser the menu opens. This is
+  // the regression test for the owner-reported dead "Scan receipt"
+  // menu item: the menu unmounting must not kill the file input.
+  const receiptBase64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 760;
+    canvas.height = 760;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#111111";
+    ctx.font = "bold 34px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("CAFE MOJO", 380, 70);
+    ctx.font = "30px monospace";
+    ctx.textAlign = "left";
+    const lines: [string, string][] = [
+      ["Latte", "5.50"],
+      ["Croissant", "4.75"],
+      ["Subtotal", "10.25"],
+      ["Tax", "0.87"],
+      ["TOTAL", "11.12"],
+    ];
+    lines.forEach(([name, price], i) => {
+      const y = 170 + i * 64;
+      ctx.fillText(name, 60, y);
+      ctx.textAlign = "right";
+      ctx.fillText(price, 700, y);
+      ctx.textAlign = "left";
+    });
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+
+  await page.getByRole("button", { name: "+ Add expense" }).click();
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByRole("menu").getByRole("button", { name: /Scan receipt/ }).click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({
+    name: "receipt.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(receiptBase64, "base64"),
+  });
+
+  // On-device OCR (WASM) can take a while on first load.
+  await page.waitForURL(/\/expenses\/new/, { timeout: 90_000 });
+  await expect(page.getByText("Receipt attached")).toBeVisible();
+  await expect(page.locator('input[name="amount"]')).toHaveValue("11.12");
+  // Scanned items land as individual editable rows.
+  await expect(page.getByLabel("Item description").first()).toHaveValue(/Latte/i);
+  await expect(page.getByText(/Split by these items/)).toBeVisible();
+
+  // Add B as a participant, turn item splitting off, and check the
+  // Exact split rows still show both names (owner-reported defect).
+  await page.getByRole("button", { name: /Split between/ }).click();
+  await page.getByRole("listbox").getByRole("option", { name: new RegExp(state.nameB) }).click();
+  await page.getByRole("button", { name: /Done/ }).click();
+  await page.getByLabel("Split by these items").uncheck();
+  await page.getByRole("button", { name: "Exact", exact: true }).click();
+  await expect(page.getByLabel(new RegExp(`Exact amount for ${state.nameB}`))).toBeVisible();
+  await expect(page.getByText(state.nameB, { exact: false }).first()).toBeVisible();
+
+  await contextA.close();
 });

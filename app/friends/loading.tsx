@@ -2,7 +2,7 @@ import { FormCardSkeleton, ListCardSkeleton, SkeletonShell, TitleSkeleton } from
 
 export default function FriendsLoading() {
   return (
-    <SkeletonShell className="space-y-5">
+    <SkeletonShell className="mx-auto max-w-[60rem] space-y-6">
       <TitleSkeleton className="w-32" />
       <FormCardSkeleton fields={1} />
       <ListCardSkeleton rows={5} />

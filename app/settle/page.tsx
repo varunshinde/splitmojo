@@ -27,35 +27,33 @@ export default async function SettlePage() {
   }
   const rows = [...nets.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   return (
-    <div className="mx-auto max-w-xl space-y-4">
+    <div className="mx-auto max-w-[60rem] space-y-6">
       <h1 className="text-2xl font-bold">Settle up</h1>
-      <p className="text-sm text-neutral-500">Record a payment you made or received outside the app (cash, bank transfer, …). Balances update immediately.</p>
+      <p className="text-sm text-neutral-500">Record a payment made outside the app. The other person confirms it before balances move.</p>
       {rows.length === 0 ? (
-        <Card className="p-6 text-center">
-          <p className="font-semibold text-brand">You&rsquo;re all settled up!</p>
-          <p className="text-sm text-neutral-500">No outstanding balances with anyone.</p>
-        </Card>
+        <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">You&rsquo;re all settled up.</p>
       ) : rows.map(([otherId, net]) => {
         const u = userById.get(otherId);
         if (!u) return null;
         const fromUserId = net > 0 ? otherId : me.id;
         const toUserId = net > 0 ? me.id : otherId;
         return (
-          <Card key={otherId} className="flex flex-wrap items-center gap-3">
-            <Avatar name={u.name} seed={u.email} />
+          <Card key={otherId} className="space-y-4 sm:flex sm:flex-wrap sm:items-center sm:gap-3 sm:space-y-0">
+            <Avatar name={u.name} seed={u.email} size="balance" />
             <div className="min-w-0 flex-1 basis-40">
-              <div className="font-medium">{u.name}</div>
-              <div className={net > 0 ? "text-sm font-semibold text-brand" : "text-sm font-semibold text-owe"}>
-                {net > 0 ? `owes you ${formatMoney(net, cur)}` : `you owe ${formatMoney(-net, cur)}`}
+              <div className="truncate text-base font-medium">{net > 0 ? `${u.name} → You` : `You → ${u.name}`}</div>
+              <div className={net > 0 ? "text-base font-semibold tabular-nums text-brand" : "text-base font-semibold tabular-nums text-owe"}>
+                {formatMoney(Math.abs(net), cur)}
+                <span className="ml-2 text-[13px] font-normal text-neutral-500">{net > 0 ? "owes you" : "you owe"}</span>
               </div>
             </div>
-            <form action={recordSettlementForm} className="flex flex-wrap items-end gap-2">
+            <form action={recordSettlementForm} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:flex">
               <input type="hidden" name="fromUserId" value={fromUserId} />
               <input type="hidden" name="toUserId" value={toUserId} />
               <input type="hidden" name="currency" value={cur} />
               <input type="hidden" name="back" value="/settle" />
-              <Input name="amount" type="number" step="0.01" min="0.01" defaultValue={(Math.abs(net) / 100).toFixed(2)} className="w-28" aria-label="Amount" />
-              <Button type="submit" variant="owe">Record payment</Button>
+              <Input name="amount" type="number" step="0.01" min="0.01" defaultValue={(Math.abs(net) / 100).toFixed(2)} className="w-full text-right tabular-nums sm:w-28" aria-label="Amount" />
+              <Button type="submit" variant="owe" className="min-h-12 md:min-h-11">Record payment</Button>
             </form>
           </Card>
         );

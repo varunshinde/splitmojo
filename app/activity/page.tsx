@@ -47,56 +47,54 @@ export default async function ActivityPage() {
   ].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 100);
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-[60rem] space-y-6">
       <h1 className="text-2xl font-bold">Activity</h1>
       {feed.length === 0 ? (
-        <Card className="p-6 text-center">
-          <p className="mb-1 font-semibold">Nothing here yet</p>
-          <p className="text-sm text-neutral-500">When you add expenses or settle up, they&rsquo;ll show up here.</p>
-          <Link href="/expenses/new" className="mt-3 inline-block font-semibold text-brand hover:underline">Add your first expense</Link>
-        </Card>
+        <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">
+          No activity yet. <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link>
+        </p>
       ) : (
         <Card className="divide-y divide-neutral-100 p-2">
           {feed.map((item) => item.kind === "expense" ? (
-            <div key={item.key} className="flex min-h-11 items-center gap-3 px-2 py-2.5">
-              <Avatar name={item.expense.paidBy.name} seed={item.expense.paidBy.email} size="sm" />
+            <div key={item.key} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
+              <Avatar name={item.expense.paidBy.name} seed={item.expense.paidBy.email} size="balance" />
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">
+                <div className="truncate text-base font-medium">
                   {item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”
                   {item.expense.group && <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark">{item.expense.group.name}</span>}
                 </div>
-                <div className="text-xs text-neutral-500">{item.expense.date.toISOString().slice(0, 10)} · split with {item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")}</div>
+                <div className="truncate text-[13px] text-neutral-500">{item.expense.date.toISOString().slice(0, 10)} · split with {item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")}</div>
               </div>
-              <span className="shrink-0 font-semibold tabular-nums">{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
+              <span className="shrink-0 text-base font-semibold tabular-nums">{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
               {item.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
               {!item.expense.voidedAt && <EditExpenseLink expenseId={item.expense.id} />}
             </div>
           ) : item.kind === "decline" ? (
-            <div key={item.key} className="flex min-h-11 items-center gap-3 px-2 py-2.5">
-              <Avatar name={nameOf.get(item.decline.otherId ?? "")?.name ?? "Former user"} seed={nameOf.get(item.decline.otherId ?? "")?.email} size="sm" />
+            <div key={item.key} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
+              <Avatar name={nameOf.get(item.decline.otherId ?? "")?.name ?? "Former user"} seed={nameOf.get(item.decline.otherId ?? "")?.email} size="balance" />
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">
+                <div className="truncate text-base font-medium">
                   {item.decline.iAmRequester
                     ? <>{nameOf.get(item.decline.otherId ?? "")?.name ?? "A user"} declined your friend request</>
                     : <>You declined a friend request from {nameOf.get(item.decline.otherId ?? "")?.name ?? "a user"}</>}
                 </div>
-                <div className="text-xs text-neutral-500">
+                <div className="truncate text-[13px] text-neutral-500">
                   {item.decline.createdAt.toISOString().slice(0, 10)} · friend request
                   {item.decline.iAmRequester && " · expenses you already split together are unchanged"}
                 </div>
               </div>
             </div>
           ) : (
-            <div key={item.key} className="flex min-h-11 items-center gap-3 px-2 py-2.5">
-              <Avatar name={item.settlement.fromUser.name} seed={item.settlement.fromUser.email} size="sm" />
+            <div key={item.key} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
+              <Avatar name={item.settlement.fromUser.name} seed={item.settlement.fromUser.email} size="balance" />
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">
+                <div className="truncate text-base font-medium">
                   {item.settlement.fromUserId === me.id ? "You" : item.settlement.fromUser.name} paid {item.settlement.toUserId === me.id ? "you" : item.settlement.toUser.name}
                   {item.settlement.group && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-600">{item.settlement.group.name}</span>}
                 </div>
-                <div className="text-xs text-neutral-500">{item.settlement.createdAt.toISOString().slice(0, 10)} · settlement</div>
+                <div className="truncate text-[13px] text-neutral-500">{item.settlement.createdAt.toISOString().slice(0, 10)} · settlement</div>
               </div>
-              <span className="shrink-0 font-semibold tabular-nums text-neutral-600">{formatMoney(item.settlement.amountInCents, item.settlement.currency)}</span>
+              <span className="shrink-0 text-base font-semibold tabular-nums text-neutral-600">{formatMoney(item.settlement.amountInCents, item.settlement.currency)}</span>
             </div>
           ))}
         </Card>

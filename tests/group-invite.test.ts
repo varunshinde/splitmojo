@@ -41,6 +41,7 @@ run("N2: group invitations require acceptance (DB)", () => {
   let mallory: any, victim: any;
   const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
   const ghostEmail = `n2-ghost-${suffix}@example.com`;
+  const pluralEmails = [`n2-plural-a-${suffix}@example.com`, `n2-plural-b-${suffix}@example.com`];
   const form = (fields: Record<string, string | string[]>) => {
     const fd = new FormData();
     for (const [k, v] of Object.entries(fields)) {
@@ -70,7 +71,7 @@ run("N2: group invitations require acceptance (DB)", () => {
   afterAll(async () => {
     await prisma.group.deleteMany({ where: { id: groupId } }).catch(() => {});
     await prisma.user.deleteMany({ where: { id: { in: [mallory.id, victim.id] } } }).catch(() => {});
-    await prisma.user.deleteMany({ where: { email: ghostEmail } }).catch(() => {});
+    await prisma.user.deleteMany({ where: { email: { in: [ghostEmail, ...pluralEmails] } } }).catch(() => {});
     await prisma.$disconnect();
   }, 60000);
 
@@ -144,5 +145,20 @@ run("N2: group invitations require acceptance (DB)", () => {
     expect(declined.status).toBe("DECLINED");
     expect((await data.getGroupInvitations(victim.id)).some((i: { group: { id: string } }) => i.group.id === group2)).toBe(false);
     await prisma.group.deleteMany({ where: { id: group2 } }).catch(() => {});
+  }, 30000);
+
+  it("inviting several people at once records each invitation and skips duplicates/invalid addresses", async () => {
+    jar.set("session", tokenM);
+    await expect(actions.addGroupMembersForm(form({
+      groupId,
+      inviteEmails: `${pluralEmails[0]}, ${pluralEmails[1]}, ${pluralEmails[0]}, not-an-email`,
+    }))).rejects.toThrow(/member_added/);
+    const invitees = await prisma.user.findMany({ where: { email: { in: pluralEmails } } });
+    expect(invitees).toHaveLength(2);
+    const memberships = await prisma.groupMember.findMany({
+      where: { groupId, userId: { in: invitees.map((u: { id: string }) => u.id) } },
+    });
+    expect(memberships).toHaveLength(2);
+    expect(memberships.every((m: { status: string }) => m.status === "INVITED")).toBe(true);
   }, 30000);
 });

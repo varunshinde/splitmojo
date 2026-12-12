@@ -23,12 +23,12 @@ No ads, no daily limits, no premium paywall on the basics.
 - **Feedback built in** — a Feedback link in the nav: tell us about a bug or an idea in up to 1,000 characters; it lands in the admin inbox.
 - **Every expense is editable** — fix a typo, change the amount, re-split it: any participant can edit in one tap via the pencil button on any expense row (dashboard, activity, group, friend), or from the receipt page. Itemized expenses keep their amounts on the receipt page, where the itemization owns them.
 - **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
-- **Splits that fit the bill** — equal, exact amounts, percentages, or shares (weights — a couple counts as 2, rent by nights stayed), available in every add/edit form, across 100+ currencies.
+- **Splits that fit the bill** — equal, exact amounts, percentages, or shares (weights — a couple counts as 2, rent by nights stayed), available in every add/edit form, across 100+ currencies. People are chosen with one searchable multi-select picker (dropdown on desktop, bottom sheet on phones) with live per-person share previews.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
 - **Settle up you can trust** — a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.
-- **Receipt scanning built in** — tap Add → Scan receipt (or the dashboard banner) and the camera opens straight away; free, on-device OCR reads the total, merchant, date, and line items and prefills the expense with the photo attached (the photo never leaves the browser for scanning). Assign each line to whoever had it; tax/tip splits automatically.
-- **Insights, not just totals** — monthly spending bars, category donuts, who-fronted-the-money rankings, and your largest expenses — for you, per friend, and per group.
-- **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so charts actually mean something.
+- **Receipt scanning built in** — tap Add → Scan receipt (or the dashboard banner) and the camera opens straight away; free, on-device OCR reads the total, merchant, date, and line items and prefills the expense with the photo attached (the photo never leaves the browser for scanning). Each line lands as an editable item row — assign it to whoever had it and the split follows the items; tax/tip splits automatically.
+- **Insights, not just totals** — a calm dashboard (one net number, a short settle list, plain balance rows) and a dedicated Insights page: your share by category as a ranked list, one six-month column chart, and your top expenses. Group spending sits below the group expense list.
+- **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so insights actually mean something.
 - **Try before you sign up** — the homepage has a fully interactive demo (seeded group, working expenses, balances, settle-up, charts, and receipt splitting). Demo data never leaves the tab.
 - **Search, activity & export** — a full activity feed, fast search across your expenses, and a complete JSON export of your data, any time.
 
@@ -172,12 +172,13 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/verify-email?token=…` | Consumes a setup/verification token |
 | `/forgot-password` · `/reset-password?token=…` | Password reset via emailed single-use link |
 | `/logged-out` | Branded sign-out confirmation |
-| `/dashboard` | Balance hero, settle queue, diverging balance bars, groups, spending insights |
-| `/friends` · `/friends/[id]` | Friends; per-friend balance hero, running-balance ledger, pair insights, settle up |
-| `/expenses/new` | Add expense: group **or** friends, payer, category, split mode; scan-first receipt capture prefills it |
+| `/dashboard` | Balance hero, needs-attention settle rows, clean balance and group rows, spending preview |
+| `/insights` | Your share of shared expenses by period: category ranked list, monthly trend, top expenses |
+| `/friends` · `/friends/[id]` | Friends; per-friend balance hero, running-balance ledger, settle up |
+| `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live preview; scan-first receipt capture prefills it |
 | `/settle` | Record a payment against any outstanding balance |
 | `/activity` | Your expense + settlement feed |
-| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Expenses · Balances (member net bars + simplest way to settle) · Settle Up · Charts · Members · Activity |
+| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (simplest way to settle + everyone) · Expenses (list, add form, group spending below) · Members · Activity |
 | `/search` | Search *your* expenses by description, amount, date, participant |
 | `/settings` | Profile, change password, trusted devices, storage, JSON export, delete account |
 | `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |
@@ -256,7 +257,7 @@ and the suite deletes everything it creates.
 | Simplify debts (groups + friends) | ✅ Implemented |
 | Receipt upload + itemization v2 | ✅ Implemented |
 | Receipt OCR (on-device, free) | ✅ Implemented |
-| Charts & insights (dashboard, friend, group) | ✅ Implemented |
+| Calm balances & insights (dashboard, insights page, group) | ✅ Implemented |
 | Interactive homepage demo | ✅ Implemented |
 | Transaction import | 🟡 Stub — CSV rows → expenses; no live bank API |
 | Currency conversion | 🟡 Static seeded rate table; interface ready for a live rates API |
