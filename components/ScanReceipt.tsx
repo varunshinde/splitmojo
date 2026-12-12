@@ -62,6 +62,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<OcrProgress | null>(null);
 
   const trigger = useCallback<ScanTrigger>((onScanned) => {
+    if (cancelRef.current) return; // a scan is already running
     onScannedRef.current = onScanned;
     inputRef.current?.click();
   }, []);
