@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-/* One-click edit (Chunk D): a pencil button on every expense row, straight to the
+/* One-click edit: a pencil button on every expense row, straight to the
    edit form — no intermediate receipt/group page. Rendered as a sibling
    of the row's main link (never nested inside another anchor), with a
    44px touch target on mobile. Hidden by callers on voided expenses. */
