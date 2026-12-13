@@ -290,22 +290,18 @@ export async function createGroupForm(formData: FormData) {
   redirect(`/groups/${group.id}`);
 }
 
-export async function addGroupMemberForm(formData: FormData) {
-  const me = await requireUser();
-  if (await checkActionThrottle("group_member_add", me.email)) {
-    throw new Error("you are adding members too quickly — please wait a while");
-  }
-  const groupId = String(formData.get("groupId") ?? "");
-  const email = normalizeEmail(String(formData.get("email") ?? ""));
-  const membership = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } } });
-  if (!membership || membership.status !== "MEMBER") throw new Error("you are not a member of this group");
-  if (!isValidEmail(email) || email === normalizeEmail(me.email)) redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_email_invalid"));
+type GroupInviteOutcome = "added" | "declined" | "invalid";
+
+async function inviteGroupMember(
+  me: Awaited<ReturnType<typeof requireUser>>,
+  groupId: string,
+  email: string,
+): Promise<GroupInviteOutcome> {
+  if (!isValidEmail(email) || email === normalizeEmail(me.email)) return "invalid";
   const { user } = await resolveUserByEmail(email);
   // R10: a previous DECLINE of this group is final — no re-invites.
   const prior = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: user.id, groupId } } });
-  if (prior?.status === "DECLINED") {
-    redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_previously_declined"));
-  }
+  if (prior?.status === "DECLINED") return "declined";
   if (await blockedBy(me.id, user.id)) {
     // They blocked me. R11: previously the invite silently vanished and
     // the members list showed nothing — which told the inviter they
@@ -318,7 +314,7 @@ export async function addGroupMemberForm(formData: FormData) {
       update: {},
     });
     await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_invited", subjectId: user.id, message: "A new member was invited to the group", data: {} } });
-    redirect(flashUrl(`/groups/${groupId}?tab=members`, "notice", "member_added"));
+    return "added";
   }
   // N2: an invitation, not instant membership. The friendship is created
   // only when the invitee accepts (acceptGroupInviteForm).
@@ -336,10 +332,67 @@ export async function addGroupMemberForm(formData: FormData) {
     subject: `${me.name} invited you to the group "${groupRow?.name ?? "a group"}" on SplitMojo`,
     html: groupInviteEmailHtml(me.name, groupRow?.name ?? "a group", link),
   }));
+  return "added";
+}
+
+async function requireGroupMembership(meId: string, groupId: string) {
+  const membership = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: meId, groupId } } });
+  if (!membership || membership.status !== "MEMBER") throw new Error("you are not a member of this group");
+}
+
+export async function addGroupMemberForm(formData: FormData) {
+  const me = await requireUser();
+  if (await checkActionThrottle("group_member_add", me.email)) {
+    throw new Error("you are adding members too quickly — please wait a while");
+  }
+  const groupId = String(formData.get("groupId") ?? "");
+  const email = normalizeEmail(String(formData.get("email") ?? ""));
+  await requireGroupMembership(me.id, groupId);
+  const outcome = await inviteGroupMember(me, groupId, email);
+  if (outcome === "invalid") redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_email_invalid"));
+  if (outcome === "declined") redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_previously_declined"));
   revalidatePath(`/groups/${groupId}`);
   // Non-revealing response (F3): don't confirm the real name behind an
   // arbitrary email to the person adding it. (Co-members see names in the
   // members list by design — that's different from an email->name oracle.)
+  redirect(flashUrl(`/groups/${groupId}?tab=members`, "notice", "member_added"));
+}
+
+/** Invite several people at once from the participant picker and/or an
+ *  email field. Each invitee follows exactly the single-invite rules;
+ *  invalid or previously-declined addresses are skipped when at least
+ *  one invitation can be recorded. */
+export async function addGroupMembersForm(formData: FormData) {
+  const me = await requireUser();
+  if (await checkActionThrottle("group_member_add", me.email)) {
+    throw new Error("you are adding members too quickly — please wait a while");
+  }
+  const groupId = String(formData.get("groupId") ?? "");
+  await requireGroupMembership(me.id, groupId);
+  const emails = [
+    ...new Set(
+      [...formData.getAll("inviteEmails").map(String), String(formData.get("email") ?? "")]
+        .join(",")
+        .split(/[\s,;]+/)
+        .map(normalizeEmail)
+        .filter(Boolean),
+    ),
+  ];
+  if (emails.length === 0) {
+    redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_email_invalid"));
+  }
+  if (emails.length > MAX_GROUP_INVITEES) {
+    throw new Error(`at most ${MAX_GROUP_INVITEES} people can be invited at once`);
+  }
+  const outcomes: GroupInviteOutcome[] = [];
+  for (const email of emails) outcomes.push(await inviteGroupMember(me, groupId, email));
+  if (outcomes.every((outcome) => outcome === "invalid")) {
+    redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_email_invalid"));
+  }
+  if (outcomes.every((outcome) => outcome === "declined")) {
+    redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_previously_declined"));
+  }
+  revalidatePath(`/groups/${groupId}`);
   redirect(flashUrl(`/groups/${groupId}?tab=members`, "notice", "member_added"));
 }
 
@@ -407,6 +460,9 @@ interface CreateExpenseInput {
   participantIds: string[]; // split participants (may exclude the payer)
   splitMode?: "equal" | "exact" | "percentage" | "shares";
   splitValues?: Record<string, number>; // per-user: exact cents | percentage | share weight
+  /** Item-driven splits computed by the caller (scan flow). When set,
+   *  these replace the mode-based split; validated below. */
+  itemSplits?: { userId: string; amountOwedInCents: number }[];
 }
 
 async function createExpense(meId: string, input: CreateExpenseInput) {
@@ -452,10 +508,19 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
         ? uniqueParticipants.map((userId) => ({ userId, shares: values[userId] ?? 1 }))
         : uniqueParticipants;
   let splits;
-  try {
-    splits = computeSplit(input.amountInCents, mode, payload);
-  } catch (e) {
-    throw new FormValidationError("expense_invalid", e instanceof Error ? e.message : "invalid split");
+  if (input.itemSplits) {
+    const sum = input.itemSplits.reduce((acc, share) => acc + share.amountOwedInCents, 0);
+    const valid = sum === input.amountInCents
+      && input.itemSplits.every((share) => uniqueParticipants.includes(share.userId)
+        && Number.isInteger(share.amountOwedInCents) && share.amountOwedInCents >= 0);
+    if (!valid) throw new FormValidationError("expense_invalid", "item splits do not add up to the total");
+    splits = input.itemSplits;
+  } else {
+    try {
+      splits = computeSplit(input.amountInCents, mode, payload);
+    } catch (e) {
+      throw new FormValidationError("expense_invalid", e instanceof Error ? e.message : "invalid split");
+    }
   }
   const expense = await prisma.expense.create({
     data: {
@@ -470,6 +535,38 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
     data: { groupId: input.groupId, userId: meId, type: "expense_added", subjectId: expense.paidById, message: `Expense "${expense.description}" added`, data: { description: expense.description } },
   });
   return expense;
+}
+
+/** Parse the scan flow's reviewed line items from the form payload.
+ *  Anything malformed is dropped; assignments are filtered to the
+ *  split participants so a crafted payload can't assign items (and
+ *  therefore debt) to people outside the expense. */
+function parseScannedItems(
+  raw: FormDataEntryValue | null,
+  participantIds: string[],
+): { description: string; amountInCents: number; assignedToUserIds: string[] }[] {
+  if (typeof raw !== "string" || !raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const allowed = new Set(participantIds);
+    return parsed
+      .slice(0, 60)
+      .map((it) => {
+        const o = it as { description?: unknown; amountInCents?: unknown; assignedToUserIds?: unknown };
+        const assigned = Array.isArray(o.assignedToUserIds)
+          ? [...new Set(o.assignedToUserIds.map(String).filter((id) => allowed.has(id)))]
+          : [];
+        return {
+          description: String(o.description ?? "").trim().slice(0, 200),
+          amountInCents: Number(o.amountInCents),
+          assignedToUserIds: assigned,
+        };
+      })
+      .filter((r) => r.description.length >= 2 && Number.isInteger(r.amountInCents) && r.amountInCents > 0);
+  } catch {
+    return [];
+  }
 }
 
 /** Global "Add expense" form (/expenses/new): group OR friends context.
@@ -491,12 +588,26 @@ export async function addExpenseForm(formData: FormData) {
     else if (splitMode === "percentage") splitValues[pid] = parseInt(String(formData.get(`pct_${pid}`) ?? "0"), 10) || 0;
     else if (splitMode === "shares") splitValues[pid] = parseInt(String(formData.get(`share_${pid}`) ?? "1"), 10) || 1;
   }
+  // Scanned line items (reviewed/edited in the form) with per-item
+  // assignments. Assignments are filtered to the split participants;
+  // an empty assignment means everyone shares the item.
+  const scannedItems = parseScannedItems(formData.get("scannedItems"), participantIds);
+  const useItemSplit = String(formData.get("useItemSplit") ?? "") === "1" && scannedItems.length > 0;
+  const amountInCents = parseAmountToCents(formData.get("amount"));
+  let itemSplits: { userId: string; amountOwedInCents: number }[] | undefined;
+  if (useItemSplit) {
+    try {
+      itemSplits = itemizedSplits(amountInCents, scannedItems, participantIds);
+    } catch {
+      redirect(flashUrl("/expenses/new", "error", "items_exceed_total"));
+    }
+  }
   let expense;
   try {
     expense = await createExpense(me.id, {
       groupId,
       description: String(formData.get("description") ?? ""),
-      amountInCents: parseAmountToCents(formData.get("amount")),
+      amountInCents,
       currency: parseCurrency(formData.get("currency")),
       paidById,
       category: String(formData.get("category") ?? "General") || "General",
@@ -505,6 +616,7 @@ export async function addExpenseForm(formData: FormData) {
       participantIds,
       splitMode,
       splitValues,
+      itemSplits,
     });
   } catch (e) {
     if (e instanceof FormValidationError) {
@@ -526,34 +638,20 @@ export async function addExpenseForm(formData: FormData) {
       notice = "receipt_attach_failed";
     }
   }
-  const scannedRaw = formData.get("scannedItems");
-  if (typeof scannedRaw === "string" && scannedRaw) {
-    try {
-      const parsed = JSON.parse(scannedRaw) as unknown;
-      if (Array.isArray(parsed)) {
-        const rows = parsed
-          .slice(0, 60)
-          .map((it) => {
-            const o = it as { description?: unknown; amountInCents?: unknown };
-            return {
-              expenseId: expense.id,
-              description: String(o.description ?? "").trim().slice(0, 200),
-              amountInCents: Number(o.amountInCents),
-              assignedToUserIds: [] as string[],
-            };
-          })
-          .filter((r) => r.description.length >= 2 && Number.isInteger(r.amountInCents) && r.amountInCents > 0);
-        if (rows.length > 0) {
-          await prisma.expenseItem.createMany({ data: rows });
-          if (!notice) notice = "scan_items_saved";
-        }
-      }
-    } catch {
-      /* malformed scan payload — the expense itself is already saved */
-    }
+  if (scannedItems.length > 0) {
+    await prisma.expenseItem.createMany({
+      data: scannedItems.map((item) => ({
+        expenseId: expense.id,
+        description: item.description,
+        amountInCents: item.amountInCents,
+        assignedToUserIds: item.assignedToUserIds,
+        assignedToUserId: item.assignedToUserIds.length === 1 ? item.assignedToUserIds[0] : null,
+      })),
+    });
+    if (!notice) notice = "scan_items_saved";
   }
   revalidatePath("/dashboard");
-  if (expense.groupId) redirect(notice ? flashUrl(`/groups/${expense.groupId}`, "notice", notice) : `/groups/${expense.groupId}`);
+  if (expense.groupId) redirect(notice ? flashUrl(`/groups/${expense.groupId}?tab=expenses`, "notice", notice) : `/groups/${expense.groupId}?tab=expenses`);
   redirect(notice ? flashUrl("/dashboard", "notice", notice) : "/dashboard");
 }
 
@@ -580,7 +678,7 @@ export async function addGroupExpenseForm(formData: FormData) {
   try {
     splits = computeSplit(amountInCents, mode, payload);
   } catch {
-    redirect(flashUrl(`/groups/${groupId}`, "error", "expense_invalid"));
+    redirect(flashUrl(`/groups/${groupId}?tab=expenses`, "error", "expense_invalid"));
   }
   const expense = await prisma.expense.create({
     data: {
@@ -593,7 +691,7 @@ export async function addGroupExpenseForm(formData: FormData) {
   });
   await prisma.activity.create({ data: { groupId, userId: me.id, type: "expense_added", message: `Expense "${expense.description}" added` } });
   revalidatePath(`/groups/${groupId}`);
-  redirect(`/groups/${groupId}`);
+  redirect(`/groups/${groupId}?tab=expenses`);
 }
 
 /** Void an expense (N5, re-audit). The old hard delete let any
@@ -681,7 +779,7 @@ export async function editExpenseForm(formData: FormData) {
     data: { groupId: expense.groupId, userId: me.id, type: "expense_edited", subjectId: expense.paidById, message: `Expense "${description}" edited`, data: { description } },
   });
   revalidatePath("/dashboard");
-  redirect(expense.groupId ? `/groups/${expense.groupId}` : "/dashboard");
+  redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard");
 }
 
 export async function deleteExpenseForm(formData: FormData) {
@@ -711,7 +809,7 @@ export async function deleteExpenseForm(formData: FormData) {
     data: { groupId: expense.groupId, userId: me.id, type: "expense_voided", subjectId: expense.paidById, message: `Expense "${expense.description}" voided`, data: { description: expense.description } },
   });
   revalidatePath("/dashboard");
-  redirect(expense.groupId ? `/groups/${expense.groupId}` : "/dashboard");
+  redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard");
 }
 
 /** Restore a voided expense (R7): the PAYER can undo a void — the
@@ -733,7 +831,7 @@ export async function restoreExpenseForm(formData: FormData) {
     data: { groupId: expense.groupId, userId: me.id, type: "expense_restored", subjectId: expense.paidById, message: `Expense "${expense.description}" restored`, data: { description: expense.description } },
   });
   revalidatePath("/dashboard");
-  redirect(expense.groupId ? `/groups/${expense.groupId}` : `/receipts/${expenseId}`);
+  redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : `/receipts/${expenseId}`);
 }
 
 export async function addItemForm(formData: FormData) {
