@@ -10,7 +10,6 @@ import { formatMoney } from "@/lib/format";
 import { confirmSettlementForm, confirmVoidSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, settleFriendForm, voidSettlementForm } from "../../actions";
 import { Avatar } from "@/components/Avatar";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
-import { DonutChart, MonthlyBars } from "@/components/Charts";
 import { convertCurrency } from "@/lib/currency";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
 import { AvatarFlow } from "@/components/BalanceViz";
@@ -115,26 +114,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     ...settlements.map((x) => ({ kind: "settlement" as const, at: x.createdAt, settlement: x, deltaCents: settlementDelta(x) })),
   ]);
 
-  // Pair insights: everything the two of us share (friend + group expenses),
-  // converted to my currency — shared volume by month and category, and who
-  // fronted it. Voided expenses are history only and excluded.
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const pairMonthMap = new Map<string, number>();
-  const pairCatMap = new Map<string, number>();
-  const pairPayerMap = new Map<string, number>();
-  for (const e of expenses) {
-    if (e.voidedAt) continue;
-    const base = convertCurrency(e.amountInCents, e.currency, cur) / 100;
-    const mk = e.date.toISOString().slice(0, 7);
-    pairMonthMap.set(mk, (pairMonthMap.get(mk) ?? 0) + base);
-    pairCatMap.set(e.category, (pairCatMap.get(e.category) ?? 0) + base);
-    const payerName = e.paidById === me.id ? "You" : e.paidById === friendId ? friend.name : e.paidBy.name;
-    pairPayerMap.set(payerName, (pairPayerMap.get(payerName) ?? 0) + base);
-  }
-  const pairByMonth = [...pairMonthMap.entries()].sort().slice(-6).map(([key, amount]) => ({ month: `${MONTH_NAMES[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`, amount }));
-  const pairByCategory = [...pairCatMap.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
-  const pairByPayer = [...pairPayerMap.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
-
   // Ledger grouped by month, newest first.
   const ledgerGroups: { label: string; items: typeof ledger }[] = [];
   for (const h of ledger) {
@@ -146,17 +126,20 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   // Right-hand ledger column: this event's effect, then the balance after it.
   const effectColumn = (deltaCents: number, balanceAfterCents: number) => (
     <div className="shrink-0 text-right">
-      <div className={deltaCents > 0 ? "font-semibold tabular-nums text-brand" : deltaCents < 0 ? "font-semibold tabular-nums text-owe" : "text-sm text-neutral-400"}>
+      <div className="text-[13px] tabular-nums text-neutral-400">
         {deltaCents > 0 ? `+${formatMoney(deltaCents, cur)}` : deltaCents < 0 ? `−${formatMoney(-deltaCents, cur)}` : "no effect"}
       </div>
-      <div className="text-xs tabular-nums text-neutral-400">
-        {balanceAfterCents === 0 ? "settled up" : balanceAfterCents > 0 ? `owes you ${formatMoney(balanceAfterCents, cur)}` : `you owe ${formatMoney(-balanceAfterCents, cur)}`}
+      <div className={balanceAfterCents > 0 ? "text-base font-semibold tabular-nums text-brand" : balanceAfterCents < 0 ? "text-base font-semibold tabular-nums text-owe" : "text-base font-semibold text-neutral-400"}>
+        {balanceAfterCents === 0 ? "settled up" : formatMoney(Math.abs(balanceAfterCents), cur)}
+      </div>
+      <div className="text-[13px] text-neutral-400">
+        {balanceAfterCents === 0 ? "balance" : balanceAfterCents > 0 ? "owes you" : "you owe"}
       </div>
     </div>
   );
 
   return (
-    <div className={net < 0 ? "space-y-5 pb-20 md:pb-0" : "space-y-5"}>
+    <div className={net < 0 ? "mx-auto max-w-[60rem] space-y-6 pb-20 md:pb-0" : "mx-auto max-w-[60rem] space-y-6"}>
       <div className="flex flex-wrap items-center gap-3">
         <Avatar name={friend.name} seed={friend.email} size="lg" />
         <div className="min-w-0 flex-1">
@@ -217,51 +200,32 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
         </div>
       )}
 
-      {pairByMonth.length > 0 && (
-        <Card>
-          <h2 className="mb-3 font-semibold">You &amp; {friend.name} in numbers</h2>
-          <div className="grid gap-6 md:grid-cols-2">
-            <MonthlyBars data={pairByMonth} title="Shared spending by month" />
-            <DonutChart data={pairByCategory} title="Shared spending by category" />
-          </div>
-          {pairByPayer.length > 0 && (
-            <div className="mt-4 border-t border-neutral-100 pt-3">
-              <div className="mb-1 text-sm font-medium">Who fronted it</div>
-              <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-neutral-600">
-                {pairByPayer.map((p) => (
-                  <span key={p.name}>{p.name}: <b className="text-neutral-800">{formatMoney(Math.round(p.value * 100), cur)}</b></span>
-                ))}
-              </div>
-            </div>
-          )}
-        </Card>
-      )}
-
-      <div className="space-y-2">
+      <div className="space-y-6">
         {ledger.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No expenses with {friend.name} yet. <Link href={`/expenses/new?friend=${friend.id}`} className="font-semibold text-brand hover:underline">Add the first one</Link>.</Card>}
         {ledgerGroups.map((g) => (
-          <div key={g.label} className="space-y-2">
-            <h3 className="px-1 pt-2 text-sm font-semibold text-neutral-500">{g.label}</h3>
+          <section key={g.label} aria-label={g.label}>
+            <h3 className="mb-1 px-1 text-sm font-semibold text-neutral-500">{g.label}</h3>
+            <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-4">
             {g.items.map((h) => h.kind === "expense" ? (
-          <Card key={`e-${h.expense.id}`} className="flex items-center gap-3 py-3">
+          <article key={`e-${h.expense.id}`} className="flex min-h-[52px] items-center gap-3 py-3 md:min-h-12">
             <div className="min-w-0 flex-1">
-              <div className="break-words font-medium">{h.expense.description}{h.expense.group ? <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark">{h.expense.group.name}</span> : null}{h.expense.voidedAt ? <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}</div>
-              <div className="text-xs text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : friend.name} paid {formatMoney(h.expense.amountInCents, h.expense.currency)}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
+              <div className="break-words text-base font-medium">{h.expense.description}{h.expense.group ? <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark">{h.expense.group.name}</span> : null}{h.expense.voidedAt ? <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}</div>
+              <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : friend.name} paid {formatMoney(h.expense.amountInCents, h.expense.currency)}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
             </div>
             {effectColumn(h.deltaCents, h.balanceAfterCents)}
             {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} />}
             {h.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
-          </Card>
+          </article>
         ) : (
-          <Card key={`s-${h.settlement.id}`} className="flex items-center gap-3 py-3">
+          <article key={`s-${h.settlement.id}`} className="flex min-h-[52px] items-center gap-3 py-3 md:min-h-12">
             <div className="min-w-0 flex-1">
-              <div className="font-medium">
+              <div className="text-base font-medium">
                 Settlement
                 {h.settlement.status === "PENDING" && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
                 {h.settlement.status === "VOIDED" && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                 {h.settlement.status === "VOID_REQUESTED" && <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
               </div>
-              <div className="text-xs text-neutral-500">{h.settlement.createdAt.toISOString().slice(0, 10)} · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name}{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
+              <div className="text-[13px] leading-5 text-neutral-500">{h.settlement.createdAt.toISOString().slice(0, 10)} · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name}{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
               {h.settlement.status === "PENDING" && h.settlement.recordedById !== me.id && (
                 <div className="mt-1.5 flex gap-2">
                   <form action={confirmSettlementForm}>
@@ -292,7 +256,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
               )}
               {h.settlement.status === "VOID_REQUESTED" && h.settlement.voidRequestedById !== me.id && (
                 <div className="mt-1.5 flex items-center gap-2">
-                  <span className="text-xs text-neutral-500">{friend.name} asked to void this settlement. It keeps counting unless you agree.</span>
+                  <span className="text-[13px] leading-5 text-neutral-500">{friend.name} asked to void this settlement. It keeps counting unless you agree.</span>
                   <form action={confirmVoidSettlementForm}>
                     <input type="hidden" name="settlementId" value={h.settlement.id} />
                     <input type="hidden" name="back" value={`/friends/${friendId}`} />
@@ -307,7 +271,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
               )}
               {h.settlement.status === "VOID_REQUESTED" && h.settlement.voidRequestedById === me.id && (
                 <div className="mt-1.5 flex items-center gap-2">
-                  <span className="text-xs text-neutral-500">You asked to void this — it keeps counting until {friend.name} agrees.</span>
+                  <span className="text-[13px] leading-5 text-neutral-500">You asked to void this — it keeps counting until {friend.name} agrees.</span>
                   <form action={rejectVoidSettlementForm}>
                     <input type="hidden" name="settlementId" value={h.settlement.id} />
                     <input type="hidden" name="back" value={`/friends/${friendId}`} />
@@ -317,19 +281,25 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
               )}
             </div>
             {effectColumn(h.deltaCents, h.balanceAfterCents)}
-          </Card>
+          </article>
             ))}
-          </div>
+            </div>
+          </section>
         ))}
       </div>
 
       {pairActivity.length > 0 && (
-        <Card>
-          <h2 className="mb-1 font-semibold">Activity</h2>
-          {pairActivity.map((a) => (
-            <div key={a.id} className="py-1 text-sm text-neutral-600">{a.createdAt.toISOString().slice(0, 16).replace("T", " ")} — {renderActivity(a, pairLabelOf)}</div>
-          ))}
-        </Card>
+        <section aria-label="Activity" className="rounded-2xl bg-white px-5 py-5">
+          <h2 className="mb-1 text-lg font-semibold">Activity</h2>
+          <div className="divide-y divide-neutral-100">
+            {pairActivity.map((a) => (
+              <div key={a.id} className="flex min-h-[52px] flex-col justify-center py-2 md:min-h-12">
+                <span className="text-sm text-ink">{renderActivity(a, pairLabelOf)}</span>
+                <span className="text-[13px] tabular-nums text-neutral-400">{a.createdAt.toISOString().slice(0, 16).replace("T", " ")}</span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );
