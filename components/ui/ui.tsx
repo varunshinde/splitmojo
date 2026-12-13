@@ -17,7 +17,7 @@ export function Button({ className, variant = "primary", ...props }: ButtonHTMLA
   return (
     <button
       className={clsx(
-        "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition duration-150 active:scale-[0.98] disabled:opacity-50 md:min-h-0",
+        "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition duration-150 active:scale-[0.98] disabled:opacity-50 md:min-h-0",
         VARIANTS[variant],
         className,
       )}
@@ -27,10 +27,17 @@ export function Button({ className, variant = "primary", ...props }: ButtonHTMLA
 }
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  // An explicit width in className (w-24, w-28, ...) must win over the
+  // default w-full: both classes on one element is a coin flip decided
+  // by stylesheet order, and when w-full won, split-row amount inputs
+  // expanded and squeezed participant names out of view entirely
+  // (owner-reported: names vanish in non-Equal split modes).
+  const hasExplicitWidth = /(^|\s)w-(?!full(\s|$))/.test(className ?? "");
   return (
     <input
       className={clsx(
-        "flex h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 md:h-10 md:text-sm",
+        "flex h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 md:h-10 md:text-sm",
+        !hasExplicitWidth && "w-full",
         className,
       )}
       {...props}
@@ -44,7 +51,7 @@ export const textareaClass =
   "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 md:text-sm";
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx("rounded-xl border border-neutral-200 bg-white p-4 shadow-sm", className)}>{children}</div>;
+  return <div className={clsx("rounded-2xl border border-neutral-200/80 bg-white p-4", className)}>{children}</div>;
 }
 
 export function Label({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
