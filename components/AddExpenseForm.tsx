@@ -1,12 +1,16 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { addExpenseForm } from "@/app/actions";
-import { Avatar } from "./Avatar";
 import { CategorySelect } from "./CategorySelect";
+import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
+import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
 import { Button, Input, Label, selectClass } from "./ui/ui";
 import { CameraIcon, ScanReceiptButton } from "./ScanReceipt";
+import {
+  ScannedItems, newScanItemDraft, scanItemCents, scanItemsError, validScanItems,
+  type ScanItemDraft,
+} from "./ScannedItems";
 import { takePendingScan, type PendingScan } from "@/lib/scan-handoff";
-
 
 /** Receipt thumbnail drawn to a canvas straight from the File — no
  *  object-URL <img src>, so no DOM-text-to-HTML surface at all. */
@@ -36,23 +40,33 @@ interface GroupOpt { id: string; name: string; baseCurrency: string; members: Pe
 export function AddExpenseForm({
   me, friends, groups, preselectedFriendId,
 }: {
-  me: Person;
+  me: Person & { defaultCurrency?: string };
   friends: Person[];
   groups: GroupOpt[];
   preselectedFriendId?: string;
 }) {
   const [context, setContext] = useState<"friends" | "group">("friends");
   const [groupId, setGroupId] = useState(groups[0]?.id ?? "");
-  const [friendIds, setFriendIds] = useState<string[]>(preselectedFriendId ? [preselectedFriendId] : []);
+  const [friendParticipantIds, setFriendParticipantIds] = useState<string[]>(
+    preselectedFriendId ? [me.id, preselectedFriendId] : [me.id],
+  );
+  const [groupParticipantIds, setGroupParticipantIds] = useState<string[]>(
+    () => groups[0]?.members.map((member) => member.id) ?? [],
+  );
   const [paidById, setPaidById] = useState(me.id);
-  const [participants, setParticipants] = useState<string[] | null>(null); // null = "everyone involved"
-  const [mode, setMode] = useState<"equal" | "exact" | "percentage" | "shares">("equal");
+  const [mode, setMode] = useState<SplitMode>("equal");
+  const [exactValues, setExactValues] = useState<Record<string, string>>({});
+  const [percentageValues, setPercentageValues] = useState<Record<string, string>>({});
+  const [shareValues, setShareValues] = useState<Record<string, string>>({});
   // Scan-first state: prefilled fields stay fully editable; the photo and
   // scanned items ride along on save (see handleSubmit).
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState(me.defaultCurrency ?? "USD");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [scan, setScan] = useState<PendingScan | null>(null);
+  const [scanItems, setScanItems] = useState<ScanItemDraft[]>([]);
+  const [useItemSplit, setUseItemSplit] = useState(false);
   const [saving, startSaving] = useTransition();
 
   function applyScan(next: PendingScan) {
@@ -60,6 +74,11 @@ export function AddExpenseForm({
     if (next.parsed.merchant) setDescription(next.parsed.merchant);
     if (next.parsed.totalInCents !== null) setAmount((next.parsed.totalInCents / 100).toFixed(2));
     if (next.parsed.date) setDate(next.parsed.date);
+    // Scanned line items become individual editable rows, assigned to
+    // everyone by default; item splitting starts on so assignments
+    // actually drive who owes what (toggle in the items section).
+    setScanItems(next.parsed.items.map((item) => newScanItemDraft(item.description, item.amountInCents)));
+    setUseItemSplit(next.parsed.items.length > 0);
   }
 
   // Pick up a scan started from the tab bar / header / dashboard banner.
@@ -71,18 +90,26 @@ export function AddExpenseForm({
 
   function removeScan() {
     setScan(null);
+    // Reviewed item rows stay — removing the photo shouldn't discard
+    // edits the user already made to them.
   }
 
   // With a scanned photo/items attached, submit manually so the File
   // travels with the form (it is uploaded only now, on save — never
   // before). Without a scan, the plain server-action submit runs.
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    if (!scan) return;
+    if (!scan && scanItems.length === 0) return;
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    formData.set("receipt", scan.file);
-    if (scan.parsed.items.length > 0) {
-      formData.set("scannedItems", JSON.stringify(scan.parsed.items));
+    if (scan) formData.set("receipt", scan.file);
+    const itemsToSave = validScanItems(scanItems).map((item) => ({
+      description: item.description.trim(),
+      amountInCents: scanItemCents(item),
+      assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
+    }));
+    if (itemsToSave.length > 0) {
+      formData.set("scannedItems", JSON.stringify(itemsToSave));
+      if (useItemSplit) formData.set("useItemSplit", "1");
     }
     startSaving(async () => {
       await addExpenseForm(formData);
@@ -90,22 +117,42 @@ export function AddExpenseForm({
   }
 
   const group = groups.find((g) => g.id === groupId);
-  const involved: Person[] = useMemo(() => {
+  const candidates: Person[] = useMemo(() => {
     if (context === "group") return group?.members ?? [];
-    const chosen = friends.filter((f) => friendIds.includes(f.id));
-    return [me, ...chosen];
-  }, [context, group, friendIds, friends, me]);
-  const splitWith = participants ?? involved.map((p) => p.id);
-  const payerOptions = involved.length > 0 ? involved : [me];
+    return [me, ...friends];
+  }, [context, group, friends, me]);
+  const participantIds = context === "group" ? groupParticipantIds : friendParticipantIds;
+  const setParticipantIds = context === "group" ? setGroupParticipantIds : setFriendParticipantIds;
+  const payerOptions = candidates.length > 0 ? candidates : [me];
   const effectivePayer = payerOptions.some((p) => p.id === paidById) ? paidById : me.id;
+  const pickerPeople: PickerPerson[] = candidates.map((person) => ({
+    id: person.id,
+    name: person.id === me.id ? "You" : person.name,
+    email: person.email,
+    note: person.isPlaceholder ? "invited" : person.pending ? "request pending" : undefined,
+  }));
+  const amountCents = amount.trim() === "" ? null : Math.round(Number(amount) * 100);
+  const values = mode === "exact" ? exactValues : mode === "percentage" ? percentageValues : shareValues;
+  const setValues = mode === "exact" ? setExactValues : mode === "percentage" ? setPercentageValues : setShareValues;
+  const itemSplitActive = useItemSplit && scanItems.length > 0;
+  const validationError = itemSplitActive
+    ? scanItemsError({ items: scanItems, totalCents: amountCents, participantCount: participantIds.length })
+    : splitValidationError({ amountCents, mode, participantIds, values });
+  const contextError = context === "group" && !group ? "Choose a group first." : null;
+  const saveError = contextError ?? validationError;
 
-  const toggleIn = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  function chooseGroup(nextGroupId: string) {
+    const nextGroup = groups.find((g) => g.id === nextGroupId);
+    setGroupId(nextGroupId);
+    setGroupParticipantIds(nextGroup?.members.map((member) => member.id) ?? []);
+    if (nextGroup) setCurrency(nextGroup.baseCurrency);
+  }
 
   return (
-    <form action={addExpenseForm} onSubmit={handleSubmit} className="space-y-4">
+    <form action={addExpenseForm} onSubmit={handleSubmit} className="space-y-5">
       <input type="hidden" name="context" value={context} />
       {scan ? (
-        <div className="flex items-center gap-3 rounded-xl border border-brand/30 bg-brand-light/50 p-3">
+        <div className="flex items-center gap-3 rounded-2xl bg-brand-light/50 p-3">
           <ReceiptThumb file={scan.file} />
           <div className="min-w-0 flex-1 text-sm">
             <p className="font-semibold text-ink">Receipt attached</p>
@@ -115,7 +162,7 @@ export function AddExpenseForm({
                 : scan.parsed.totalInCents === null
                   ? "Couldn't read the total — enter it below. The photo saves with the expense."
                   : "Check the amount and details below — the photo saves with the expense."}
-              {scan.parsed.items.length > 0 && <> {scan.parsed.items.length} item{scan.parsed.items.length === 1 ? "" : "s"} read — saved for itemization on the receipt page.</>}
+              {scan.parsed.items.length > 0 && <> {scan.parsed.items.length} item{scan.parsed.items.length === 1 ? "" : "s"} read — review and assign them below.</>}
             </p>
             {effectivePayer !== me.id && (
               <p className="mt-1 font-medium text-owe">Heads up: the photo only attaches when you are the payer.</p>
@@ -128,47 +175,51 @@ export function AddExpenseForm({
       ) : (
         <ScanReceiptButton
           onScanned={applyScan}
-          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-brand/50 bg-brand-light/40 px-4 py-3 font-semibold text-brand-dark transition duration-150 hover:bg-brand-light active:scale-[0.99]"
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-brand-light/50 px-4 py-3 font-semibold text-brand-dark transition duration-150 hover:bg-brand-light active:scale-[0.99]"
         >
           <CameraIcon className="h-6 w-6" />
           Scan receipt
-          <span className="text-sm font-normal text-neutral-500">— snap the bill, we fill this in</span>
+          <span className="hidden text-sm font-normal text-neutral-500 sm:inline">— snap the bill, we fill this in</span>
         </ScanReceiptButton>
       )}
+
       <div>
-        <Label>Split with</Label>
-        <div className="mb-2 flex gap-2">
-          <button type="button" onClick={() => { setContext("friends"); setParticipants(null); }} className={`inline-flex min-h-11 items-center rounded-lg px-4 py-1.5 text-sm font-medium md:min-h-0 md:px-3 ${context === "friends" ? "bg-brand text-white" : "border border-neutral-300 bg-white"}`}>Friends</button>
-          <button type="button" onClick={() => { setContext("group"); setParticipants(null); }} className={`inline-flex min-h-11 items-center rounded-lg px-4 py-1.5 text-sm font-medium md:min-h-0 md:px-3 ${context === "group" ? "bg-brand text-white" : "border border-neutral-300 bg-white"}`}>A group</button>
+        <Label>Expense for</Label>
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1" role="group" aria-label="Expense context">
+          <button type="button" aria-pressed={context === "friends"} onClick={() => setContext("friends")} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "friends" ? "bg-white text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>Friends</button>
+          <button type="button" aria-pressed={context === "group"} onClick={() => setContext("group")} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "group" ? "bg-white text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>A group</button>
         </div>
-        {context === "group" ? (
+        {context === "group" && (
           groups.length === 0 ? (
-            <p className="text-sm text-neutral-500">You have no groups yet — create one from the Groups page, or split with friends instead.</p>
+            <p className="mt-2 text-sm text-neutral-500">You have no groups yet — create one from the Groups page, or split with friends instead.</p>
           ) : (
-            <select name="groupId" value={groupId} onChange={(e) => { setGroupId(e.target.value); setParticipants(null); }} className={`${selectClass} w-full`}>
-              {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
+            <div className="mt-3">
+              <Label htmlFor="groupId">Group</Label>
+              <select id="groupId" name="groupId" value={groupId} onChange={(e) => chooseGroup(e.target.value)} className={`${selectClass} w-full`}>
+                {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            </div>
           )
-        ) : (
-          <div className="space-y-1.5">
-            {friends.length === 0 && <p className="text-sm text-neutral-500">No friends yet — add one by email from the Friends page first.</p>}
-            {friends.map((f) => (
-              <label key={f.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 hover:border-brand">
-                <input type="checkbox" checked={friendIds.includes(f.id)} onChange={() => { setFriendIds(toggleIn(friendIds, f.id)); setParticipants(null); }} className="h-4 w-4 accent-[#1cc29f]" />
-                <Avatar name={f.name} seed={f.email} size="sm" />
-                <span className="min-w-0 truncate font-medium">{f.name}</span>
-                <span className="truncate text-xs text-neutral-500">{f.email}{f.isPlaceholder ? " · invited" : ""}{f.pending ? " · request pending — you can split now" : ""}</span>
-              </label>
-            ))}
-          </div>
         )}
       </div>
 
+      {(context === "friends" || group) && (
+        <ParticipantPicker
+          label="Split between"
+          people={pickerPeople}
+          selectedIds={participantIds}
+          onChange={setParticipantIds}
+          name="participantIds"
+          placeholder={context === "group" ? "Select group members" : "Add friends"}
+          emptyText={context === "friends" && friends.length === 0 ? "No friends yet — add one by email from the Friends page first." : undefined}
+        />
+      )}
+
       <div><Label htmlFor="description">Description</Label><Input id="description" name="description" required maxLength={200} placeholder="Dinner, rent, taxi…" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" step="0.01" min="0.01" required placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
-        <div><Label htmlFor="currency">Currency</Label><Input id="currency" name="currency" defaultValue="USD" maxLength={3} /></div>
+      <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
+        <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" required placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" /></div>
+        <div><Label htmlFor="currency">Currency</Label><Input id="currency" name="currency" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} className="text-center uppercase" /></div>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div><Label htmlFor="paidById">Paid by</Label>
@@ -179,44 +230,40 @@ export function AddExpenseForm({
       </div>
       <div><Label htmlFor="category">Category</Label><CategorySelect id="category" /></div>
 
-      <div>
-        <Label htmlFor="mode">How to split</Label>
-        <select id="mode" name="mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className={`${selectClass} w-full`}>
-          <option value="equal">Equally</option>
-          <option value="exact">Exact amounts (unequal)</option>
-          <option value="percentage">By percentage</option>
-          <option value="shares">By shares (e.g. a couple counts as 2)</option>
-        </select>
-      </div>
+      {(scan || scanItems.length > 0) && (
+        <ScannedItems
+          items={scanItems}
+          onItemsChange={setScanItems}
+          participants={pickerPeople.filter((person) => participantIds.includes(person.id))}
+          totalCents={amountCents}
+          currency={currency || "USD"}
+          useItemSplit={useItemSplit}
+          onUseItemSplitChange={setUseItemSplit}
+        />
+      )}
 
-      <div>
-        <Label>{mode === "equal" ? "Split equally between" : "Split between"}</Label>
-        <div className="space-y-1.5">
-          {involved.map((p) => (
-            <div key={p.id} className="flex min-h-11 items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2">
-              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                <input type="checkbox" name="participantIds" value={p.id} checked={splitWith.includes(p.id)}
-                  onChange={() => setParticipants(toggleIn(splitWith, p.id))} className="h-4 w-4 accent-[#1cc29f]" />
-                <Avatar name={p.name} seed={p.email} size="sm" />
-                <span className="min-w-0 truncate font-medium">{p.id === me.id ? "You" : p.name}</span>
-                {p.id === effectivePayer && <span className="text-xs text-neutral-400">(paid)</span>}
-              </label>
-              {mode === "exact" && splitWith.includes(p.id) && <Input name={`exact_${p.id}`} type="number" step="0.01" min="0" placeholder="$ owed" className="w-28 shrink-0" />}
-              {mode === "percentage" && splitWith.includes(p.id) && <Input name={`pct_${p.id}`} type="number" min="0" max="100" placeholder="% " className="w-24 shrink-0" />}
-              {mode === "shares" && splitWith.includes(p.id) && <Input name={`share_${p.id}`} type="number" min="1" max="1000" defaultValue={1} className="w-24 shrink-0" aria-label={`Shares for ${p.name}`} />}
-            </div>
-          ))}
-        </div>
-        <p className="mt-1 text-xs text-neutral-400">
-          {mode === "equal" && "Uncheck the payer to record an expense they covered entirely for others."}
-          {mode === "exact" && "Enter what each person owes — the amounts must add up to the total."}
-          {mode === "percentage" && "Percentages must add up to 100."}
-          {mode === "shares" && "Weights: 1 is a normal share — use 2 for a couple, or weight rent by nights stayed."}
-        </p>
-      </div>
+      {!itemSplitActive && <SplitModePicker mode={mode} onChange={setMode} />}
+      {!itemSplitActive && (
+      <SplitParticipantRows
+        people={pickerPeople}
+        selectedIds={participantIds}
+        mode={mode}
+        amountCents={amountCents}
+        currency={currency || "USD"}
+        values={values}
+        onValuesChange={setValues}
+        payerId={effectivePayer}
+        meId={me.id}
+      />
+      )}
 
       <div><Label htmlFor="notes">Notes (optional)</Label><Input id="notes" name="notes" maxLength={1000} /></div>
-      <Button type="submit" disabled={saving} className="w-full py-2.5">{saving ? "Saving…" : "Save expense"}</Button>
+      <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 rounded-2xl bg-white/95 p-2 shadow-lg ring-1 ring-neutral-200 backdrop-blur md:static md:bg-transparent md:p-0 md:shadow-none md:ring-0">
+        <Button type="submit" disabled={saving || !!saveError} className="min-h-12 w-full py-2.5 md:min-h-11">
+          {saving ? "Saving…" : "Save expense"}
+        </Button>
+        {saveError && amount.trim() !== "" && <p className="px-1 pt-1.5 text-center text-xs font-medium text-owe md:text-left">{saveError}</p>}
+      </div>
     </form>
   );
 }

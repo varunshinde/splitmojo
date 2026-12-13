@@ -2,20 +2,22 @@ import { Block, CardSkeleton, RowSkeleton, SkeletonShell, TitleSkeleton } from "
 
 export default function SearchLoading() {
   return (
-    <SkeletonShell className="space-y-4">
-      <TitleSkeleton className="w-64" />
-      <div className="grid gap-2 md:grid-cols-5">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <Block key={i} className="h-10 w-full rounded-lg" />
-        ))}
-      </div>
-      <div className="space-y-2">
-        {[0, 1, 2].map((i) => (
-          <CardSkeleton key={i} className="py-3">
-            <RowSkeleton className="px-0 py-0" />
-          </CardSkeleton>
-        ))}
-      </div>
+    <SkeletonShell className="mx-auto max-w-[60rem] space-y-6">
+      <TitleSkeleton className="w-32" />
+      <CardSkeleton>
+        <div className="grid gap-3 md:grid-cols-5">
+          <Block className="h-16 w-full rounded-lg md:col-span-2" />
+          <Block className="h-16 w-full rounded-lg" />
+          <Block className="h-16 w-full rounded-lg" />
+          <Block className="h-16 w-full rounded-lg" />
+        </div>
+        <Block className="mt-3 h-11 w-full rounded-lg sm:w-28" />
+      </CardSkeleton>
+      <CardSkeleton className="divide-y divide-neutral-100 p-2">
+        <RowSkeleton />
+        <RowSkeleton />
+        <RowSkeleton />
+      </CardSkeleton>
     </SkeletonShell>
   );
 }
