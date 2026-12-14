@@ -9,7 +9,6 @@ const ITEMS = [
   { href: "/friends", label: "Friends" },
   { href: "/groups", label: "Groups" },
   { href: "/insights", label: "Insights" },
-  { href: "/search", label: "Search" },
   { href: "/feedback", label: "Feedback" },
   { href: "/settings", label: "Settings" },
 ];

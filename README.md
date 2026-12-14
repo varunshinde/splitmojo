@@ -30,7 +30,7 @@ No ads, no daily limits, no premium paywall on the basics.
 - **Insights, not just totals** — a calm dashboard (one net number, a short settle list, plain balance rows) and a dedicated Insights page: your share by category as a ranked list, one six-month column chart, and your top expenses. Group spending sits below the group expense list.
 - **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so insights actually mean something.
 - **Try before you sign up** — the homepage has a fully interactive demo (seeded group, working expenses, balances, settle-up, charts, and receipt splitting). Demo data never leaves the tab.
-- **Search, activity & export** — a full activity feed, fast search across your expenses, and a complete JSON export of your data, any time.
+- **Search, activity & export** — global search from anywhere (header pill or ⌘K/Ctrl+K) across your friends, groups, and expenses, with grouped results and contextual actions; a full activity feed; and a complete JSON export of your data, any time.
 
 ---
 
@@ -179,7 +179,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/settle` | Record a payment against any outstanding balance |
 | `/activity` | Your expense + settlement feed |
 | `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (simplest way to settle + everyone) · Expenses (list, add form, group spending below) · Members · Activity |
-| `/search` | Search *your* expenses by description, amount, date, participant |
+| `/search` | Redirects to `/dashboard` — search is the header pill / ⌘K overlay over every page (friends, groups, expenses, actions; scoped to your own data) |
 | `/settings` | Profile, change password, trusted devices, storage, JSON export, delete account |
 | `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |
 | `/api/export` | Download your data as JSON (session only, password hashes stripped) |

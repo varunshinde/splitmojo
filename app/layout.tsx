@@ -7,6 +7,7 @@ import { Avatar } from "@/components/Avatar";
 import { NavLinks } from "@/components/NavLinks";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { DesktopAddMenu } from "@/components/AddExpenseMenu";
+import { GlobalSearch } from "@/components/GlobalSearch";
 import { ScanProvider } from "@/components/ScanReceipt";
 import { VersionCheck } from "@/components/VersionCheck";
 import { BUILD_ID } from "@/lib/version";
@@ -21,8 +22,8 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 function Logo({ href }: { href: string }) {
   return (
     <Link href={href} className="flex items-center gap-2 text-lg font-bold tracking-tight text-ink">
-      <img src="/logo-mark.svg" alt="" className="h-8 w-8" />
-      SplitMojo
+      <img src="/logo-mark.svg" alt="" className="h-8 w-8 shrink-0" />
+      <span className="hidden min-[480px]:inline">SplitMojo</span>
     </Link>
   );
 }
@@ -50,7 +51,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white">
               <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 md:p-3">
                 <Logo href="/dashboard" />
-                <div className="ml-auto flex items-center gap-2">
+                <GlobalSearch />
+                <div className="ml-auto flex shrink-0 items-center gap-2">
                   <Link href="/settle"><Button variant="owe">Settle up</Button></Link>
                   <DesktopAddMenu />
                   <details className="group relative">
@@ -64,7 +66,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                       </div>
                       <Link href="/settings" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Settings</Link>
                       <Link href="/insights" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Insights</Link>
-                      <Link href="/search" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Search</Link>
                       <Link href="/feedback" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Feedback</Link>
                       {user.isAdmin && (
                         <Link href="/admin" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:bg-brand-light md:min-h-0">Admin panel</Link>
