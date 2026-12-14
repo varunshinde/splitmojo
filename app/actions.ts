@@ -920,7 +920,14 @@ export async function uploadReceiptForm(formData: FormData) {
     redirect(flashUrl(`/receipts/${expenseId}`, "error", "receipt_missing"));
   }
   const data = Buffer.from(await (file as File).arrayBuffer());
-  await uploadReceipt(expenseId, (file as File).name, data, (file as File).type);
+  try {
+    await uploadReceipt(expenseId, (file as File).name, data, (file as File).type);
+  } catch {
+    // A storage-backend rejection (or payer/quota/validation failure) must
+    // land back on the receipt page with a readable error, never an
+    // uncaught server-error page.
+    redirect(flashUrl(`/receipts/${expenseId}`, "error", "receipt_upload_failed"));
+  }
   revalidatePath(`/receipts/${expenseId}`);
   redirect(flashUrl(`/receipts/${expenseId}`, "notice", "receipt_uploaded"));
 }
