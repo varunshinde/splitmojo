@@ -35,6 +35,7 @@ export const FLASH_MESSAGES = {
   expense_invalid: "That split doesn't work — check the amounts and try again.",
   items_exceed_total: "Your items add up to more than the expense total. Fix the item amounts first.",
   receipt_missing: "Choose a receipt photo or file first.",
+  receipt_upload_failed: "The receipt couldn't be saved — storage rejected the upload. The expense itself is unchanged; please try again in a few minutes.",
   ocr_no_items: "The scan didn't produce any items to add. Check the amounts and try again, or add items manually.",
   // --- notices ---
   signup_check_email: "Check your email — we sent you a link to finish setting up your account. If you already have an account, you can just log in.",
