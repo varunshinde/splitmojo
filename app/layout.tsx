@@ -53,7 +53,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Logo href="/dashboard" />
                 <GlobalSearch />
                 <div className="ml-auto flex shrink-0 items-center gap-2">
-                  <Link href="/settle"><Button variant="owe">Settle up</Button></Link>
+                  <Link href="/settle"><Button variant="secondary">Settle up</Button></Link>
                   <DesktopAddMenu />
                   <details className="group relative">
                     <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center md:min-h-0 md:min-w-0 [&::-webkit-details-marker]:hidden">

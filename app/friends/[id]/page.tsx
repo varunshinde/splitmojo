@@ -7,11 +7,11 @@ import { findFriendship } from "@/lib/data";
 import { netBetween } from "@/lib/balances";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
 import { formatMoney } from "@/lib/format";
-import { confirmSettlementForm, confirmVoidSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, settleFriendForm, voidSettlementForm } from "../../actions";
+import { confirmSettlementForm, confirmVoidSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, voidSettlementForm } from "../../actions";
 import { Avatar } from "@/components/Avatar";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { convertCurrency } from "@/lib/currency";
-import { Button, Card, Input, Label } from "@/components/ui/ui";
+import { Button, Card } from "@/components/ui/ui";
 import { AvatarFlow } from "@/components/BalanceViz";
 import { withRunningBalance } from "@/lib/balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
@@ -174,29 +174,25 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             )}
           </div>
           {net !== 0 && (
-            <form action={settleFriendForm} className="hidden items-end gap-2 md:flex">
-              <input type="hidden" name="friendId" value={friend.id} />
-              <div><Label htmlFor="amount-desktop">Settle amount ({cur})</Label><Input id="amount-desktop" name="amount" type="number" step="0.01" min="0" defaultValue={(Math.abs(net) / 100).toFixed(2)} className="w-32" /></div>
-              <Button type="submit" variant="owe">Settle up</Button>
-            </form>
+            <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="hidden md:block">
+              <Button className="min-h-12 px-6 text-base md:min-h-12">
+                {net < 0 ? `Pay ${friend.name} ${formatMoney(Math.abs(net), cur)}` : "Settle up"}
+              </Button>
+            </Link>
           )}
           {net > 0 && (
-            <form action={settleFriendForm} className="flex w-full items-end gap-2 md:hidden">
-              <input type="hidden" name="friendId" value={friend.id} />
-              <div className="min-w-0 flex-1"><Label htmlFor="amount-mobile">Settle amount ({cur})</Label><Input id="amount-mobile" name="amount" type="number" step="0.01" min="0" defaultValue={(Math.abs(net) / 100).toFixed(2)} /></div>
-              <Button type="submit" variant="owe">Settle up</Button>
-            </form>
+            <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="w-full md:hidden">
+              <Button className="min-h-12 w-full text-base">Settle up</Button>
+            </Link>
           )}
         </div>
       </Card>
 
       {net < 0 && (
         <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 border-t border-neutral-200 bg-white/95 px-4 py-3 backdrop-blur md:hidden">
-          <form action={settleFriendForm} className="mx-auto flex max-w-xl items-center gap-2">
-            <input type="hidden" name="friendId" value={friend.id} />
-            <Input id="amount-sticky" name="amount" type="number" step="0.01" min="0" defaultValue={(Math.abs(net) / 100).toFixed(2)} aria-label={`Settle amount (${cur})`} className="min-w-0 flex-1" />
-            <Button type="submit" variant="owe" className="flex-1">Settle up</Button>
-          </form>
+          <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="mx-auto block max-w-xl">
+            <Button className="min-h-12 w-full text-base">Pay {friend.name} {formatMoney(Math.abs(net), cur)}</Button>
+          </Link>
         </div>
       )}
 

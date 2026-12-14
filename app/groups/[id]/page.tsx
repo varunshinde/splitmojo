@@ -9,7 +9,7 @@ import { formatMoney } from "@/lib/format";
 import { computeBalances, computeSimplifiedDebts } from "@/lib/debt";
 import { convertCurrency } from "@/lib/currency";
 import { hasProAccess } from "@/lib/pro";
-import { acceptGroupInviteForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, deleteExpenseForm, grantTripPassForm, leaveGroupForm, recordSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, restoreExpenseForm, voidSettlementForm } from "../../actions";
+import { acceptGroupInviteForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, deleteExpenseForm, grantTripPassForm, leaveGroupForm, rejectSettlementForm, rejectVoidSettlementForm, restoreExpenseForm, voidSettlementForm } from "../../actions";
 import { GroupSpending } from "@/components/Charts";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { GroupExpenseForm } from "@/components/GroupExpenseForm";
@@ -104,15 +104,11 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const settledMembers = memberBalanceRows.filter((r) => r.value === 0);
   const settleAction = (d: { from: string; to: string; amountInCents: number }, back: string) =>
     d.from === me.id || d.to === me.id ? (
-      <form action={recordSettlementForm}>
-        <input type="hidden" name="fromUserId" value={d.from} />
-        <input type="hidden" name="toUserId" value={d.to} />
-        <input type="hidden" name="groupId" value={id} />
-        <input type="hidden" name="currency" value={group.baseCurrency} />
-        <input type="hidden" name="amount" value={(d.amountInCents / 100).toFixed(2)} />
-        <input type="hidden" name="back" value={back} />
-        <Button type="submit" variant="owe">Record payment</Button>
-      </form>
+      <Link
+        href={`/settle?person=${d.from === me.id ? d.to : d.from}&group=${id}&amountCents=${d.amountInCents}&youPay=${d.from === me.id ? "1" : "0"}&back=${encodeURIComponent(back)}`}
+      >
+        <Button>Record payment</Button>
+      </Link>
     ) : undefined;
 
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

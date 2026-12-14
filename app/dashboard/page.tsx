@@ -147,8 +147,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                       currency={cur}
                       tone={youPay ? "owe" : "owed"}
                       action={
-                        <Link href={`/friends/${userId}`}>
-                          <Button variant={youPay ? "owe" : "secondary"}>{youPay ? "Settle" : "View"}</Button>
+                        <Link href={`/settle?person=${userId}&back=/dashboard`}>
+                          <Button variant={youPay ? "primary" : "secondary"}>Settle up</Button>
                         </Link>
                       }
                     />

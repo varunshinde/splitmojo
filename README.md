@@ -25,7 +25,7 @@ No ads, no daily limits, no premium paywall on the basics.
 - **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
 - **Splits that fit the bill** — equal, exact amounts, percentages, or shares (weights — a couple counts as 2, rent by nights stayed), available in every add/edit form, across 100+ currencies. People are chosen with one searchable multi-select picker (dropdown on desktop, bottom sheet on phones) with live per-person share previews.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
-- **Settle up you can trust** — a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.
+- **Settle up you can trust** — one clear screen per person (who pays whom, exact amount, what a partial payment leaves), and a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.
 - **Receipt scanning built in** — tap Add → Scan receipt (or the dashboard banner) and the camera opens straight away; free, on-device OCR reads the total, merchant, date, and line items and prefills the expense with the photo attached (the photo never leaves the browser for scanning). Each line lands as an editable item row — assign it to whoever had it and the split follows the items; tax/tip splits automatically.
 - **Insights, not just totals** — a calm dashboard (one net number, a short settle list, plain balance rows) and a dedicated Insights page: your share by category as a ranked list, one six-month column chart, and your top expenses. Group spending sits below the group expense list.
 - **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so insights actually mean something.
@@ -176,7 +176,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/insights` | Your share of shared expenses by period: category ranked list, monthly trend, top expenses |
 | `/friends` · `/friends/[id]` | Friends; per-friend balance hero, running-balance ledger, settle up |
 | `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live preview; scan-first receipt capture prefills it |
-| `/settle` | Record a payment against any outstanding balance |
+| `/settle` | Settle up: pick a person (or arrive preselected via `?person=`, incl. group context) and record a payment — editable amount, exact/partial/overpay copy, counterparty confirms |
 | `/activity` | Your expense + settlement feed |
 | `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (simplest way to settle + everyone) · Expenses (list, add form, group spending below) · Members · Activity |
 | `/search` | Redirects to `/dashboard` — search is the header pill / ⌘K overlay over every page (friends, groups, expenses, actions; scoped to your own data) |
