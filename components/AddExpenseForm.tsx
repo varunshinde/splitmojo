@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { addExpenseForm } from "@/app/actions";
 import { CategorySelect } from "./CategorySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
@@ -11,6 +11,28 @@ import {
   type ScanItemDraft,
 } from "./ScannedItems";
 import { takePendingScan, type PendingScan } from "@/lib/scan-handoff";
+
+/** Receipt thumbnail drawn to a canvas straight from the File — no
+ *  object-URL <img src>, so no DOM-text-to-HTML surface at all. */
+function ReceiptThumb({ file }: { file: File }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let cancelled = false;
+    createImageBitmap(file)
+      .then((bitmap) => {
+        if (cancelled) { bitmap.close(); return; }
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext("2d");
+        if (!canvas || !ctx) { bitmap.close(); return; }
+        const side = Math.min(bitmap.width, bitmap.height);
+        ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+      })
+      .catch(() => { /* thumbnail is decorative; the file still saves */ });
+    return () => { cancelled = true; };
+  }, [file]);
+  return <canvas ref={canvasRef} width={112} height={112} aria-label="Scanned receipt" className="h-14 w-14 shrink-0 rounded-lg bg-white object-cover" />;
+}
 
 interface Person { id: string; name: string; email?: string; isPlaceholder?: boolean; pending?: boolean }
 interface GroupOpt { id: string; name: string; baseCurrency: string; members: Person[] }
@@ -48,10 +70,7 @@ export function AddExpenseForm({
   const [saving, startSaving] = useTransition();
 
   function applyScan(next: PendingScan) {
-    setScan((prev) => {
-      if (prev) URL.revokeObjectURL(prev.previewUrl);
-      return next;
-    });
+    setScan(next);
     if (next.parsed.merchant) setDescription(next.parsed.merchant);
     if (next.parsed.totalInCents !== null) setAmount((next.parsed.totalInCents / 100).toFixed(2));
     if (next.parsed.date) setDate(next.parsed.date);
@@ -70,7 +89,6 @@ export function AddExpenseForm({
   }, []);
 
   function removeScan() {
-    if (scan) URL.revokeObjectURL(scan.previewUrl);
     setScan(null);
     // Reviewed item rows stay — removing the photo shouldn't discard
     // edits the user already made to them.
@@ -135,8 +153,7 @@ export function AddExpenseForm({
       <input type="hidden" name="context" value={context} />
       {scan ? (
         <div className="flex items-center gap-3 rounded-2xl bg-brand-light/50 p-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={scan.previewUrl} alt="Scanned receipt" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+          <ReceiptThumb file={scan.file} />
           <div className="min-w-0 flex-1 text-sm">
             <p className="font-semibold text-ink">Receipt attached</p>
             <p className="text-neutral-600">

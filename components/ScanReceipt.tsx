@@ -87,12 +87,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     }
     cancelRef.current = null;
     setProgress(null);
-    const scan: PendingScan = {
-      file: photo,
-      previewUrl: URL.createObjectURL(photo),
-      parsed,
-      ocrFailed,
-    };
+    const scan: PendingScan = { file: photo, parsed, ocrFailed };
     const onScanned = onScannedRef.current;
     onScannedRef.current = undefined;
     if (onScanned) {
