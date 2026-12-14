@@ -174,7 +174,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/logged-out` | Branded sign-out confirmation |
 | `/dashboard` | Balance hero, needs-attention settle rows, clean balance and group rows, spending preview |
 | `/insights` | Your share of shared expenses by period: category ranked list, monthly trend, top expenses |
-| `/friends` · `/friends/[id]` | Friends; per-friend balance hero, running-balance ledger, settle up |
+| `/friends` · `/friends/[id]` | Friends; per-friend balance in plain words, story timeline with signed effect + running balance per entry, settle up |
 | `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live preview; scan-first receipt capture prefills it |
 | `/settle` | Settle up: pick a person (or arrive preselected via `?person=`, incl. group context) and record a payment — editable amount, exact/partial/overpay copy, counterparty confirms |
 | `/activity` | Your expense + settlement feed |
