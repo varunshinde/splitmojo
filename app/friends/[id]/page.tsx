@@ -7,13 +7,13 @@ import { findFriendship } from "@/lib/data";
 import { netBetween } from "@/lib/balances";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
 import { formatMoney } from "@/lib/format";
-import { confirmSettlementForm, confirmVoidSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, settleFriendForm, voidSettlementForm } from "../../actions";
+import { confirmSettlementForm, confirmVoidSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, voidSettlementForm } from "../../actions";
 import { Avatar } from "@/components/Avatar";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { convertCurrency } from "@/lib/currency";
-import { Button, Card, Input, Label } from "@/components/ui/ui";
+import { Button, Card } from "@/components/ui/ui";
 import { AvatarFlow } from "@/components/BalanceViz";
-import { withRunningBalance } from "@/lib/balance-viz";
+import { ledgerDotKind, withRunningBalance } from "@/lib/balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 export const dynamic = "force-dynamic";
 
@@ -56,12 +56,10 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
       },
       include: { splits: true, paidBy: true, group: true },
       orderBy: { date: "desc" },
-      take: 100,
     }),
     prisma.settlement.findMany({
       where: { OR: [{ fromUserId: me.id, toUserId: friendId }, { fromUserId: friendId, toUserId: me.id }] },
       orderBy: { createdAt: "desc" },
-      take: 50,
     }),
   ]);
   const cur = me.defaultCurrency;
@@ -109,10 +107,14 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     const amt = convertCurrency(x.amountInCents, x.currency, cur);
     return x.fromUserId === me.id ? amt : -amt;
   };
-  const ledger = withRunningBalance([
+  const fullLedger = withRunningBalance([
     ...expenses.map((e) => ({ kind: "expense" as const, at: e.date, expense: e, deltaCents: expenseDelta(e) })),
     ...settlements.map((x) => ({ kind: "settlement" as const, at: x.createdAt, settlement: x, deltaCents: settlementDelta(x) })),
   ]);
+  // Render the latest entries; running balances were computed over the
+  // full history first, so every "balance after" shown stays exact.
+  const LEDGER_RENDER_CAP = 150;
+  const ledger = fullLedger.slice(0, LEDGER_RENDER_CAP);
 
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   // Ledger grouped by month, newest first.
@@ -126,17 +128,30 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   // Right-hand ledger column: this event's effect, then the balance after it.
   const effectColumn = (deltaCents: number, balanceAfterCents: number) => (
     <div className="shrink-0 text-right">
-      <div className="text-[13px] tabular-nums text-neutral-400">
+      <div className={deltaCents > 0 ? "text-sm font-semibold tabular-nums text-brand" : deltaCents < 0 ? "text-sm font-semibold tabular-nums text-owe" : "text-[13px] tabular-nums text-neutral-400"}>
         {deltaCents > 0 ? `+${formatMoney(deltaCents, cur)}` : deltaCents < 0 ? `−${formatMoney(-deltaCents, cur)}` : "no effect"}
+        <span aria-hidden="true" className="mx-1 font-normal text-neutral-300">→</span>
+        <span className="sr-only">balance after: </span>
       </div>
-      <div className={balanceAfterCents > 0 ? "text-base font-semibold tabular-nums text-brand" : balanceAfterCents < 0 ? "text-base font-semibold tabular-nums text-owe" : "text-base font-semibold text-neutral-400"}>
-        {balanceAfterCents === 0 ? "settled up" : formatMoney(Math.abs(balanceAfterCents), cur)}
+      <div className="text-[13px] tabular-nums text-neutral-500">
+        balance{" "}
+        <span className={balanceAfterCents > 0 ? "font-semibold text-brand" : balanceAfterCents < 0 ? "font-semibold text-owe" : "font-semibold text-neutral-400"}>
+          {balanceAfterCents === 0 ? formatMoney(0, cur) : formatMoney(Math.abs(balanceAfterCents), cur)}
+        </span>
       </div>
       <div className="text-[13px] text-neutral-400">
-        {balanceAfterCents === 0 ? "balance" : balanceAfterCents > 0 ? "owes you" : "you owe"}
+        {balanceAfterCents === 0 ? "settled up" : balanceAfterCents > 0 ? `${friend.name} owes you` : `you owe ${friend.name}`}
       </div>
     </div>
   );
+  const timelineDot = (kind: "expense" | "settlement", deltaCents: number) => {
+    const dot = ledgerDotKind(kind, deltaCents);
+    return (
+      <span className="relative z-10 flex w-6 shrink-0 justify-center pt-1.5" aria-hidden="true">
+        <span className={dot === "owed-more" ? "h-2.5 w-2.5 rounded-full bg-brand ring-4 ring-white" : dot === "owe-more" ? "h-2.5 w-2.5 rounded-full bg-owe ring-4 ring-white" : "h-2.5 w-2.5 rounded-full bg-neutral-300 ring-4 ring-white"} />
+      </span>
+    );
+  };
 
   return (
     <div className={net < 0 ? "mx-auto max-w-[60rem] space-y-6 pb-20 md:pb-0" : "mx-auto max-w-[60rem] space-y-6"}>
@@ -167,57 +182,63 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
               </>
             ) : (
               <>
-                <div className="text-sm font-medium text-neutral-500">{net > 0 ? `${friend.name} owes you` : `You owe ${friend.name}`}</div>
-                <div className={`text-4xl font-semibold tracking-tight tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>{formatMoney(Math.abs(net), cur)}</div>
-                <p className="mt-1 text-xs text-neutral-400">Across the expenses you two share (friend and group) and your settlements.</p>
+                <div className="break-words text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+                  {net > 0 ? `${friend.name} owes you ` : `You owe ${friend.name} `}
+                  <span className={`tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>{formatMoney(Math.abs(net), cur)}</span>
+                </div>
+                <p className="mt-1 text-xs text-neutral-400">Across the expenses you two share (friend and group) and your settlements. The timeline below shows how it got there, entry by entry.</p>
               </>
             )}
           </div>
           {net !== 0 && (
-            <form action={settleFriendForm} className="hidden items-end gap-2 md:flex">
-              <input type="hidden" name="friendId" value={friend.id} />
-              <div><Label htmlFor="amount-desktop">Settle amount ({cur})</Label><Input id="amount-desktop" name="amount" type="number" step="0.01" min="0" defaultValue={(Math.abs(net) / 100).toFixed(2)} className="w-32" /></div>
-              <Button type="submit" variant="owe">Settle up</Button>
-            </form>
+            <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="hidden md:block">
+              <Button className="min-h-12 px-6 text-base md:min-h-12">
+                {net < 0 ? `Pay ${friend.name} ${formatMoney(Math.abs(net), cur)}` : "Settle up"}
+              </Button>
+            </Link>
           )}
           {net > 0 && (
-            <form action={settleFriendForm} className="flex w-full items-end gap-2 md:hidden">
-              <input type="hidden" name="friendId" value={friend.id} />
-              <div className="min-w-0 flex-1"><Label htmlFor="amount-mobile">Settle amount ({cur})</Label><Input id="amount-mobile" name="amount" type="number" step="0.01" min="0" defaultValue={(Math.abs(net) / 100).toFixed(2)} /></div>
-              <Button type="submit" variant="owe">Settle up</Button>
-            </form>
+            <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="w-full md:hidden">
+              <Button className="min-h-12 w-full text-base">Settle up</Button>
+            </Link>
           )}
         </div>
       </Card>
 
       {net < 0 && (
         <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 border-t border-neutral-200 bg-white/95 px-4 py-3 backdrop-blur md:hidden">
-          <form action={settleFriendForm} className="mx-auto flex max-w-xl items-center gap-2">
-            <input type="hidden" name="friendId" value={friend.id} />
-            <Input id="amount-sticky" name="amount" type="number" step="0.01" min="0" defaultValue={(Math.abs(net) / 100).toFixed(2)} aria-label={`Settle amount (${cur})`} className="min-w-0 flex-1" />
-            <Button type="submit" variant="owe" className="flex-1">Settle up</Button>
-          </form>
+          <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="mx-auto block max-w-xl">
+            <Button className="min-h-12 w-full text-base">Pay {friend.name} {formatMoney(Math.abs(net), cur)}</Button>
+          </Link>
         </div>
       )}
 
       <div className="space-y-6">
         {ledger.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No expenses with {friend.name} yet. <Link href={`/expenses/new?friend=${friend.id}`} className="font-semibold text-brand hover:underline">Add the first one</Link>.</Card>}
+        {fullLedger.length > ledger.length && (
+          <p className="px-1 text-[13px] text-neutral-500">
+            Showing the latest {ledger.length} of {fullLedger.length} entries. Running balances include the older history.
+          </p>
+        )}
         {ledgerGroups.map((g) => (
           <section key={g.label} aria-label={g.label}>
             <h3 className="mb-1 px-1 text-sm font-semibold text-neutral-500">{g.label}</h3>
-            <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-4">
+            <div className="relative divide-y divide-neutral-100 rounded-2xl bg-white px-4">
+            <span aria-hidden="true" className="absolute bottom-5 left-[27px] top-5 w-px bg-neutral-200" />
             {g.items.map((h) => h.kind === "expense" ? (
-          <article key={`e-${h.expense.id}`} className="flex min-h-[52px] items-center gap-3 py-3 md:min-h-12">
+          <article key={`e-${h.expense.id}`} className="relative flex min-h-[52px] items-start gap-3 py-3 md:min-h-12">
+            {timelineDot("expense", h.deltaCents)}
             <div className="min-w-0 flex-1">
               <div className="break-words text-base font-medium">{h.expense.description}{h.expense.group ? <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark">{h.expense.group.name}</span> : null}{h.expense.voidedAt ? <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}</div>
-              <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : friend.name} paid {formatMoney(h.expense.amountInCents, h.expense.currency)}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
+              <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidBy.name} paid {formatMoney(h.expense.amountInCents, h.expense.currency)}{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
             </div>
             {effectColumn(h.deltaCents, h.balanceAfterCents)}
             {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} />}
             {h.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
           </article>
         ) : (
-          <article key={`s-${h.settlement.id}`} className="flex min-h-[52px] items-center gap-3 py-3 md:min-h-12">
+          <article key={`s-${h.settlement.id}`} className="relative flex min-h-[52px] items-start gap-3 py-3 md:min-h-12">
+            {timelineDot("settlement", h.deltaCents)}
             <div className="min-w-0 flex-1">
               <div className="text-base font-medium">
                 Settlement

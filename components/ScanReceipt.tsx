@@ -51,6 +51,14 @@ type ScanTrigger = (onScanned?: (scan: PendingScan) => void) => void;
 
 const ScanContext = createContext<ScanTrigger | null>(null);
 
+/** Trigger the layout-level scan flow from any client component (e.g.
+ *  the global search overlay's "Scan receipt" action). Null outside
+ *  the provider. Call synchronously inside the tap/key handler so the
+ *  camera keeps its user-gesture chain. */
+export function useScanTrigger(): ScanTrigger | null {
+  return useContext(ScanContext);
+}
+
 /** Persistent scan host: owns the file input, OCR run, and progress
  *  overlay for every entry point (header menu, mobile sheet, dashboard
  *  banner, in-form button). Mount once in the logged-in layout. */

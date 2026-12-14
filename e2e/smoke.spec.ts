@@ -134,10 +134,16 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   await expect(everyone.getByText("gets back", { exact: true })).toBeVisible();
   await expect(everyone.getByText("USD 30.00")).toHaveCount(2);
 
-  // A records the settlement from the settle plan. New settlements
-  // start PENDING: they move no balance until the other party confirms,
-  // and the pending entry is visible on this same tab.
+  // A records the settlement from the settle plan: the plan row opens
+  // the settle ritual (person + amount preselected), and the literal
+  // primary button records it. New settlements start PENDING: they
+  // move no balance until the other party confirms, and the pending
+  // entry is visible back on the balances tab.
   await pageA.getByRole("button", { name: "Record payment" }).click();
+  await pageA.waitForURL(/\/settle\?/);
+  await expect(pageA.getByText(new RegExp(`clears everything in ${state.groupName}`))).toBeVisible();
+  await pageA.getByRole("button", { name: new RegExp(`Record ${state.nameB} paid you USD 30\\.00`) }).click();
+  await pageA.waitForURL(/tab=balances/);
   await expect(pageA.getByText("Pending confirmation")).toBeVisible();
 
   // B confirms the payment. The confirm action commits, then
@@ -156,6 +162,33 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
 
   await contextA.close();
   await contextB.close();
+});
+
+test("global search overlay: pill and Cmd+K find the group, Enter opens it", async ({ browser }) => {
+  const context = await authedContext(browser, state.tokenA);
+  const page = await context.newPage();
+  await page.goto("/dashboard");
+
+  // Header pill opens the overlay; typing finds the group by name.
+  await page.getByRole("button", { name: "Search friends, groups, and expenses" }).click();
+  const input = page.getByRole("combobox", { name: "Search friends, groups, and expenses" });
+  await expect(input).toBeFocused();
+  await input.fill(state.groupName);
+  const listbox = page.getByRole("listbox", { name: "Search results" });
+  await expect(listbox.getByRole("option", { name: new RegExp(state.groupName) }).first()).toBeVisible();
+  await expect(listbox.getByRole("option", { name: new RegExp(`Add expense in ${state.groupName}`) })).toBeVisible();
+
+  // Arrow down to the group option if an action is first, then Enter.
+  await input.press("Enter");
+  await page.waitForURL(/\/groups\//);
+
+  // Cmd+K reopens from the group page; Esc closes and focus returns.
+  await page.keyboard.press("Control+k");
+  await expect(input).toBeVisible();
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
+
+  await context.close();
 });
 
 test("scan flow: header menu scan reads a receipt into item rows; exact split shows names", async ({ browser }) => {

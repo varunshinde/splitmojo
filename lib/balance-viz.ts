@@ -53,15 +53,29 @@ export interface LedgerEvent {
  */
 export function withRunningBalance<T extends LedgerEvent>(
   events: T[],
+  initialBalanceCents = 0,
 ): (T & { balanceAfterCents: number })[] {
   const chronological = events
     .map((e, i) => ({ e, i }))
     .sort((a, b) => a.e.at.getTime() - b.e.at.getTime() || a.i - b.i);
-  let balance = 0;
+  let balance = initialBalanceCents;
   const out: (T & { balanceAfterCents: number })[] = [];
   for (const { e } of chronological) {
     balance += e.deltaCents;
     out.push({ ...e, balanceAfterCents: balance });
   }
   return out.reverse();
+}
+
+/**
+ * Timeline dot for one friend-history entry. Direction is carried by
+ * the signed amount and words next to it; the dot only reinforces:
+ * teal = this entry made the friend owe the viewer more, orange =
+ * the viewer owes more, neutral = settlement or no balance effect
+ * (voided expense, pending settlement, third-party group expense).
+ */
+export type LedgerDotKind = "owed-more" | "owe-more" | "neutral";
+export function ledgerDotKind(kind: "expense" | "settlement", deltaCents: number): LedgerDotKind {
+  if (kind === "settlement" || deltaCents === 0) return "neutral";
+  return deltaCents > 0 ? "owed-more" : "owe-more";
 }
