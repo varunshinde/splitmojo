@@ -388,8 +388,10 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     key={i}
                     fromName={d.from === me.id ? "You" : nameOf(d.from)}
                     fromSeed={seedOf(d.from)}
+                    fromAvatarName={d.from === me.id ? nameOf(me.id) : undefined}
                     toName={d.to === me.id ? "You" : nameOf(d.to)}
                     toSeed={seedOf(d.to)}
+                    toAvatarName={d.to === me.id ? nameOf(me.id) : undefined}
                     amountCents={d.amountInCents}
                     currency={group.baseCurrency}
                     tone={d.from === me.id ? "owe" : d.to === me.id ? "owed" : "neutral"}
@@ -410,6 +412,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                   <BalanceRow
                     key={uid}
                     name={uid === me.id ? "You" : nameOf(uid)}
+                    avatarName={uid === me.id ? nameOf(me.id) : undefined}
                     seed={seedOf(uid)}
                     direction={value > 0 ? "gets back" : "owes"}
                     amountCents={value}
