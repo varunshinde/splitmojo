@@ -12,7 +12,8 @@ import { Avatar } from "@/components/Avatar";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { convertCurrency } from "@/lib/currency";
 import { Button, Card } from "@/components/ui/ui";
-import { AvatarFlow } from "@/components/BalanceViz";
+import { CoinDisc } from "@/components/Coins";
+import { pairCoinFraction } from "@/lib/split-coin";
 import { ledgerDotKind, withRunningBalance } from "@/lib/balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 export const dynamic = "force-dynamic";
@@ -116,6 +117,18 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   const LEDGER_RENDER_CAP = 150;
   const ledger = fullLedger.slice(0, LEDGER_RENDER_CAP);
 
+  // Pair-coin coverage: gross expense amounts each side covered for the
+  // other (settlements excluded — they repay coverage). The coin split
+  // uses the dashboard convention on these two totals; the pill and
+  // sentence carry the exact net.
+  let coveredForThem = 0;
+  let coveredForMe = 0;
+  for (const e of expenses) {
+    const delta = expenseDelta(e);
+    if (delta > 0) coveredForThem += delta;
+    else coveredForMe += -delta;
+  }
+  const pairFraction = pairCoinFraction(coveredForThem, coveredForMe, net);
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   // Ledger grouped by month, newest first.
   const ledgerGroups: { label: string; items: typeof ledger }[] = [];
@@ -166,15 +179,34 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
       {flashText(notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(notice, "notice")}</div>}
 
       <Card className="px-5 py-5">
-        <div className="flex flex-wrap items-center gap-4">
-          <AvatarFlow
-            fromName={net < 0 ? "You" : friend.name}
-            fromSeed={net < 0 ? me.email : friend.email}
-            toName={net < 0 ? friend.name : "You"}
-            toSeed={net < 0 ? friend.email : me.email}
-            size="lg"
-          />
-          <div className="min-w-0 flex-1 basis-48">
+        <div className="flex flex-col items-center gap-5 text-center md:flex-row md:text-left">
+          <CoinDisc
+            fraction={pairFraction}
+            size={190}
+            ariaLabel={
+              net === 0
+                ? `Settled up with ${friend.name}: no outstanding balance.`
+                : net > 0
+                  ? `${friend.name} owes you ${formatMoney(net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you.`
+                  : `You owe ${friend.name} ${formatMoney(-net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you.`
+            }
+          >
+            <div className="rounded-full border border-neutral-200 bg-white px-4 py-1.5 shadow-md">
+              {net === 0 ? (
+                <span className="text-[15px] font-bold text-ink">All settled</span>
+              ) : (
+                <>
+                  <span className="block max-w-36 truncate text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                    {net > 0 ? `${friend.name} owes you` : `You owe ${friend.name}`}
+                  </span>
+                  <span className={`block text-lg font-bold leading-tight tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>
+                    {net > 0 ? "+" : "−"}{formatMoney(Math.abs(net), cur)}
+                  </span>
+                </>
+              )}
+            </div>
+          </CoinDisc>
+          <div className="min-w-0 flex-1">
             {net === 0 ? (
               <>
                 <div className="break-words text-3xl font-semibold tracking-tight text-ink sm:text-4xl">You&rsquo;re settled up with {friend.name}</div>
@@ -189,19 +221,36 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 <p className="mt-1 text-xs text-neutral-400">Across the expenses you two share (friend and group) and your settlements. The timeline below shows how it got there, entry by entry.</p>
               </>
             )}
+            {(coveredForThem > 0 || coveredForMe > 0) && (
+              <p className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm md:justify-start">
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-brand" />
+                  <span className="font-semibold tabular-nums text-brand">{formatMoney(coveredForThem, cur)}</span>
+                  <span className="text-neutral-500">you covered for {friend.name}</span>
+                </span>
+                <span aria-hidden="true" className="text-neutral-300">·</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-owe" />
+                  <span className="font-semibold tabular-nums text-owe">{formatMoney(coveredForMe, cur)}</span>
+                  <span className="text-neutral-500">{friend.name} covered for you</span>
+                </span>
+              </p>
+            )}
+            {net !== 0 && (
+              <div className="mt-4 hidden md:block">
+                <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`}>
+                  <Button className="min-h-12 px-6 text-base md:min-h-12">
+                    {net < 0 ? `Pay ${friend.name} ${formatMoney(Math.abs(net), cur)}` : "Settle up"}
+                  </Button>
+                </Link>
+              </div>
+            )}
+            {net > 0 && (
+              <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="mt-4 block w-full md:hidden">
+                <Button className="min-h-12 w-full text-base">Settle up</Button>
+              </Link>
+            )}
           </div>
-          {net !== 0 && (
-            <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="hidden md:block">
-              <Button className="min-h-12 px-6 text-base md:min-h-12">
-                {net < 0 ? `Pay ${friend.name} ${formatMoney(Math.abs(net), cur)}` : "Settle up"}
-              </Button>
-            </Link>
-          )}
-          {net > 0 && (
-            <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="w-full md:hidden">
-              <Button className="min-h-12 w-full text-base">Settle up</Button>
-            </Link>
-          )}
         </div>
       </Card>
 
