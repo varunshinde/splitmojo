@@ -293,3 +293,35 @@ test("split coin theme: friends mini coins, insights coins, split preview coin",
 
   await context.close();
 });
+
+test("scan placement: action cluster on dashboard, group, and friend; banner gone", async ({ browser }) => {
+  const context = await authedContext(browser, state.tokenA);
+  const page = await context.newPage();
+
+  // Dashboard: Scan + Add pair right under the coin; the old
+  // mid-page banner copy is gone.
+  await page.goto("/dashboard");
+  await expect(page.getByRole("button", { name: "Scan a receipt", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Add expense", exact: true })).toBeVisible();
+  await expect(page.getByText("Start an expense from a photo")).toHaveCount(0);
+
+  // Group page: contextual pair under the group coin.
+  await page.goto(`/groups/${state.groupId}`);
+  await expect(
+    page.getByRole("button", { name: `Scan a receipt into ${state.groupName}` }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: `Add an expense to ${state.groupName}` }),
+  ).toBeVisible();
+
+  // Friend page: pair with the friend preselected in both doors.
+  await page.goto(`/friends/${state.userBId}`);
+  await expect(
+    page.getByRole("button", { name: `Scan a receipt to split with ${state.nameB}` }),
+  ).toBeVisible();
+  const addLink = page.getByRole("link", { name: `Add an expense split with ${state.nameB}` });
+  await expect(addLink).toBeVisible();
+  await expect(addLink).toHaveAttribute("href", `/expenses/new?friend=${state.userBId}`);
+
+  await context.close();
+});

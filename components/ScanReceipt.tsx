@@ -47,7 +47,18 @@ export function CameraIcon({ className = "h-5 w-5" }: { className?: string }) {
 
 const EMPTY_PARSED: ParsedReceipt = { items: [], totalInCents: null, merchant: null, date: null };
 
-type ScanTrigger = (onScanned?: (scan: PendingScan) => void) => void;
+export interface ScanTriggerOptions {
+  /** When set (already on the new-expense form), receives the scan
+   *  directly instead of navigating. */
+  onScanned?: (scan: PendingScan) => void;
+  /** Where to land after OCR when no onScanned handler is set.
+   *  Defaults to the plain new-expense form; contextual entry points
+   *  pass e.g. "/expenses/new?scan=1&group=<id>" so the form opens
+   *  with that group/friend preselected. */
+  destination?: string;
+}
+
+type ScanTrigger = (options?: ScanTriggerOptions) => void;
 
 const ScanContext = createContext<ScanTrigger | null>(null);
 
@@ -61,17 +72,19 @@ export function useScanTrigger(): ScanTrigger | null {
 
 /** Persistent scan host: owns the file input, OCR run, and progress
  *  overlay for every entry point (header menu, mobile sheet, dashboard
- *  banner, in-form button). Mount once in the logged-in layout. */
+ *  action cluster, in-form button). Mount once in the logged-in layout. */
 export function ScanProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelRef = useRef<(() => void) | null>(null);
   const onScannedRef = useRef<((scan: PendingScan) => void) | undefined>(undefined);
+  const destinationRef = useRef<string | undefined>(undefined);
   const [progress, setProgress] = useState<OcrProgress | null>(null);
 
-  const trigger = useCallback<ScanTrigger>((onScanned) => {
+  const trigger = useCallback<ScanTrigger>((options) => {
     if (cancelRef.current) return; // a scan is already running
-    onScannedRef.current = onScanned;
+    onScannedRef.current = options?.onScanned;
+    destinationRef.current = options?.destination;
     inputRef.current?.click();
   }, []);
 
@@ -97,12 +110,14 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     setProgress(null);
     const scan: PendingScan = { file: photo, parsed, ocrFailed };
     const onScanned = onScannedRef.current;
+    const destination = destinationRef.current;
     onScannedRef.current = undefined;
+    destinationRef.current = undefined;
     if (onScanned) {
       onScanned(scan);
     } else {
       setPendingScan(scan);
-      router.push("/expenses/new?scan=1");
+      router.push(destination ?? "/expenses/new?scan=1");
     }
   }
 
@@ -156,12 +171,18 @@ export function ScanReceiptButton({
   children,
   onScanned,
   onBeforeOpen,
+  destination,
+  ariaLabel,
 }: {
   className?: string;
   children: ReactNode;
   /** When set (already on the new-expense form), receives the scan
    *  directly instead of navigating. */
   onScanned?: (scan: PendingScan) => void;
+  /** Post-OCR landing URL for contextual entry points (group/friend
+   *  preselected). Ignored when onScanned is set. */
+  destination?: string;
+  ariaLabel?: string;
   /** Called synchronously in the tap handler before the camera opens
    *  (e.g. to close a menu/sheet). Safe now: the input lives in the
    *  provider, so closing the menu cannot unmount it. */
@@ -173,7 +194,7 @@ export function ScanReceiptButton({
   if (!trigger) {
     return (
       <ScanProvider>
-        <ScanReceiptButton className={className} onScanned={onScanned} onBeforeOpen={onBeforeOpen}>
+        <ScanReceiptButton className={className} onScanned={onScanned} onBeforeOpen={onBeforeOpen} destination={destination} ariaLabel={ariaLabel}>
           {children}
         </ScanReceiptButton>
       </ScanProvider>
@@ -183,9 +204,10 @@ export function ScanReceiptButton({
     <button
       type="button"
       className={className}
+      aria-label={ariaLabel}
       onClick={() => {
         onBeforeOpen?.();
-        trigger(onScanned);
+        trigger({ onScanned, destination });
       }}
     >
       {children}

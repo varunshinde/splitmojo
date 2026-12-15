@@ -13,6 +13,7 @@ import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { convertCurrency } from "@/lib/currency";
 import { Button, Card } from "@/components/ui/ui";
 import { CoinDisc } from "@/components/Coins";
+import { ScanActionCluster } from "@/components/ScanActionCluster";
 import { pairCoinFraction } from "@/lib/split-coin";
 import { ledgerDotKind, withRunningBalance } from "@/lib/balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
@@ -174,7 +175,6 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           <h1 className="break-words text-2xl font-bold">{friend.name}</h1>
           <div className="truncate text-sm text-neutral-500">{friend.email}{friend.isPlaceholder ? " · invited, not signed up yet" : ""}</div>
         </div>
-        <Link href={`/expenses/new?friend=${friend.id}`}><Button>+ Add expense</Button></Link>
       </div>
       {flashText(notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(notice, "notice")}</div>}
 
@@ -253,6 +253,15 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           </div>
         </div>
       </Card>
+
+      <ScanActionCluster
+        scanSublabel={`Split with ${friend.name}`}
+        scanAriaLabel={`Scan a receipt to split with ${friend.name}`}
+        scanDestination={`/expenses/new?scan=1&friend=${friend.id}`}
+        addSublabel={`Split with ${friend.name}`}
+        addAriaLabel={`Add an expense split with ${friend.name}`}
+        addHref={`/expenses/new?friend=${friend.id}`}
+      />
 
       {net < 0 && (
         <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 border-t border-neutral-200 bg-white/95 px-4 py-3 backdrop-blur md:hidden">

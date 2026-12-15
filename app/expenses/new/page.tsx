@@ -1,15 +1,15 @@
 import { requireUser } from "@/lib/auth";
 import { flashText } from "@/lib/flash";
-import { getMyGroups, getSplittableFriends } from "@/lib/data";
+import { getMyGroups, getShareableFriends } from "@/lib/data";
 import { AddExpenseForm } from "@/components/AddExpenseForm";
 import { Card } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
 
-export default async function NewExpensePage({ searchParams }: { searchParams: Promise<{ friend?: string; error?: string }> }) {
+export default async function NewExpensePage({ searchParams }: { searchParams: Promise<{ friend?: string; group?: string; error?: string }> }) {
   const me = await requireUser();
   const sp = await searchParams;
-  const [splittable, groups] = await Promise.all([getSplittableFriends(me.id), getMyGroups(me.id)]);
-  const friends = splittable.map((s) => ({ ...s.user, pending: s.pending }));
+  const [shareable, groups] = await Promise.all([getShareableFriends(me.id), getMyGroups(me.id)]);
+  const friends = shareable.map((s) => ({ ...s.user, pending: s.pending }));
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <h1 className="text-2xl font-bold">Add an expense</h1>
@@ -23,6 +23,7 @@ export default async function NewExpensePage({ searchParams }: { searchParams: P
             members: g.members.filter((m) => m.status === "MEMBER").map((m) => ({ id: m.user.id, name: m.user.name, email: m.user.email, isPlaceholder: m.user.isPlaceholder })),
           }))}
           preselectedFriendId={sp.friend && friends.some((f) => f.id === sp.friend) ? sp.friend : undefined}
+          preselectedGroupId={sp.group && groups.some((g) => g.id === sp.group) ? sp.group : undefined}
         />
       </Card>
     </div>

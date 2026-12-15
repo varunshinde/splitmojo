@@ -7,9 +7,10 @@ import { clsx } from "clsx";
 import { Button } from "./ui/ui";
 import { CameraIcon, ScanReceiptButton } from "./ScanReceipt";
 
-/* The Add chooser: "Add expense" (manual form) or "Scan receipt"
-   (camera-first). Desktop header gets a dropdown; the mobile center
-   tab opens a bottom sheet with two large thumb targets. */
+/* The Add chooser: "Scan receipt" (camera-first, listed first) or
+   "Add expense" (manual form). Desktop header gets a dropdown; the
+   mobile center tab opens a bottom sheet with two large thumb
+   targets. Page-level scan/add pairs live in ScanActionCluster. */
 
 function PlusIcon({ className = "h-5 w-5" }: { className?: string }) {
   return (
@@ -49,13 +50,6 @@ export function DesktopAddMenu() {
       </Button>
       {open && (
         <div role="menu" className="absolute right-0 z-30 mt-2 w-64 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-lg">
-          <Link href="/expenses/new" role="menuitem" className={menuRowClass} onClick={() => setOpen(false)}>
-            <PlusIcon className="h-5 w-5 shrink-0 text-brand" />
-            <span>
-              <span className="block text-sm font-semibold text-ink">Add expense</span>
-              <span className="block text-xs text-neutral-500">Type it in yourself</span>
-            </span>
-          </Link>
           <ScanReceiptButton className={menuRowClass} onBeforeOpen={() => setOpen(false)}>
             <CameraIcon className="h-5 w-5 shrink-0 text-brand" />
             <span>
@@ -63,6 +57,13 @@ export function DesktopAddMenu() {
               <span className="block text-xs text-neutral-500">Photo first — we read the bill</span>
             </span>
           </ScanReceiptButton>
+          <Link href="/expenses/new" role="menuitem" className={menuRowClass} onClick={() => setOpen(false)}>
+            <PlusIcon className="h-5 w-5 shrink-0 text-brand" />
+            <span>
+              <span className="block text-sm font-semibold text-ink">Add expense</span>
+              <span className="block text-xs text-neutral-500">Type it in yourself</span>
+            </span>
+          </Link>
         </div>
       )}
     </div>

@@ -25,7 +25,7 @@ export async function getFriends(userId: string) {
  *  PENDING requests in either direction (a pending
  *  request no longer blocks splitting; acceptance can happen whenever).
  *  BLOCKED rows are excluded. `pending` flags rows not yet accepted. */
-export async function getSplittableFriends(userId: string) {
+export async function getShareableFriends(userId: string) {
   const friendships = await getFriendships(userId);
   return friendships
     .filter((f) => f.status === "ACCEPTED" || f.status === "PENDING")
