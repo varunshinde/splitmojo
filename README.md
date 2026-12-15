@@ -27,7 +27,7 @@ No ads, no daily limits, no premium paywall on the basics.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
 - **Settle up you can trust** — one clear screen per person (who pays whom, exact amount, what a partial payment leaves), and a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.
 - **Receipt scanning built in** — tap Add → Scan receipt (or the dashboard banner) and the camera opens straight away; free, on-device OCR reads the total, merchant, date, and line items and prefills the expense with the photo attached (the photo never leaves the browser for scanning). Each line lands as an editable item row — assign it to whoever had it and the split follows the items; tax/tip splits automatically.
-- **Insights, not just totals** — a calm dashboard (one net number, a short settle list, plain balance rows) and a dedicated Insights page: your share by category as a ranked list, one six-month column chart, and your top expenses. Group spending sits below the group expense list.
+- **Insights, not just totals** — a calm dashboard (the Split Coin hero — the logo split teal/orange in proportion to what you're owed vs what you owe, net in the center — a short settle list, plain balance rows) and a dedicated Insights page: your share by category as a ranked list, one six-month column chart, and your top expenses. Group spending sits below the group expense list.
 - **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so insights actually mean something.
 - **Try before you sign up** — the homepage has a fully interactive demo (seeded group, working expenses, balances, settle-up, charts, and receipt splitting). Demo data never leaves the tab.
 - **Search, activity & export** — global search from anywhere (header pill or ⌘K/Ctrl+K) across your friends, groups, and expenses, with grouped results and contextual actions; a full activity feed; and a complete JSON export of your data, any time.
@@ -172,7 +172,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/verify-email?token=…` | Consumes a setup/verification token |
 | `/forgot-password` · `/reset-password?token=…` | Password reset via emailed single-use link |
 | `/logged-out` | Branded sign-out confirmation |
-| `/dashboard` | Balance hero, needs-attention settle rows, clean balance and group rows, spending preview |
+| `/dashboard` | Split Coin balance hero (teal/orange proportion, net pill), needs-attention settle rows, clean balance and group rows, spending preview |
 | `/insights` | Your share of shared expenses by period: category ranked list, monthly trend, top expenses |
 | `/friends` · `/friends/[id]` | Friends; per-friend balance in plain words, story timeline with signed effect + running balance per entry, settle up |
 | `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live preview; scan-first receipt capture prefills it |
