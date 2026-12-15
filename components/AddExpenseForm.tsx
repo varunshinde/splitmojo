@@ -11,6 +11,9 @@ import {
   type ScanItemDraft,
 } from "./ScannedItems";
 import { takePendingScan, type PendingScan } from "@/lib/scan-handoff";
+import { SplitCoinPreview, type SplitCoinShare } from "./SplitCoinPreview";
+import { splitPreview } from "@/lib/split-preview";
+import { itemizedSplits } from "@/lib/splits";
 
 /** Receipt thumbnail drawn to a canvas straight from the File — no
  *  object-URL <img src>, so no DOM-text-to-HTML surface at all. */
@@ -141,6 +144,36 @@ export function AddExpenseForm({
   const contextError = context === "group" && !group ? "Choose a group first." : null;
   const saveError = contextError ?? validationError;
 
+  // Segmented-coin preview shares: itemized split when active, else the
+  // same splitPreview the participant rows use, so coin and rows agree.
+  const coinShares: SplitCoinShare[] = (() => {
+    const nameOf = (id: string) => (id === me.id ? "You" : pickerPeople.find((p) => p.id === id)?.name ?? "Someone");
+    let shares: { userId: string; amountOwedInCents: number }[] = [];
+    if (itemSplitActive && amountCents !== null && amountCents > 0 && participantIds.length > 0) {
+      try {
+        shares = itemizedSplits(
+          amountCents,
+          validScanItems(scanItems).map((item) => ({
+            amountInCents: scanItemCents(item),
+            assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
+          })),
+          participantIds,
+        );
+      } catch {
+        shares = [];
+      }
+    } else {
+      shares = splitPreview({ amountCents, mode, participantIds, values }).shares;
+    }
+    const byId = new Map(shares.map((share) => [share.userId, share.amountOwedInCents]));
+    return participantIds.map((id) => ({
+      id,
+      name: nameOf(id),
+      cents: byId.get(id) ?? 0,
+      isMe: id === me.id,
+    }));
+  })();
+
   function chooseGroup(nextGroupId: string) {
     const nextGroup = groups.find((g) => g.id === nextGroupId);
     setGroupId(nextGroupId);
@@ -221,6 +254,7 @@ export function AddExpenseForm({
         <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" required placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" /></div>
         <div><Label htmlFor="currency">Currency</Label><Input id="currency" name="currency" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} className="text-center uppercase" /></div>
       </div>
+      <SplitCoinPreview shares={coinShares} amountCents={amountCents} currency={currency || "USD"} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div><Label htmlFor="paidById">Paid by</Label>
           <select id="paidById" name="paidById" value={effectivePayer} onChange={(e) => setPaidById(e.target.value)} className={`${selectClass} w-full`}>
