@@ -151,8 +151,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                       key={userId}
                       fromName={youPay ? "You" : u.name}
                       fromSeed={youPay ? me.email : u.email}
+                      fromAvatarName={youPay ? me.name : undefined}
                       toName={youPay ? u.name : "You"}
                       toSeed={youPay ? u.email : me.email}
+                      toAvatarName={youPay ? undefined : me.name}
                       amountCents={Math.abs(netCents)}
                       currency={cur}
                       tone={youPay ? "owe" : "owed"}

@@ -32,21 +32,26 @@ export function DirectionArrow({ className }: { className?: string }) {
 export function AvatarFlow({
   fromName,
   fromSeed,
+  fromAvatarName,
   toName,
   toSeed,
+  toAvatarName,
   size = "md",
 }: {
   fromName: string;
   fromSeed?: string;
+  /** Real name for initials when the label is "You". */
+  fromAvatarName?: string;
   toName: string;
   toSeed?: string;
+  toAvatarName?: string;
   size?: "sm" | "balance" | "md" | "lg";
 }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
-      <Avatar name={fromName} seed={fromSeed} size={size} />
+      <Avatar name={fromAvatarName ?? fromName} seed={fromSeed} size={size} />
       <DirectionArrow />
-      <Avatar name={toName} seed={toSeed} size={size} />
+      <Avatar name={toAvatarName ?? toName} seed={toSeed} size={size} />
     </span>
   );
 }
@@ -105,6 +110,7 @@ export function BalanceHero({
  */
 export function BalanceRow({
   name,
+  avatarName,
   seed,
   note,
   direction,
@@ -114,6 +120,8 @@ export function BalanceRow({
   href,
 }: {
   name: string;
+  /** Real name for initials when the label is "You". */
+  avatarName?: string;
   seed?: string;
   note?: string;
   direction: string;
@@ -124,7 +132,7 @@ export function BalanceRow({
 }) {
   const inner = (
     <>
-      <Avatar name={name} seed={seed} size="balance" />
+      <Avatar name={avatarName ?? name} seed={seed} size="balance" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-base font-medium leading-5 text-ink">
           {name}
@@ -173,8 +181,10 @@ export function BalanceRow({
 export function SettleRow({
   fromName,
   fromSeed,
+  fromAvatarName,
   toName,
   toSeed,
+  toAvatarName,
   amountCents,
   currency,
   tone,
@@ -182,8 +192,10 @@ export function SettleRow({
 }: {
   fromName: string;
   fromSeed?: string;
+  fromAvatarName?: string;
   toName: string;
   toSeed?: string;
+  toAvatarName?: string;
   amountCents: number;
   currency: string;
   tone: "owe" | "owed" | "neutral";
@@ -191,7 +203,7 @@ export function SettleRow({
 }) {
   return (
     <div className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2 md:min-h-12">
-      <AvatarFlow fromName={fromName} fromSeed={fromSeed} toName={toName} toSeed={toSeed} size="balance" />
+      <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} size="balance" />
       <div className="min-w-0 flex-1 basis-32">
         <div className="truncate text-base font-medium text-ink">
           {fromName} <span aria-hidden="true">→</span> {toName}
