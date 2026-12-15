@@ -3,7 +3,8 @@ import { requireUser } from "@/lib/auth";
 import { getMyExpenses } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { myShareEntries, parseInsightsPeriod, summarizeInsights, type InsightsPeriod } from "@/lib/insights";
-import { MonthlyTrend, RankedAmountList } from "@/components/Charts";
+import { SegmentedCoin, type SegmentedSlice } from "@/components/Coins";
+import { coinSlices, collapseSlices, monthCoinDiameter } from "@/lib/split-coin";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { Card } from "@/components/ui/ui";
 
@@ -36,6 +37,18 @@ export default async function InsightsPage({
   const currency = me.defaultCurrency;
   const expenses = await getMyExpenses(me.id);
   const summary = summarizeInsights(myShareEntries(expenses, me.id, currency), period);
+  // Category coin: top three categories + Other, brand palette only.
+  const CATEGORY_COLORS = ["#FF652F", "#1CC29F", "#2E2E2E", "#9CA3AF"];
+  const categoryParts = collapseSlices(
+    summary.categories.map((c) => ({ id: c.name, cents: c.cents })),
+    4,
+  );
+  const categorySlices: SegmentedSlice[] = coinSlices(categoryParts).map((slice, i) => ({
+    ...slice,
+    fill: CATEGORY_COLORS[Math.min(i, CATEGORY_COLORS.length - 1)],
+    opacity: 1,
+  }));
+  const maxMonthCents = Math.max(0, ...summary.monthlyTrend.map((m) => m.cents));
 
   return (
     <div className="mx-auto max-w-[60rem] space-y-8">
@@ -76,17 +89,106 @@ export default async function InsightsPage({
         <>
           <section aria-label="Spending by category">
             <h2 className="mb-1 text-lg font-semibold">By category</h2>
-            <RankedAmountList
-              items={summary.categories}
-              currency={currency}
-              emptyText="No shared spending in this period."
-              collapseAfter={5}
-            />
+            <Card className="px-5 py-5">
+              <div className="flex flex-col items-center gap-5 sm:flex-row sm:gap-8">
+                <SegmentedCoin
+                  slices={categorySlices}
+                  size={168}
+                  ariaLabel={`Spending by category: ${categoryParts
+                    .map((part) => `${part.id} ${formatMoney(part.cents, currency)}`)
+                    .join(", ")}.`}
+                >
+                  <div className="rounded-full border border-neutral-200 bg-white px-4 py-1.5 text-center shadow-md">
+                    <div className="text-lg font-bold leading-tight tabular-nums text-ink">
+                      {formatMoney(summary.totalCents, currency)}
+                    </div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">Total</div>
+                  </div>
+                </SegmentedCoin>
+                <div className="w-full min-w-0 flex-1">
+                  <div className="divide-y divide-neutral-100">
+                    {categorySlices.map((slice) => (
+                      <div key={slice.id} className="flex min-h-11 items-center gap-3 py-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 shrink-0 rounded"
+                          style={{ backgroundColor: slice.fill, opacity: slice.opacity }}
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium text-ink">{slice.id}</span>
+                        <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">
+                          {Math.round(slice.fraction * 100)}%
+                        </span>
+                        <span className="w-24 shrink-0 text-right font-semibold tabular-nums text-ink">
+                          {formatMoney(slice.cents, currency)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {summary.categories.length > categoryParts.length && (
+                    <details className="mt-2">
+                      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-brand hover:underline md:min-h-0 md:py-1">
+                        All {summary.categories.length} categories
+                      </summary>
+                      <div className="divide-y divide-neutral-100">
+                        {summary.categories.map((category) => (
+                          <div key={category.name} className="flex min-h-11 items-center gap-3 py-1.5 text-sm">
+                            <span className="min-w-0 flex-1 truncate text-ink">{category.name}</span>
+                            <span className="shrink-0 tabular-nums text-neutral-400">{category.percent}%</span>
+                            <span className="w-24 shrink-0 text-right font-semibold tabular-nums text-ink">
+                              {formatMoney(category.cents, currency)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </div>
+              </div>
+            </Card>
           </section>
 
           <section aria-label="Monthly trend">
-            <h2 className="mb-3 text-lg font-semibold">Monthly trend</h2>
-            <MonthlyTrend data={summary.monthlyTrend} currency={currency} />
+            <h2 className="mb-1 text-lg font-semibold">Six months of coins</h2>
+            <p className="mb-3 text-sm text-neutral-500">Coin size is the month&rsquo;s spending. The solid coin is this month.</p>
+            <Card className="px-5 py-5">
+              <div
+                className="flex items-end justify-between gap-2"
+                role="img"
+                aria-label={`Monthly spending: ${summary.monthlyTrend
+                  .map((month) => `${month.label} ${formatMoney(month.cents, currency)}`)
+                  .join(", ")}.`}
+              >
+                {summary.monthlyTrend.map((month, index) => {
+                  const diameter = monthCoinDiameter(month.cents, maxMonthCents);
+                  const opacity = month.isCurrent ? 1 : 0.3 + index * 0.11;
+                  return (
+                    <div key={month.key} className="flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${month.label}: ${formatMoney(month.cents, currency)}`}>
+                      <svg
+                        viewBox="0 0 64 64"
+                        aria-hidden="true"
+                        style={{ width: diameter, height: diameter }}
+                      >
+                        <circle cx="32" cy="32" r="28" fill={month.cents > 0 ? "#FF652F" : "#D4D4D4"} fillOpacity={month.cents > 0 ? opacity : 1} />
+                        <path
+                          d="M 32 4 C 46 18 18 25 32 32 C 46 39 18 46 32 60"
+                          fill="none"
+                          stroke="#FFFFFF"
+                          strokeWidth="3.2"
+                          opacity={month.cents > 0 ? 0.85 : 1}
+                        />
+                      </svg>
+                      <div className={`text-xs ${month.isCurrent ? "font-bold text-ink" : "font-medium text-neutral-500"}`}>
+                        <span className="sm:hidden">{month.shortLabel.slice(0, 1)}</span>
+                        <span className="hidden sm:inline">{month.shortLabel}</span>
+                      </div>
+                      <div className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs">
+                        {formatMoney(month.cents, currency)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
           </section>
 
           <section aria-label="Top expenses">
