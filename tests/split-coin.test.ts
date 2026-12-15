@@ -114,3 +114,156 @@ describe("coinGeometry", () => {
     expect(g.h).toBeGreaterThan(0);
   });
 });
+
+import {
+  coinSlices,
+  collapseSlices,
+  miniCoinFraction,
+  monthCoinDiameter,
+  pairCoinFraction,
+  segmentColor,
+  slicePath,
+} from "@/lib/split-coin";
+
+describe("miniCoinFraction", () => {
+  it("is null when settled", () => {
+    expect(miniCoinFraction(0, 18600)).toBeNull();
+    expect(miniCoinFraction(0, 0)).toBeNull();
+  });
+
+  it("the largest balance is a full coin of its direction color", () => {
+    expect(miniCoinFraction(18600, 18600)).toBe(1);
+    expect(miniCoinFraction(-18600, 18600)).toBe(0);
+  });
+
+  it("tilts from 50/50 in proportion to relative size", () => {
+    expect(miniCoinFraction(9300, 18600)).toBe(0.75);
+    expect(miniCoinFraction(-4650, 18600)).toBe(0.375);
+    // A small balance barely tilts but keeps its direction side.
+    const small = miniCoinFraction(100, 18600)!;
+    expect(small).toBeGreaterThan(0.5);
+    expect(small).toBeLessThan(0.51);
+  });
+
+  it("clamps when net exceeds the stated max (defensive)", () => {
+    expect(miniCoinFraction(50000, 18600)).toBe(1);
+    expect(miniCoinFraction(500, 0)).toBe(1);
+  });
+});
+
+describe("pairCoinFraction", () => {
+  it("uses gross expense coverage, dashboard convention", () => {
+    expect(pairCoinFraction(30000, 10000, 20000)).toBe(0.75);
+    expect(pairCoinFraction(10000, 30000, -20000)).toBe(0.25);
+    // Coverage can be even while settlements leave a net; pill carries net.
+    expect(pairCoinFraction(10000, 10000, 5000)).toBe(0.5);
+  });
+
+  it("falls back to net direction with no expense coverage", () => {
+    expect(pairCoinFraction(0, 0, 5000)).toBe(1);
+    expect(pairCoinFraction(0, 0, -5000)).toBe(0);
+  });
+
+  it("is null when settled with no history", () => {
+    expect(pairCoinFraction(0, 0, 0)).toBeNull();
+  });
+});
+
+describe("coinSlices", () => {
+  it("slices sum to exactly one full turn, in order", () => {
+    const slices = coinSlices([
+      { id: "you", cents: 6400 },
+      { id: "maya", cents: 6400 },
+      { id: "arjun", cents: 3200 },
+    ]);
+    expect(slices.map((s) => s.fraction)).toEqual([0.4, 0.4, 0.2]);
+    expect(slices[0].start).toBe(0);
+    expect(slices[1].start).toBeCloseTo(0.4, 10);
+    expect(slices[2].end).toBe(1);
+  });
+
+  it("drops zero and negative parts; empty input has no slices", () => {
+    expect(coinSlices([])).toEqual([]);
+    expect(coinSlices([{ id: "a", cents: 0 }])).toEqual([]);
+    const slices = coinSlices([
+      { id: "a", cents: 500 },
+      { id: "b", cents: 0 },
+      { id: "c", cents: -100 },
+    ]);
+    expect(slices).toHaveLength(1);
+    expect(slices[0].fraction).toBe(1);
+  });
+
+  it("single participant is the full coin", () => {
+    const [only] = coinSlices([{ id: "you", cents: 12345 }]);
+    expect(only.start).toBe(0);
+    expect(only.end).toBe(1);
+  });
+});
+
+describe("collapseSlices", () => {
+  it("passes parts through at or under the cap", () => {
+    const parts = [
+      { id: "Dining", cents: 300 },
+      { id: "Travel", cents: 200 },
+    ];
+    expect(collapseSlices(parts, 4)).toEqual(parts);
+  });
+
+  it("merges the tail into Other beyond the cap", () => {
+    const parts = [
+      { id: "Dining", cents: 400 },
+      { id: "Travel", cents: 300 },
+      { id: "Groceries", cents: 200 },
+      { id: "Fun", cents: 60 },
+      { id: "Fees", cents: 40 },
+    ];
+    expect(collapseSlices(parts, 4)).toEqual([
+      { id: "Dining", cents: 400 },
+      { id: "Travel", cents: 300 },
+      { id: "Groceries", cents: 200 },
+      { id: "Other", cents: 100 },
+    ]);
+  });
+});
+
+describe("slicePath", () => {
+  it("full turn is a circle path; half turn is a semicircle wedge", () => {
+    expect(slicePath(0, 1)).toContain("A 28 28 0 1 0");
+    const half = slicePath(0, 0.5);
+    expect(half).toContain("M 32 32 L 32 4");
+    expect(half).toContain("A 28 28 0 0 1 32 60");
+  });
+
+  it("majority slice uses the large arc", () => {
+    expect(slicePath(0, 0.75)).toContain("A 28 28 0 1 1");
+    expect(slicePath(0, 0.25)).toContain("A 28 28 0 0 1");
+  });
+});
+
+describe("segmentColor", () => {
+  it("viewer is always ink; others cycle the brand palette", () => {
+    expect(segmentColor(0, true)).toEqual({ fill: "#2E2E2E", opacity: 1 });
+    expect(segmentColor(0, false).fill).toBe("#1CC29F");
+    expect(segmentColor(1, false).fill).toBe("#FF652F");
+    expect(segmentColor(2, false).fill).toBe("#9CA3AF");
+    expect(segmentColor(3, false).fill).toBe("#2E2E2E");
+  });
+
+  it("beyond four others, the cycle repeats at lower opacity", () => {
+    expect(segmentColor(4, false)).toEqual({ fill: "#1CC29F", opacity: 0.55 });
+    expect(segmentColor(8, false)).toEqual({ fill: "#1CC29F", opacity: 0.3 });
+  });
+});
+
+describe("monthCoinDiameter", () => {
+  it("zero month is the floor coin; biggest month is full size", () => {
+    expect(monthCoinDiameter(0, 50000)).toBe(20);
+    expect(monthCoinDiameter(50000, 50000)).toBe(56);
+    expect(monthCoinDiameter(100, 0)).toBe(20);
+  });
+
+  it("area is proportional: quarter of the money, half the growth", () => {
+    expect(monthCoinDiameter(12500, 50000)).toBe(20 + 36 * 0.5);
+  });
+});

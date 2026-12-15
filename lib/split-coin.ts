@@ -107,3 +107,140 @@ export function coinGeometry(fraction: number, r = 28, cx = 32, cy = 32): CoinGe
   const orangePath = `${dividerPath} A ${r} ${r} 0 ${largeArc} 0 ${top} Z`;
   return { d, h, bulge, orangePath, dividerPath };
 }
+
+// ---------------------------------------------------------------------
+// Theme extensions: mini coins (friends / group members), the pair
+// coin (friend page), segmented coins (add expense, insights
+// categories) and month coins (insights trend). Same geometry, same
+// two direction colors; exact numbers always also appear as text.
+
+/**
+ * Teal fraction for a mini coin showing ONE signed balance. The coin
+ * tilts from 50/50 toward the direction color in proportion to
+ * |net| / maxAbs (the largest balance on the page): the biggest
+ * balance is a full coin of its color, a small one barely tilts.
+ * Null when settled (render the gray coin). Direction is never
+ * color-only — rows also carry signed amounts and words.
+ */
+export function miniCoinFraction(netCents: number, maxAbsCents: number): number | null {
+  if (netCents === 0) return null;
+  const intensity = maxAbsCents > 0 ? Math.min(1, Math.abs(netCents) / maxAbsCents) : 1;
+  return 0.5 + (netCents > 0 ? 0.5 : -0.5) * intensity;
+}
+
+/**
+ * Teal fraction for the friend-page pair coin. Same convention as the
+ * dashboard coin, applied to the pair's gross expense coverage:
+ * teal = what you covered for them (their shares on expenses you
+ * paid), orange = what they covered for you (your shares on expenses
+ * they paid). Settlements are excluded — they repay coverage rather
+ * than create it — and the center pill carries the exact net. With no
+ * expense coverage either way, falls back to the net's direction;
+ * fully settled with no history is the gray coin.
+ */
+export function pairCoinFraction(
+  coveredForThemCents: number,
+  coveredForMeCents: number,
+  netCents: number,
+): number | null {
+  const byCoverage = coinFraction(coveredForThemCents, coveredForMeCents);
+  if (byCoverage !== null) return byCoverage;
+  if (netCents > 0) return 1;
+  if (netCents < 0) return 0;
+  return null;
+}
+
+export interface CoinSlice {
+  id: string;
+  cents: number;
+  /** Share of the whole coin, 0..1. Slices sum to exactly 1. */
+  fraction: number;
+  /** Start/end as fractions of a full turn, clockwise from 12 o'clock. */
+  start: number;
+  end: number;
+}
+
+/**
+ * Segmented-coin slices from parts (participant shares, category
+ * totals). Zero/negative parts are dropped; the last slice ends at
+ * exactly 1 so rounding never leaves a gap. Empty input -> no slices
+ * (render the gray coin).
+ */
+export function coinSlices(parts: { id: string; cents: number }[]): CoinSlice[] {
+  const positive = parts.filter((p) => p.cents > 0);
+  const total = positive.reduce((sum, p) => sum + p.cents, 0);
+  if (total <= 0) return [];
+  let cursor = 0;
+  return positive.map((p, i) => {
+    const fraction = p.cents / total;
+    const start = cursor;
+    cursor = i === positive.length - 1 ? 1 : cursor + fraction;
+    return { id: p.id, cents: p.cents, fraction, start, end: cursor };
+  });
+}
+
+/**
+ * Collapse ranked parts to at most `maxSlices` slices: the top
+ * maxSlices-1 keep their identity, the rest merge into one trailing
+ * "Other" slice. Parts at or under the cap pass through unchanged.
+ */
+export function collapseSlices(
+  parts: { id: string; cents: number }[],
+  maxSlices: number,
+): { id: string; cents: number }[] {
+  const positive = parts.filter((p) => p.cents > 0);
+  if (positive.length <= maxSlices) return positive;
+  const head = positive.slice(0, maxSlices - 1);
+  const otherCents = positive.slice(maxSlices - 1).reduce((sum, p) => sum + p.cents, 0);
+  return [...head, { id: "Other", cents: otherCents }];
+}
+
+/** Wedge path for one slice (fractions of a turn, clockwise from top). */
+export function slicePath(start: number, end: number, r = 28, cx = 32, cy = 32): string {
+  const point = (turn: number) => {
+    const angle = turn * 2 * Math.PI - Math.PI / 2;
+    return `${fmt(cx + r * Math.cos(angle))} ${fmt(cy + r * Math.sin(angle))}`;
+  };
+  if (end - start >= 1) {
+    // Full coin: one circle as a path so callers render uniformly.
+    return `M ${fmt(cx - r)} ${fmt(cy)} A ${r} ${r} 0 1 0 ${fmt(cx + r)} ${fmt(cy)} A ${r} ${r} 0 1 0 ${fmt(cx - r)} ${fmt(cy)} Z`;
+  }
+  const largeArc = end - start > 0.5 ? 1 : 0;
+  return `M ${fmt(cx)} ${fmt(cy)} L ${point(start)} A ${r} ${r} 0 ${largeArc} 1 ${point(end)} Z`;
+}
+
+export interface SegmentColor {
+  fill: string;
+  opacity: number;
+}
+
+const SEGMENT_BASE = ["#1CC29F", "#FF652F", "#9CA3AF", "#2E2E2E"];
+
+/**
+ * Segment colors from the brand palette only. The viewer is always
+ * ink; everyone else cycles teal -> orange -> gray -> ink, then the
+ * same cycle at lower opacity, so any participant count stays inside
+ * the palette. Legend chips use the same color + opacity.
+ */
+export function segmentColor(otherIndex: number, isMe: boolean): SegmentColor {
+  if (isMe) return { fill: "#2E2E2E", opacity: 1 };
+  const cycle = Math.floor(otherIndex / SEGMENT_BASE.length);
+  const opacity = cycle === 0 ? 1 : cycle === 1 ? 0.55 : 0.3;
+  return { fill: SEGMENT_BASE[otherIndex % SEGMENT_BASE.length], opacity };
+}
+
+/**
+ * Month-coin diameter: area proportional to the month's total
+ * (diameter grows with the square root), floored so a zero month is
+ * still a visible hollow coin. Exact amounts are labeled in text.
+ */
+export function monthCoinDiameter(
+  cents: number,
+  maxCents: number,
+  minDiameter = 20,
+  maxDiameter = 56,
+): number {
+  if (cents <= 0 || maxCents <= 0) return minDiameter;
+  const ratio = Math.min(1, cents / maxCents);
+  return minDiameter + (maxDiameter - minDiameter) * Math.sqrt(ratio);
+}
