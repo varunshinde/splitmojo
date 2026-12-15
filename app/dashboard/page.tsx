@@ -84,7 +84,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                 {invitedById && (
                   <form action={blockUserForm}>
                     <input type="hidden" name="friendId" value={invitedById} />
-                    <Button type="submit" variant="ghost" className="text-neutral-400 hover:text-red-600">Block inviter</Button>
+                    <Button type="submit" variant="ghost" className="text-red-600">Block inviter</Button>
                   </form>
                 )}
               </div>
@@ -129,7 +129,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           balances, groups and insights in the right column. On phones
           the columns stack in the same reading order. */}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
-        <div className="space-y-8">
+        <div className="min-w-0 space-y-8">
           <Card className="px-5 py-6">
             <SplitCoin owedCents={totals.youAreOwed} oweCents={totals.youOwe} currency={cur} />
           </Card>

@@ -20,6 +20,7 @@ import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { CoinDisc, MiniCoin } from "@/components/Coins";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
 import { coinFraction } from "@/lib/split-coin";
+import { groupCoinSubline } from "@/lib/group-subline";
 export const dynamic = "force-dynamic";
 
 export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; view?: string; notice?: string; error?: string }> }) {
@@ -126,6 +127,15 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     if (e.paidById === me.id) paidByMeInGroup += convertCurrency(e.amountInCents, e.currency, group.baseCurrency);
     const mine = e.splits.find((x) => x.userId === me.id);
     if (mine) myShareInGroup += convertCurrency(mine.amountOwedInCents, e.currency, group.baseCurrency);
+  }
+  // Confirmed settlements involving me, for the coin-card subline: the
+  // headline balance includes them, so the paid/share line must too.
+  let settlementsReceivedInGroup = 0;
+  let settlementsPaidInGroup = 0;
+  for (const s of group.settlements) {
+    if (s.status !== "CONFIRMED" && s.status !== "VOID_REQUESTED") continue;
+    if (s.toUserId === me.id) settlementsReceivedInGroup += s.amountInCents;
+    if (s.fromUserId === me.id) settlementsPaidInGroup += s.amountInCents;
   }
   const maxAbsMemberBalance = Math.max(0, ...memberBalanceRows.map((r) => Math.abs(r.value)));
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -328,7 +338,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       : `${formatMoney(-myBalance, group.baseCurrency)} you owe`}
                 </div>
                 <p className="mt-1 text-sm text-neutral-500">
-                  You paid {formatMoney(paidByMeInGroup, group.baseCurrency)} · your share was {formatMoney(myShareInGroup, group.baseCurrency)}
+                  {groupCoinSubline({ paidCents: paidByMeInGroup, shareCents: myShareInGroup, settlementsReceivedCents: settlementsReceivedInGroup, settlementsPaidCents: settlementsPaidInGroup, currency: group.baseCurrency })}
                 </p>
                 <p className="mt-1 text-[13px] text-neutral-400">Teal is what the settle plan pays you, orange is what it has you pay.</p>
               </div>
@@ -458,7 +468,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     <form action={voidSettlementForm}>
                       <input type="hidden" name="settlementId" value={s.id} />
                       <input type="hidden" name="back" value={`/groups/${id}?tab=balances`} />
-                      <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-400 hover:text-red-600">{s.status === "PENDING" ? "Cancel entry" : "Request void"}</Button>
+                      <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600">{s.status === "PENDING" ? "Cancel entry" : "Request void"}</Button>
                     </form>
                   )}
                   {s.status === "VOID_REQUESTED" && (s.fromUserId === me.id || s.toUserId === me.id) && s.voidRequestedById !== me.id && (
@@ -479,7 +489,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     <form action={rejectVoidSettlementForm}>
                       <input type="hidden" name="settlementId" value={s.id} />
                       <input type="hidden" name="back" value={`/groups/${id}?tab=balances`} />
-                      <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-400">Withdraw void request</Button>
+                      <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600">Withdraw void request</Button>
                     </form>
                   )}
                 </div>

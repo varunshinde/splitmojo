@@ -66,7 +66,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
               </form>
               <form action={blockUserForm}>
                 <input type="hidden" name="friendId" value={f.id} />
-                <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-400 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Block</Button>
+                <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Block</Button>
               </form>
             </div>
           ))}
@@ -89,7 +89,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
               </div>
               <form action={cancelFriendRequestForm}>
                 <input type="hidden" name="friendId" value={f.id} />
-                <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-400 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Cancel</Button>
+                <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Cancel</Button>
               </form>
             </div>
           ))}
@@ -125,11 +125,11 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                 <Link href={`/expenses/new?friend=${f.id}`}><Button variant="secondary" className="min-h-11 px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">+ Expense</Button></Link>
                 <form action={removeFriendForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-400 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
+                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
                 </form>
                 <form action={blockUserForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-400 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Block</Button>
+                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Block</Button>
                 </form>
               </div>
             );

@@ -49,7 +49,11 @@ export function AvatarFlow({
 }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
-      <Avatar name={fromAvatarName ?? fromName} seed={fromSeed} size={size} />
+      {/* On phones the name text carries direction; dropping the
+          from-avatar keeps names from truncating next to the action. */}
+      <span className="hidden sm:inline-flex">
+        <Avatar name={fromAvatarName ?? fromName} seed={fromSeed} size={size} />
+      </span>
       <DirectionArrow />
       <Avatar name={toAvatarName ?? toName} seed={toSeed} size={size} />
     </span>
@@ -201,23 +205,28 @@ export function SettleRow({
   tone: "owe" | "owed" | "neutral";
   action?: ReactNode;
 }) {
+  const amountClass = clsx(
+    "whitespace-nowrap text-base font-semibold tabular-nums",
+    tone === "owe" ? "text-owe" : tone === "owed" ? "text-brand" : "text-ink",
+  );
   return (
-    <div className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2 md:min-h-12">
-      <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} size="balance" />
-      <div className="min-w-0 flex-1 basis-32">
+    <div className="flex min-h-[52px] items-center gap-x-3 px-2 py-2 md:min-h-12">
+      <span className="sm:hidden">
+        <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} size="sm" />
+      </span>
+      <span className="hidden sm:inline-flex">
+        <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} size="balance" />
+      </span>
+      <div className="min-w-0 flex-1">
         <div className="truncate text-base font-medium text-ink">
           {fromName} <span aria-hidden="true">→</span> {toName}
         </div>
+        {/* Mobile: amount stacks under the name so the row stays one
+            compact line instead of wrapping the action cluster. */}
+        <div className={clsx(amountClass, "text-sm sm:hidden")}>{formatMoney(amountCents, currency)}</div>
       </div>
-      <div
-        className={clsx(
-          "shrink-0 text-base font-semibold tabular-nums",
-          tone === "owe" ? "text-owe" : tone === "owed" ? "text-brand" : "text-ink",
-        )}
-      >
-        {formatMoney(amountCents, currency)}
-      </div>
-      {action && <span className="ml-auto shrink-0">{action}</span>}
+      <div className={clsx(amountClass, "hidden shrink-0 sm:block")}>{formatMoney(amountCents, currency)}</div>
+      {action && <span className="ml-auto shrink-0 sm:ml-0">{action}</span>}
     </div>
   );
 }

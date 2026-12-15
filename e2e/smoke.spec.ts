@@ -325,3 +325,38 @@ test("scan placement: action cluster on dashboard, group, and friend; banner gon
 
   await context.close();
 });
+
+test("ux-audit regressions: no mobile horizontal overflow, compact settle rows", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+  const page = await context.newPage();
+
+  // #60: group page (long contextual Scan/Add labels) must not overflow.
+  await page.goto(`/groups/${state.groupId}`);
+  const groupOverflow = await page.evaluate(() => {
+    const de = document.documentElement;
+    return { clientW: de.clientWidth, scrollW: de.scrollWidth };
+  });
+  expect(groupOverflow.scrollW).toBeLessThanOrEqual(groupOverflow.clientW + 1);
+
+  // #62: dashboard settle rows stay compact (no two-line wrap) and the
+  // page does not overflow horizontally.
+  await page.goto("/dashboard");
+  const dash = await page.evaluate(() => {
+    const de = document.documentElement;
+    const section = document.querySelector('section[aria-label="Needs attention"]');
+    const rowHeights = section
+      ? [...section.querySelectorAll("a,button")]
+          .filter((el) => el.textContent?.includes("Settle up"))
+          .map((el) => Math.round(el.closest("div")?.parentElement?.getBoundingClientRect().height ?? 0))
+      : [];
+    const block = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Block inviter");
+    return { clientW: de.clientWidth, scrollW: de.scrollWidth, rowHeights, blockClass: block?.className ?? null };
+  });
+  expect(dash.scrollW).toBeLessThanOrEqual(dash.clientW + 1);
+  for (const h of dash.rowHeights) expect(h).toBeLessThanOrEqual(80);
+  // #63: Block inviter never renders in disabled-looking neutral-400.
+  if (dash.blockClass) expect(dash.blockClass).not.toContain("text-neutral-400");
+
+  await context.close();
+});

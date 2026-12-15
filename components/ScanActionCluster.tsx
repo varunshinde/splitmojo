@@ -20,7 +20,7 @@ function PlusIcon({ className = "h-6 w-6" }: { className?: string }) {
 }
 
 const doorClass =
-  "flex min-h-[72px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-3 py-3 text-center transition duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.98]";
+  "flex min-h-[72px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-3 py-3 text-center transition duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.98]";
 
 export function ScanActionCluster({
   scanLabel = "Scan a receipt",
@@ -52,7 +52,7 @@ export function ScanActionCluster({
       >
         <CameraIcon className="h-6 w-6" />
         <span className="w-full truncate text-[15px] font-bold leading-tight">{scanLabel}</span>
-        <span className="text-xs text-white/85">{scanSublabel}</span>
+        <span className="w-full truncate text-xs text-white/85">{scanSublabel}</span>
       </ScanReceiptButton>
       <Link
         href={addHref}
@@ -61,7 +61,7 @@ export function ScanActionCluster({
       >
         <PlusIcon />
         <span className="w-full truncate text-[15px] font-bold leading-tight">{addLabel}</span>
-        <span className="text-xs text-white/75">{addSublabel}</span>
+        <span className="w-full truncate text-xs text-white/75">{addSublabel}</span>
       </Link>
     </div>
   );

@@ -181,7 +181,7 @@ export function DemoPlayground() {
           </div>
         </div>
         <span className="rounded-full bg-owe/10 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-owe">Live demo</span>
-        <button type="button" onClick={resetDemo} className="ml-auto text-sm font-medium text-neutral-400 hover:text-brand">Reset demo</button>
+        <button type="button" onClick={resetDemo} className="ml-auto text-sm font-medium text-neutral-600 hover:text-brand">Reset demo</button>
       </div>
 
       {/* Tabs */}
