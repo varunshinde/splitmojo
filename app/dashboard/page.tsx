@@ -7,7 +7,8 @@ import { formatMoney } from "@/lib/format";
 import { myShareEntries, summarizeInsights } from "@/lib/insights";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card } from "@/components/ui/ui";
-import { BalanceHero, BalanceRow, SettleRow } from "@/components/BalanceViz";
+import { BalanceRow, SettleRow } from "@/components/BalanceViz";
+import { SplitCoin } from "@/components/SplitCoin";
 import { CameraIcon, ScanReceiptButton } from "@/components/ScanReceipt";
 import { flashText } from "@/lib/flash";
 import { settleQueue } from "@/lib/balance-viz";
@@ -124,9 +125,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </Card>
       )}
 
-      {!isNewUser && (
-        <>
-          <BalanceHero totalCents={totals.total} youOweCents={totals.youOwe} youAreOwedCents={totals.youAreOwed} currency={cur} />
+      {/* Split Coin hero + settle queue in a left rail on desktop;
+          balances, groups and insights in the right column. On phones
+          the columns stack in the same reading order. */}
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
+        <div className="space-y-8">
+          <Card className="px-5 py-6">
+            <SplitCoin owedCents={totals.youAreOwed} oweCents={totals.youOwe} currency={cur} />
+          </Card>
 
           {queue.length > 0 && (
             <section aria-label="Needs attention">
@@ -157,7 +163,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </div>
             </section>
           )}
+        </div>
 
+        <div className="min-w-0 space-y-8">
+          {!isNewUser && (
           <section aria-label="Balances">
             <h2 className="mb-1 text-lg font-semibold">Balances</h2>
             {balanceRows.length === 0 ? (
@@ -189,8 +198,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </p>
             )}
           </section>
-        </>
-      )}
+          )}
 
       {isNewUser && (
         <Card className="p-6">
@@ -271,6 +279,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
         </section>
       )}
+        </div>
+      </div>
     </div>
   );
 }

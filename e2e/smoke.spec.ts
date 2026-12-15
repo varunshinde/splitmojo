@@ -169,6 +169,9 @@ test("global search overlay: pill and Cmd+K find the group, Enter opens it", asy
   const page = await context.newPage();
   await page.goto("/dashboard");
 
+  // Split Coin hero announces the position in words.
+  await expect(page.getByRole("img", { name: /overall|All settled/ })).toBeVisible();
+
   // Header pill opens the overlay; typing finds the group by name.
   await page.getByRole("button", { name: "Search friends, groups, and expenses" }).click();
   const input = page.getByRole("combobox", { name: "Search friends, groups, and expenses" });
