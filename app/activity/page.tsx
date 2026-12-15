@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CoinDisc } from "@/components/Coins";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getMyExpenses, getMySettlements } from "@/lib/data";
@@ -50,9 +51,12 @@ export default async function ActivityPage() {
     <div className="mx-auto max-w-[60rem] space-y-6">
       <h1 className="text-2xl font-bold">Activity</h1>
       {feed.length === 0 ? (
-        <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">
-          No activity yet. <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link>
-        </p>
+        <div className="flex items-center gap-4 rounded-2xl bg-white px-4 py-4">
+          <CoinDisc fraction={null} size={46} ariaLabel="Settled coin: no activity yet." />
+          <p className="text-sm text-neutral-500">
+            No activity yet. <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link> to start your first coin.
+          </p>
+        </div>
       ) : (
         <Card className="divide-y divide-neutral-100 p-2">
           {feed.map((item) => item.kind === "expense" ? (

@@ -37,11 +37,11 @@ export function CardSkeleton({ className, children }: { className?: string; chil
   return <div className={clsx("rounded-2xl border border-neutral-200/80 bg-white p-4", className)}>{children}</div>;
 }
 
-/** Avatar + two text lines + right-aligned amount, like the person/expense rows. */
-export function RowSkeleton({ className }: { className?: string }) {
+/** Avatar/coin + two text lines + right-aligned amount, like the person/expense rows. */
+export function RowSkeleton({ className, coin = false }: { className?: string; coin?: boolean }) {
   return (
     <div className={clsx("flex min-h-[52px] items-center gap-3 px-2 py-2 md:min-h-12", className)}>
-      <Block className="h-9 w-9 shrink-0 rounded-full" />
+      <Block className={coin ? "h-[46px] w-[46px] shrink-0 rounded-full" : "h-9 w-9 shrink-0 rounded-full"} />
       <div className="min-w-0 flex-1 space-y-1.5">
         <Block className="h-4 w-2/5" />
         <Block className="h-3 w-1/4" />
@@ -52,7 +52,7 @@ export function RowSkeleton({ className }: { className?: string }) {
 }
 
 /** Card containing divided rows, like the list cards (divide-y p-2). */
-export function ListCardSkeleton({ rows = 4, heading = false }: { rows?: number; heading?: boolean }) {
+export function ListCardSkeleton({ rows = 4, heading = false, coinRows = false }: { rows?: number; heading?: boolean; coinRows?: boolean }) {
   return (
     <CardSkeleton className="divide-y divide-neutral-100 p-2">
       {heading && (
@@ -61,7 +61,7 @@ export function ListCardSkeleton({ rows = 4, heading = false }: { rows?: number;
         </div>
       )}
       {Array.from({ length: rows }, (_, i) => (
-        <RowSkeleton key={i} />
+        <RowSkeleton key={i} coin={coinRows} />
       ))}
     </CardSkeleton>
   );

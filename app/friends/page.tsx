@@ -7,6 +7,7 @@ import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { formatMoney } from "@/lib/format";
 import { acceptFriendForm, addFriendForm, blockUserForm, cancelFriendRequestForm, declineFriendForm, removeFriendForm } from "../actions";
 import { Avatar } from "@/components/Avatar";
+import { CoinDisc, MiniCoin } from "@/components/Coins";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
 
@@ -26,9 +27,13 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
     expensesRaw.map((e) => expenseToCurrency(e, cur)),
     settlementsRaw.map((s) => settlementToCurrency(s, cur)),
   );
+  const maxAbsNet = Math.max(0, ...[...nets.values()].map((v) => Math.abs(v)));
   return (
     <div className="mx-auto max-w-[60rem] space-y-6">
-      <h1 className="text-2xl font-bold">Friends</h1>
+      <div>
+        <h1 className="text-2xl font-bold">Friends</h1>
+        <p className="mt-1 text-sm text-neutral-500">Every balance is a coin — it tilts teal when they owe you, orange when you owe them. Bigger tilt, bigger balance.</p>
+      </div>
       {flashText(sp.error, "error") && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
       {flashText(sp.notice, "notice") && <div className="rounded-xl border border-brand/30 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
 
@@ -92,14 +97,21 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
       )}
 
       {friends.length === 0 ? (
-        <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">No friends yet. Add one by email above.</p>
+        <div className="flex items-center gap-4 rounded-2xl bg-white px-4 py-4">
+          <CoinDisc fraction={null} size={46} ariaLabel="Settled coin: no friends yet." />
+          <p className="text-sm text-neutral-500">No friends yet. Add one by email above — your first shared expense starts your first coin.</p>
+        </div>
       ) : (
         <Card className="divide-y divide-neutral-100 p-2">
           {[...friends].sort((a, b) => Math.abs(nets.get(b.id) ?? 0) - Math.abs(nets.get(a.id) ?? 0)).map((f) => {
             const net = nets.get(f.id) ?? 0;
             return (
               <div key={f.id} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
-                <Avatar name={f.name} seed={f.email} size="balance" />
+                <MiniCoin
+                  netCents={net}
+                  maxAbsCents={maxAbsNet}
+                  ariaLabel={net === 0 ? `${f.name}: settled up.` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}.` : `You owe ${f.name} ${formatMoney(-net, cur)}.`}
+                />
                 <div className="min-w-0 flex-1 basis-40">
                   <Link href={`/friends/${f.id}`} className="block truncate text-base font-medium hover:text-brand">{f.name}</Link>
                   <div className="truncate text-[13px] text-neutral-500">{f.email}{f.isPlaceholder ? " · invited, not signed up yet" : ""}</div>

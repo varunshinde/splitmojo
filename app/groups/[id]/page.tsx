@@ -17,6 +17,8 @@ import { InviteMembersForm } from "@/components/GroupInviteForms";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card } from "@/components/ui/ui";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
+import { CoinDisc, MiniCoin } from "@/components/Coins";
+import { coinFraction } from "@/lib/split-coin";
 export const dynamic = "force-dynamic";
 
 export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; view?: string; notice?: string; error?: string }> }) {
@@ -111,6 +113,20 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       </Link>
     ) : undefined;
 
+  // Group coin: dashboard convention within this group — teal is what
+  // the settle plan pays you, orange is what it has you pay. Paid/share
+  // line is gross expense coverage in the base currency.
+  const owedToMeInGroup = debts.filter((d) => d.to === me.id).reduce((sum, d) => sum + d.amountInCents, 0);
+  const iOweInGroup = debts.filter((d) => d.from === me.id).reduce((sum, d) => sum + d.amountInCents, 0);
+  let paidByMeInGroup = 0;
+  let myShareInGroup = 0;
+  for (const e of group.expenses) {
+    if (e.voidedAt) continue;
+    if (e.paidById === me.id) paidByMeInGroup += convertCurrency(e.amountInCents, e.currency, group.baseCurrency);
+    const mine = e.splits.find((x) => x.userId === me.id);
+    if (mine) myShareInGroup += convertCurrency(mine.amountOwedInCents, e.currency, group.baseCurrency);
+  }
+  const maxAbsMemberBalance = Math.max(0, ...memberBalanceRows.map((r) => Math.abs(r.value)));
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const byMonthMap = new Map<string, number>();
   const byCatMap = new Map<string, number>();
@@ -279,6 +295,78 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
 
       {tab === "balances" && (
         <div className="space-y-8">
+          <Card className="px-5 py-5">
+            <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
+              <CoinDisc
+                fraction={coinFraction(owedToMeInGroup, iOweInGroup)}
+                size={128}
+                ariaLabel={
+                  myBalance === 0
+                    ? `You're settled up in ${group.name}.`
+                    : myBalance > 0
+                      ? `You're owed ${formatMoney(myBalance, group.baseCurrency)} in ${group.name}.`
+                      : `You owe ${formatMoney(-myBalance, group.baseCurrency)} in ${group.name}.`
+                }
+              >
+                <div className="rounded-full border border-neutral-200 bg-white px-3 py-1 shadow-md">
+                  {myBalance === 0 ? (
+                    <span className="text-[13px] font-bold text-ink">All settled</span>
+                  ) : (
+                    <span className={`text-[15px] font-bold tabular-nums ${myBalance > 0 ? "text-brand" : "text-owe"}`}>
+                      {myBalance > 0 ? "+" : "−"}{formatMoney(Math.abs(myBalance), group.baseCurrency)}
+                    </span>
+                  )}
+                </div>
+              </CoinDisc>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold uppercase tracking-widest text-neutral-400">Your share of {group.name}</div>
+                <div className={`mt-1 text-2xl font-semibold tracking-tight tabular-nums ${myBalance > 0 ? "text-brand" : myBalance < 0 ? "text-owe" : "text-ink"}`}>
+                  {myBalance === 0
+                    ? "You're settled up"
+                    : myBalance > 0
+                      ? `${formatMoney(myBalance, group.baseCurrency)} owed to you`
+                      : `${formatMoney(-myBalance, group.baseCurrency)} you owe`}
+                </div>
+                <p className="mt-1 text-sm text-neutral-500">
+                  You paid {formatMoney(paidByMeInGroup, group.baseCurrency)} · your share was {formatMoney(myShareInGroup, group.baseCurrency)}
+                </p>
+                <p className="mt-1 text-[13px] text-neutral-400">Teal is what the settle plan pays you, orange is what it has you pay.</p>
+              </div>
+            </div>
+            <div className="mt-5 border-t border-neutral-100 pt-4">
+              <div className="mb-3 text-xs font-bold uppercase tracking-widest text-neutral-400">Everyone&rsquo;s coin</div>
+              <div className="flex flex-wrap gap-x-5 gap-y-4">
+                {memberBalanceRows.map(({ uid, value }) => (
+                  <div key={uid} className="flex w-16 flex-col items-center text-center">
+                    <MiniCoin
+                      netCents={value}
+                      maxAbsCents={maxAbsMemberBalance}
+                      size={52}
+                      ariaLabel={
+                        value === 0
+                          ? `${uid === me.id ? "You are" : `${nameOf(uid)} is`} settled up in ${group.name}.`
+                          : value > 0
+                            ? `${uid === me.id ? "You get" : `${nameOf(uid)} gets`} back ${formatMoney(value, group.baseCurrency)} in ${group.name}.`
+                            : `${uid === me.id ? "You owe" : `${nameOf(uid)} owes`} ${formatMoney(-value, group.baseCurrency)} in ${group.name}.`
+                      }
+                    />
+                    <div className="mt-1.5 w-full truncate text-xs font-semibold">{uid === me.id ? "You" : nameOf(uid)}</div>
+                    <div className={`text-xs font-bold tabular-nums ${value > 0 ? "text-brand" : value < 0 ? "text-owe" : "text-neutral-400"}`}>
+                      {value === 0 ? "settled" : `${value > 0 ? "+" : "−"}${formatMoney(Math.abs(value), group.baseCurrency)}`}
+                    </div>
+                  </div>
+                ))}
+                {group.members.filter((m) => m.status === "INVITED").map((m) => (
+                  <div key={m.userId} className="flex w-16 flex-col items-center text-center opacity-70">
+                    <CoinDisc fraction={null} size={52} ariaLabel={`${m.user.email}: invitation pending.`} />
+                    <div className="mt-1.5 w-full truncate text-xs font-semibold">{m.user.email}</div>
+                    <div className="text-xs font-bold text-neutral-400">invited</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Card>
+
           <section aria-label="Simplest way to settle">
             <h2 className="text-lg font-semibold">Simplest way to settle</h2>
             <p className="mb-2 text-sm text-neutral-500">Fewer payments — everyone&rsquo;s total stays the same.</p>

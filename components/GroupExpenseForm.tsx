@@ -6,6 +6,8 @@ import { CategorySelect } from "./CategorySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
 import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
 import { Button, Input, Label, selectClass } from "./ui/ui";
+import { SplitCoinPreview } from "./SplitCoinPreview";
+import { splitPreview } from "@/lib/split-preview";
 
 export interface GroupExpenseMember {
   id: string;
@@ -41,6 +43,18 @@ export function GroupExpenseForm({
   const values = mode === "exact" ? exactValues : mode === "percentage" ? percentageValues : shareValues;
   const setValues = mode === "exact" ? setExactValues : mode === "percentage" ? setPercentageValues : setShareValues;
   const validationError = splitValidationError({ amountCents, mode, participantIds, values });
+  const previewById = new Map(
+    splitPreview({ amountCents, mode, participantIds, values }).shares.map((share) => [
+      share.userId,
+      share.amountOwedInCents,
+    ]),
+  );
+  const coinShares = participantIds.map((id) => ({
+    id,
+    name: id === meId ? "You" : people.find((p) => p.id === id)?.name ?? "Someone",
+    cents: previewById.get(id) ?? 0,
+    isMe: id === meId,
+  }));
 
   return (
     <form action={addGroupExpenseForm} className="space-y-4">
@@ -101,6 +115,7 @@ export function GroupExpenseForm({
         </div>
       </div>
 
+      <SplitCoinPreview shares={coinShares} amountCents={amountCents} currency={currency || baseCurrency} />
       <ParticipantPicker
         label="Split between"
         people={people}

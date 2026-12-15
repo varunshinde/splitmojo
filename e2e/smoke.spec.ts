@@ -158,6 +158,9 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   await pageA.goto(`/groups/${groupId}`);
   await expect(pageA.getByText(new RegExp(`You.re settled up in ${state.groupName}`))).toBeVisible();
   await expect(pageA.getByText("All settled up in this group.")).toBeVisible();
+  // Split Coin theme: group coin + everyone's mini coins announce in words.
+  await expect(pageA.getByRole("img", { name: `You're settled up in ${state.groupName}.` })).toBeVisible();
+  await expect(pageA.getByText("Everyone’s coin")).toBeVisible();
   await expect(pageA.locator('section[aria-label="Everyone"]').getByText("owes", { exact: true })).toHaveCount(0);
 
   await contextA.close();
@@ -262,4 +265,31 @@ test("scan flow: header menu scan reads a receipt into item rows; exact split sh
   await expect(page.getByText(state.nameB, { exact: false }).first()).toBeVisible();
 
   await contextA.close();
+});
+
+test("split coin theme: friends mini coins, insights coins, split preview coin", async ({ browser }) => {
+  const context = await authedContext(browser, state.tokenA);
+  const page = await context.newPage();
+
+  // Friends list: the settled friend carries a gray mini coin in words.
+  await page.goto("/friends");
+  await expect(page.getByRole("img", { name: new RegExp(`${state.nameB}: settled up`) })).toBeVisible();
+
+  // Friend page: pair coin hero announces the settled position.
+  await page.goto(`/friends/${state.userBId}`);
+  await expect(page.getByRole("img", { name: new RegExp(`Settled up with ${state.nameB}`) })).toBeVisible();
+
+  // Insights: category coin and month coins announce their numbers.
+  await page.goto("/insights");
+  await expect(page.getByRole("img", { name: /Spending by category:/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /Monthly spending:/ })).toBeVisible();
+  await expect(page.getByText("Six months of coins")).toBeVisible();
+
+  // Add expense: typing an amount splits the preview coin live.
+  await page.goto("/expenses/new");
+  await page.getByLabel("Amount", { exact: true }).fill("30");
+  await expect(page.getByRole("img", { name: /Split preview:/ })).toBeVisible();
+  await expect(page.getByText("How it splits")).toBeVisible();
+
+  await context.close();
 });

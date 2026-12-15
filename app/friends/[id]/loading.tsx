@@ -11,20 +11,15 @@ export default function FriendLoading() {
         </div>
         <Block className="hidden h-9 w-32 shrink-0 rounded-lg sm:block" />
       </div>
-      {/* Directional balance hero */}
+      {/* Pair-coin balance hero */}
       <CardSkeleton className="px-5 py-5">
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Block className="h-12 w-12 rounded-full" />
-            <Block className="h-4 w-4" />
-            <Block className="h-12 w-12 rounded-full" />
+        <div className="flex flex-col items-center gap-5 md:flex-row">
+          <Block className="h-[190px] w-[190px] shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Block className="mx-auto h-10 w-64 max-w-full md:mx-0" />
+            <Block className="mx-auto h-3 w-80 max-w-full md:mx-0" />
+            <Block className="mx-auto h-4 w-56 max-w-full md:mx-0" />
           </div>
-          <div className="min-w-0 flex-1 basis-48 space-y-2">
-            <Block className="h-4 w-32" />
-            <Block className="h-10 w-44 max-w-full" />
-            <Block className="h-3 w-64 max-w-full" />
-          </div>
-          <Block className="hidden h-11 w-56 shrink-0 rounded-lg md:block" />
         </div>
       </CardSkeleton>
       {/* Running-balance ledger */}
