@@ -323,14 +323,14 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 <form action={voidSettlementForm} className="mt-1.5">
                   <input type="hidden" name="settlementId" value={h.settlement.id} />
                   <input type="hidden" name="back" value={`/friends/${friendId}`} />
-                  <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-400 hover:text-red-600">Cancel entry</Button>
+                  <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600">Cancel entry</Button>
                 </form>
               )}
               {h.settlement.status === "CONFIRMED" && (
                 <form action={voidSettlementForm} className="mt-1.5">
                   <input type="hidden" name="settlementId" value={h.settlement.id} />
                   <input type="hidden" name="back" value={`/friends/${friendId}`} />
-                  <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-400 hover:text-red-600">Request void</Button>
+                  <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600">Request void</Button>
                 </form>
               )}
               {h.settlement.status === "VOID_REQUESTED" && h.settlement.voidRequestedById !== me.id && (
@@ -354,7 +354,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   <form action={rejectVoidSettlementForm}>
                     <input type="hidden" name="settlementId" value={h.settlement.id} />
                     <input type="hidden" name="back" value={`/friends/${friendId}`} />
-                    <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-400">Withdraw request</Button>
+                    <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600">Withdraw request</Button>
                   </form>
                 </div>
               )}
