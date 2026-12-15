@@ -14,6 +14,10 @@ export default function DashboardLoading() {
               <Block className="mt-2 h-3 w-52 max-w-full" />
             </div>
           </CardSkeleton>
+          <div className="flex gap-2.5" aria-hidden="true">
+            <Block className="min-h-[72px] flex-1 rounded-2xl" />
+            <Block className="min-h-[72px] flex-1 rounded-2xl" />
+          </div>
           <div>
             <HeadingSkeleton className="mb-1 w-36" />
             <CardSkeleton className="divide-y divide-neutral-100 p-2">

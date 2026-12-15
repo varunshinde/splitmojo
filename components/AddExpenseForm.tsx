@@ -41,20 +41,26 @@ interface Person { id: string; name: string; email?: string; isPlaceholder?: boo
 interface GroupOpt { id: string; name: string; baseCurrency: string; members: Person[] }
 
 export function AddExpenseForm({
-  me, friends, groups, preselectedFriendId,
+  me, friends, groups, preselectedFriendId, preselectedGroupId,
 }: {
   me: Person & { defaultCurrency?: string };
   friends: Person[];
   groups: GroupOpt[];
   preselectedFriendId?: string;
+  /** Contextual entry (group page scan/add pair): open in group
+   *  context with this group chosen. */
+  preselectedGroupId?: string;
 }) {
-  const [context, setContext] = useState<"friends" | "group">("friends");
-  const [groupId, setGroupId] = useState(groups[0]?.id ?? "");
+  const preselectedGroup = preselectedGroupId
+    ? groups.find((g) => g.id === preselectedGroupId)
+    : undefined;
+  const [context, setContext] = useState<"friends" | "group">(preselectedGroup ? "group" : "friends");
+  const [groupId, setGroupId] = useState(preselectedGroup?.id ?? groups[0]?.id ?? "");
   const [friendParticipantIds, setFriendParticipantIds] = useState<string[]>(
     preselectedFriendId ? [me.id, preselectedFriendId] : [me.id],
   );
   const [groupParticipantIds, setGroupParticipantIds] = useState<string[]>(
-    () => groups[0]?.members.map((member) => member.id) ?? [],
+    () => (preselectedGroup ?? groups[0])?.members.map((member) => member.id) ?? [],
   );
   const [paidById, setPaidById] = useState(me.id);
   const [mode, setMode] = useState<SplitMode>("equal");
@@ -84,7 +90,7 @@ export function AddExpenseForm({
     setUseItemSplit(next.parsed.items.length > 0);
   }
 
-  // Pick up a scan started from the tab bar / header / dashboard banner.
+  // Pick up a scan started from the tab bar / header / action cluster.
   useEffect(() => {
     const pending = takePendingScan();
     if (pending) applyScan(pending);

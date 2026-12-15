@@ -18,6 +18,7 @@ import { Avatar } from "@/components/Avatar";
 import { Button, Card } from "@/components/ui/ui";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { CoinDisc, MiniCoin } from "@/components/Coins";
+import { ScanActionCluster } from "@/components/ScanActionCluster";
 import { coinFraction } from "@/lib/split-coin";
 export const dynamic = "force-dynamic";
 
@@ -192,7 +193,6 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
           </p>
           <p className="text-[13px] text-neutral-400">Base currency {group.baseCurrency}</p>
         </div>
-        <Link href={`/groups/${id}?tab=expenses`}><Button>+ Add expense</Button></Link>
       </div>
       {flashText(sp.notice, "notice") && <div className="rounded-xl border border-brand/30 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
       {flashText(sp.error, "error") && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
@@ -366,6 +366,15 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
               </div>
             </div>
           </Card>
+
+          <ScanActionCluster
+            scanLabel={`Scan into ${group.name}`}
+            scanAriaLabel={`Scan a receipt into ${group.name}`}
+            scanDestination={`/expenses/new?scan=1&group=${id}`}
+            addLabel={`Add to ${group.name}`}
+            addAriaLabel={`Add an expense to ${group.name}`}
+            addHref={`/expenses/new?group=${id}`}
+          />
 
           <section aria-label="Simplest way to settle">
             <h2 className="text-lg font-semibold">Simplest way to settle</h2>

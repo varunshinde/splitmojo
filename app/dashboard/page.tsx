@@ -9,7 +9,7 @@ import { Avatar } from "@/components/Avatar";
 import { Button, Card } from "@/components/ui/ui";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { SplitCoin } from "@/components/SplitCoin";
-import { CameraIcon, ScanReceiptButton } from "@/components/ScanReceipt";
+import { ScanActionCluster } from "@/components/ScanActionCluster";
 import { flashText } from "@/lib/flash";
 import { settleQueue } from "@/lib/balance-viz";
 import { acceptFriendForm, acceptGroupInviteForm, blockUserForm, declineFriendForm, declineGroupInviteForm } from "../actions";
@@ -134,6 +134,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <SplitCoin owedCents={totals.youAreOwed} oweCents={totals.youOwe} currency={cur} />
           </Card>
 
+          {/* One action cluster, two equal doors — scan is one tap
+              from the top of the dashboard, no banner card below. */}
+          <ScanActionCluster />
+
           {queue.length > 0 && (
             <section aria-label="Needs attention">
               <h2 className="mb-1 text-lg font-semibold">Needs attention</h2>
@@ -248,16 +252,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         )}
       </section>
 
-      {!isNewUser && (
-        <ScanReceiptButton className="flex w-full items-center gap-3 rounded-2xl bg-white px-4 py-3 text-left transition duration-150 hover:bg-brand-light/50 active:scale-[0.99]">
-          <CameraIcon className="h-7 w-7 shrink-0 text-brand-dark" />
-          <span className="min-w-0 flex-1">
-            <strong className="block text-base">Scan a receipt</strong>
-            <span className="block text-[13px] text-neutral-500">Start an expense from a photo. Scanning runs on your device.</span>
-          </span>
-          <span className="shrink-0 text-sm font-semibold text-brand-dark">Scan</span>
-        </ScanReceiptButton>
-      )}
 
       {!isNewUser && (
         <section aria-label="Your spending" className="rounded-2xl bg-white px-5 py-5">
