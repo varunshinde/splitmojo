@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getMyExpenses } from "@/lib/data";
 import { formatCompactAmount, formatMoney } from "@/lib/format";
-import { myShareEntries, parseInsightsPeriod, summarizeInsights, type InsightsPeriod } from "@/lib/insights";
+import { myShareEntries, parseInsightsPeriod, summarizeInsights, trendMonthSelected, type InsightsPeriod } from "@/lib/insights";
 import { SegmentedCoin, type SegmentedSlice } from "@/components/Coins";
 import { coinSlices, collapseSlices, monthCoinDiameter } from "@/lib/split-coin";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
@@ -53,29 +53,43 @@ export default async function InsightsPage({
   // empty period must not hide it when there is history to show (#110).
   // A brand-new user with no history keeps the clean empty card only.
   const hasTrendHistory = summary.monthlyTrend.some((month) => month.cents > 0);
+  const selectedTrendMonth = summary.monthlyTrend.find((_, index) =>
+    trendMonthSelected(period, index, summary.monthlyTrend.length),
+  );
   const monthlyTrendSection = (
     <section aria-label="Monthly trend">
       <h2 className="mb-1 text-lg font-semibold">Six months of coins</h2>
-      <p className="mb-3 text-sm text-neutral-500">Coin size is the month&rsquo;s spending. The solid coin is this month.<span className="sm:hidden"> Amounts in {currency}, rounded.</span></p>
+      <p className="mb-3 text-sm text-neutral-500">
+        Coin size is the month&rsquo;s spending.{" "}
+        {selectedTrendMonth
+          ? `The solid coin is ${selectedTrendMonth.label}, the month you are viewing.`
+          : "All six coins are the months you are viewing; newer months are darker."}
+        <span className="sm:hidden"> Amounts in {currency}, rounded.</span>
+      </p>
       <Card className="px-5 py-5">
         <div
           className="flex items-end justify-between gap-2"
           role="img"
           aria-label={`Monthly spending: ${summary.monthlyTrend
-            .map((month) => `${month.label} ${formatMoney(month.cents, currency)}`)
+            .map(
+              (month, index) =>
+                `${month.label}${trendMonthSelected(period, index, summary.monthlyTrend.length) ? " (selected period)" : ""} ${formatMoney(month.cents, currency)}`,
+            )
             .join(", ")}.`}
         >
           {summary.monthlyTrend.map((month, index) => {
             const diameter = monthCoinDiameter(month.cents, maxMonthCents);
-            const opacity = month.isCurrent ? 1 : 0.3 + index * 0.11;
+            const selected = trendMonthSelected(period, index, summary.monthlyTrend.length);
+            const opacity = selected ? 1 : 0.3 + index * 0.11;
             return (
-              <div key={month.key} className="flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${month.label}: ${formatMoney(month.cents, currency)}`}>
+              <div key={month.key} data-selected={selected || undefined} className="flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${month.label}: ${formatMoney(month.cents, currency)}`}>
                 <svg
                   viewBox="0 0 64 64"
                   aria-hidden="true"
                   style={{ width: diameter, height: diameter }}
                 >
                   <circle cx="32" cy="32" r="28" fill={month.cents > 0 ? "#FF652F" : "#D4D4D4"} fillOpacity={month.cents > 0 ? opacity : 1} />
+                  {selected && <circle cx="32" cy="32" r="30.5" fill="none" stroke="#2E2E2E" strokeWidth="2.5" />}
                   <path
                     d="M 32 4 C 46 18 18 25 32 32 C 46 39 18 46 32 60"
                     fill="none"
@@ -84,7 +98,7 @@ export default async function InsightsPage({
                     opacity={month.cents > 0 ? 0.85 : 1}
                   />
                 </svg>
-                <div className={`text-xs ${month.isCurrent ? "font-bold text-ink" : "font-medium text-neutral-500"}`}>
+                <div className={`text-xs ${selected ? "font-bold text-ink" : "font-medium text-neutral-500"}`}>
                   <span className="sm:hidden">{month.shortLabel.slice(0, 1)}</span>
                   <span className="hidden sm:inline">{month.shortLabel}</span>
                 </div>

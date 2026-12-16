@@ -156,6 +156,18 @@ export function summarizeInsights(
   };
 }
 
+/**
+ * Which trend month the selected period is viewing (#111): the last
+ * coin for this month, the second-to-last for last month, and none
+ * for 6 months — that period is the whole trend, so no single month
+ * is crowned.
+ */
+export function trendMonthSelected(period: InsightsPeriod, index: number, trendLength: number): boolean {
+  if (period === "this-month") return index === trendLength - 1;
+  if (period === "last-month") return index === trendLength - 2;
+  return false;
+}
+
 export function parseInsightsPeriod(value: string | undefined): InsightsPeriod {
   return value === "last-month" || value === "6-months" ? value : "this-month";
 }
