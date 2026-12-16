@@ -126,8 +126,8 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                   </span>
                   {net !== 0 && <span className="block text-[13px] text-neutral-500">{net > 0 ? "owes you" : "you owe"}</span>}
                 </span>
-                <div className="col-span-3 flex items-center gap-1 pl-[3.625rem] md:contents">
-                <Link href={`/expenses/new?friend=${f.id}`}><Button variant="secondary" className="min-h-11 px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">+ Expense</Button></Link>
+                <div className="col-span-3 flex flex-nowrap items-center gap-1 pl-[3.625rem] [&>*]:shrink-0 md:contents">
+                <Link href={`/expenses/new?friend=${f.id}`}><Button variant="secondary" className="min-h-11 whitespace-nowrap px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">+ Expense</Button></Link>
                 <form action={removeFriendForm}>
                   <input type="hidden" name="friendId" value={f.id} />
                   <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Remove ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Your expenses, history, and balance stay as they are — nothing is settled or deleted — but ${f.name} leaves your friends list, and you can't split new expenses until you re-add them and they accept.`}>Remove</ConfirmButton>

@@ -379,7 +379,8 @@ test("ux-audit regressions 2: self-email, guarded destructive taps, settlement a
     return btns.map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent?.trim(), x: Math.round(r.x), y: Math.round(r.y), h: Math.round(r.height) }; });
   });
   expect(row).toHaveLength(3);
-  expect(new Set(row.map((b) => b.y)).size).toBe(1);
+  expect(Math.max(...row.map((b) => b.y)) - Math.min(...row.map((b) => b.y))).toBeLessThanOrEqual(2);
+  expect(row.map((b) => b.x)).toEqual([...row.map((b) => b.x)].sort((a, b) => a - b));
   for (const b of row) expect(b.h).toBeGreaterThanOrEqual(44);
 
   // #67: Remove asks first, naming the friend; dismissing keeps them.
