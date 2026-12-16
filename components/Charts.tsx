@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatMoney } from "@/lib/format";
+import { formatCompactAmount, formatMoney } from "@/lib/format";
 import type { MonthAmount, RankedAmount } from "@/lib/insights";
 
 // Calm analysis primitives: one hue, direct labels, no legends, no
@@ -16,7 +16,7 @@ function RankedRow({ item, currency, topCents }: { item: RankedAmount; currency:
         <span aria-hidden="true" className="h-2 w-2 shrink-0 translate-y-[-1px] rounded-full bg-brand" />
         <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">{item.name}</span>
         <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">{item.percent}%</span>
-        <span className="w-24 shrink-0 text-right text-[15px] font-semibold tabular-nums text-ink">
+        <span className="w-28 shrink-0 whitespace-nowrap text-right text-[15px] font-semibold tabular-nums text-ink">
           {formatMoney(item.cents, currency)}
         </span>
       </div>
@@ -96,7 +96,8 @@ export function MonthlyTrend({ data, currency }: { data: MonthAmount[]; currency
               className={`h-5 whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs ${showMobileLabel ? "block" : "hidden md:block"}`}
               aria-hidden="true"
             >
-              {formatMoney(month.cents, currency)}
+              <span className="md:hidden">{formatCompactAmount(month.cents)}</span>
+              <span className="hidden md:inline">{formatMoney(month.cents, currency)}</span>
             </div>
             <div
               title={`${month.label}: ${formatMoney(month.cents, currency)}`}
@@ -139,6 +140,7 @@ export function GroupSpending({
       </section>
       <section aria-label="Group spending by month">
         <h3 className="mb-3 font-semibold">By month</h3>
+        <p className="mb-2 text-sm text-neutral-500 md:hidden">Amounts in {currency}, rounded.</p>
         <MonthlyTrend data={byMonth} currency={currency} />
       </section>
       {byPayer.length > 0 && (

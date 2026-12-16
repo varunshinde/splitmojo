@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getMyExpenses } from "@/lib/data";
-import { formatMoney } from "@/lib/format";
+import { formatCompactAmount, formatMoney } from "@/lib/format";
 import { myShareEntries, parseInsightsPeriod, summarizeInsights, type InsightsPeriod } from "@/lib/insights";
 import { SegmentedCoin, type SegmentedSlice } from "@/components/Coins";
 import { coinSlices, collapseSlices, monthCoinDiameter } from "@/lib/split-coin";
@@ -118,7 +118,7 @@ export default async function InsightsPage({
                         <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">
                           {Math.round(slice.fraction * 100)}%
                         </span>
-                        <span className="w-24 shrink-0 text-right font-semibold tabular-nums text-ink">
+                        <span className="w-28 shrink-0 whitespace-nowrap text-right font-semibold tabular-nums text-ink">
                           {formatMoney(slice.cents, currency)}
                         </span>
                       </div>
@@ -134,7 +134,7 @@ export default async function InsightsPage({
                           <div key={category.name} className="flex min-h-11 items-center gap-3 py-1.5 text-sm">
                             <span className="min-w-0 flex-1 truncate text-ink">{category.name}</span>
                             <span className="shrink-0 tabular-nums text-neutral-400">{category.percent}%</span>
-                            <span className="w-24 shrink-0 text-right font-semibold tabular-nums text-ink">
+                            <span className="w-28 shrink-0 whitespace-nowrap text-right font-semibold tabular-nums text-ink">
                               {formatMoney(category.cents, currency)}
                             </span>
                           </div>
@@ -149,7 +149,7 @@ export default async function InsightsPage({
 
           <section aria-label="Monthly trend">
             <h2 className="mb-1 text-lg font-semibold">Six months of coins</h2>
-            <p className="mb-3 text-sm text-neutral-500">Coin size is the month&rsquo;s spending. The solid coin is this month.</p>
+            <p className="mb-3 text-sm text-neutral-500">Coin size is the month&rsquo;s spending. The solid coin is this month.<span className="sm:hidden"> Amounts in {currency}, rounded.</span></p>
             <Card className="px-5 py-5">
               <div
                 className="flex items-end justify-between gap-2"
@@ -181,8 +181,9 @@ export default async function InsightsPage({
                         <span className="sm:hidden">{month.shortLabel.slice(0, 1)}</span>
                         <span className="hidden sm:inline">{month.shortLabel}</span>
                       </div>
-                      <div className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs">
-                        {formatMoney(month.cents, currency)}
+                      <div data-month-amount className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs">
+                        <span className="sm:hidden">{formatCompactAmount(month.cents)}</span>
+                        <span className="hidden sm:inline">{formatMoney(month.cents, currency)}</span>
                       </div>
                     </div>
                   );
