@@ -88,13 +88,14 @@ app/            Routes (App Router) — pages + server actions
   actions.ts        expenses · settlements · groups · friends · receipts · items
   api/export/       session-scoped JSON export
   api/receipts/     receipt file serving (participants only)
-  api/v1/           mobile API (auth · profile · bootstrap · friends · groups · expenses · settlements · receipts)
+  api/v1/           mobile API (auth · profile · bootstrap · friends · groups · expenses · settlements · receipts · insights · search · push · settings · export)
 components/     UI primitives, charts, demo playground, receipt scanner, forms
 lib/
   auth.ts           session lifecycle (create / resolve / revoke, cookie + bearer)
   api-v1.ts         mobile API helpers: error shape, bearer resolver, bootstrap payload
   api-v1-social.ts  mobile API friends + groups service (mirrors web action rules)
   api-v1-ledger.ts  mobile expenses · items · settlements · receipts (web guard order)
+  api-v1-account.ts mobile insights · search · push registration · profile/settings · export · signup/reset
   data.ts           every query scoped to the session user — the IDOR boundary
   splits.ts         split math (equal / exact / percentage / itemized), integer cents
   debt.ts           balances + debt simplification
@@ -201,6 +202,11 @@ signup honestly reports that email is unavailable instead of faking success.
 | `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` | Mobile expense create (all split modes) · detail · edit · void/restore · items + itemization · receipt upload |
 | `POST /api/v1/settlements` · `GET /api/v1/settlements/[id]` · `…/confirm · reject · void · confirm-void · reject-void` | Mobile settlements with the same pending-confirmation lifecycle as web |
 | `GET /api/v1/receipts/[id]` | Mobile receipt bytes (bearer auth, participants only, stored location never exposed) |
+| `POST /api/v1/auth/signup` · `verify-email` · `forgot-password` · `reset-password` | Mobile account setup and recovery, same non-revealing responses and single-use tokens as web |
+| `GET /api/v1/insights?period=` · `GET /api/v1/search?q=` | Spending insights (this-month · last-month · 6-months) · global search over the viewer's own data |
+| `PATCH /api/v1/me` · `GET/PUT /api/v1/settings/default-split` · `POST /api/v1/feedback` | Profile + default currency · default splits · in-app feedback (web limits) |
+| `POST/DELETE /api/v1/push-tokens` | Push device registration storage (idempotent, reassignment-safe, capped; sending lands with provider credentials) |
+| `GET /api/v1/export` | JSON export of the signed-in user's data (bearer auth) |
 
 **Mobile API v1.** The native app talks to a versioned JSON API. Login mirrors the web
 flow exactly — same throttles and lockout, same unverified/suspended handling, same
@@ -218,6 +224,11 @@ sent request; invited group members see only the invitation until they accept). 
 shape: `{ error: { code, message } }`. Expense, settlement, and receipt endpoints
 mirror the web guard order exactly — participant rules, payer-only receipt and
 itemization, void/restore permissions, and the settlement confirmation lifecycle.
+Signup collects no password (the emailed setup token sets it at verify-email,
+claiming invited placeholders only then), forgot-password always answers
+generically, and a reset revokes every session and trusted device — all identical
+to web. Push tokens are registration storage only until provider credentials
+exist; no push is sent yet.
 
 ---
 
