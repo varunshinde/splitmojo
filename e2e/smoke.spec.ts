@@ -467,3 +467,65 @@ test("ux-audit regressions 3: one tab stop, 44px friend link, legend reconciles"
 
   await context.close();
 });
+
+test("ux-audit regressions 4: insights month labels never overlap, category amounts one line (#77)", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+  const page = await context.newPage();
+  await page.goto("/insights");
+  await page.waitForLoadState("networkidle");
+
+  const mobile = await page.evaluate(() => {
+    const labels = [...document.querySelectorAll("[data-month-amount]")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { text: (el as HTMLElement).innerText.trim(), left: r.left, right: r.right };
+    });
+    const cat = document.querySelector('section[aria-label="Spending by category"]');
+    const catAmounts = cat
+      ? [...cat.querySelectorAll("span.whitespace-nowrap")].map((el) => ({
+          text: el.textContent?.trim() ?? "",
+          h: Math.round(el.getBoundingClientRect().height),
+          wrap: getComputedStyle(el).whiteSpace,
+        }))
+      : [];
+    const trend = document.querySelector('section[aria-label="Monthly trend"]');
+    return {
+      labels,
+      catAmounts,
+      trendText: trend?.textContent?.replace(/\s+/g, " ") ?? "",
+      trendAria: trend?.querySelector("[role=img]")?.getAttribute("aria-label") ?? "",
+      scrollW: document.documentElement.scrollWidth,
+      clientW: document.documentElement.clientWidth,
+    };
+  });
+  // All six months labeled, compact (no repeated currency code), no overlap.
+  expect(mobile.labels).toHaveLength(6);
+  for (const label of mobile.labels) expect(label.text).not.toContain("USD");
+  for (let i = 0; i + 1 < mobile.labels.length; i++) {
+    expect(mobile.labels[i].right).toBeLessThanOrEqual(mobile.labels[i + 1].left + 0.5);
+  }
+  // Currency stated once in copy; exact values remain in the aria-label.
+  expect(mobile.trendText).toContain("Amounts in USD, rounded.");
+  expect(mobile.trendAria).toContain("USD 30.00");
+  // Category amounts never wrap mid-amount.
+  expect(mobile.catAmounts.length).toBeGreaterThanOrEqual(1);
+  for (const amount of mobile.catAmounts) {
+    expect(amount.wrap).toBe("nowrap");
+    expect(amount.h).toBeLessThanOrEqual(28);
+  }
+  expect(mobile.scrollW).toBeLessThanOrEqual(mobile.clientW + 1);
+  await context.close();
+
+  // Desktop keeps exact labels.
+  const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await desktop.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+  const deskPage = await desktop.newPage();
+  await deskPage.goto("/insights");
+  await deskPage.waitForLoadState("networkidle");
+  const deskLabels = await deskPage.evaluate(() =>
+    [...document.querySelectorAll("[data-month-amount]")].map((el) => (el as HTMLElement).innerText.trim()),
+  );
+  expect(deskLabels).toHaveLength(6);
+  for (const label of deskLabels) expect(label).toMatch(/^USD \d+\.\d{2}$/);
+  await desktop.close();
+});
