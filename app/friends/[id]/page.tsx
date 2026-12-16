@@ -12,6 +12,7 @@ import { Avatar } from "@/components/Avatar";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { convertCurrency } from "@/lib/currency";
 import { Button, Card } from "@/components/ui/ui";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { CoinDisc } from "@/components/Coins";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
 import { pairCoinFraction } from "@/lib/split-coin";
@@ -319,7 +320,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   <form action={rejectSettlementForm}>
                     <input type="hidden" name="settlementId" value={h.settlement.id} />
                     <input type="hidden" name="back" value={`/friends/${friendId}`} />
-                    <Button type="submit" variant="secondary" className="px-2.5 py-1 text-xs">Reject</Button>
+                    <ConfirmButton variant="secondary" className="px-2.5 py-1 text-xs" confirmMessage={`Reject this payment? ${h.settlement.fromUserId === me.id ? "You" : friend.name} paid ${h.settlement.toUserId === me.id ? "you" : friend.name} ${formatMoney(h.settlement.amountInCents, h.settlement.currency)}. It won't count toward balances, this can't be undone, and they'd need to record it again.`}>Reject</ConfirmButton>
                   </form>
                 </div>
               )}

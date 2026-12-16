@@ -1106,7 +1106,7 @@ export async function rejectSettlementForm(formData: FormData) {
   await prisma.settlement.update({ where: { id: s.id }, data: { status: "VOIDED" } });
   await settlementActivity(s, me.id, "rejected");
   revalidatePath("/dashboard");
-  redirect(flashUrl(back, "notice", "settlement_voided"));
+  redirect(flashUrl(back, "notice", "settlement_rejected"));
 }
 
 /** Void a settlement. A PENDING entry is cancelled by its recorder

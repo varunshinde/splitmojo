@@ -16,6 +16,7 @@ import { GroupExpenseForm } from "@/components/GroupExpenseForm";
 import { InviteMembersForm } from "@/components/GroupInviteForms";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card } from "@/components/ui/ui";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { CoinDisc, MiniCoin } from "@/components/Coins";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
@@ -460,7 +461,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       <form action={rejectSettlementForm}>
                         <input type="hidden" name="settlementId" value={s.id} />
                         <input type="hidden" name="back" value={`/groups/${id}?tab=balances`} />
-                        <Button type="submit" variant="secondary" className="px-2.5 py-1 text-xs">Reject</Button>
+                        <ConfirmButton variant="secondary" className="px-2.5 py-1 text-xs" confirmMessage={`Reject this payment? ${s.fromUser.name} paid ${s.toUser.name} ${formatMoney(s.amountInCents, s.currency)}. It won't count toward balances, this can't be undone, and they'd need to record it again.`}>Reject</ConfirmButton>
                       </form>
                     </>
                   )}
