@@ -4,7 +4,7 @@ import { getMyExpenses } from "@/lib/data";
 import { formatCompactAmount, formatMoney } from "@/lib/format";
 import { categoryCoinParts, myShareEntries, parseInsightsPeriod, summarizeInsights, trendMonthSelected, type InsightsPeriod } from "@/lib/insights";
 import { SegmentedCoin, type SegmentedSlice } from "@/components/Coins";
-import { coinSlices, monthCoinDiameter } from "@/lib/split-coin";
+import { coinSlices, monthCoinDiameter, neutralCategoryColor } from "@/lib/split-coin";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { Card } from "@/components/ui/ui";
 
@@ -38,10 +38,9 @@ export default async function InsightsPage({
   const expenses = await getMyExpenses(me.id);
   const summary = summarizeInsights(myShareEntries(expenses, me.id, currency), period);
   // Category coin: top three categories + Other, in true rank order
-  // (#112). Fill attaches to identity, not position: Other is always
-  // gray, named categories take the palette by named rank.
-  const CATEGORY_COLORS = ["#FF652F", "#1CC29F", "#2E2E2E"];
-  const OTHER_CATEGORY_COLOR = "#9CA3AF";
+  // (#112), in neutral ink/gray shades (#114) — teal/orange mean
+  // owed/owe and must not label neutral categories. Fill attaches to
+  // identity, not position: Other is always mid-gray.
   const categoryParts = categoryCoinParts(summary.categories, 4);
   let namedRank = 0;
   const categorySlices: (SegmentedSlice & { label: string })[] = coinSlices(categoryParts).map((slice, i) => {
@@ -49,9 +48,7 @@ export default async function InsightsPage({
     return {
       ...slice,
       label: part.label,
-      fill: part.isOther
-        ? OTHER_CATEGORY_COLOR
-        : CATEGORY_COLORS[Math.min(namedRank++, CATEGORY_COLORS.length - 1)],
+      fill: neutralCategoryColor(part.isOther ? 0 : namedRank++, part.isOther),
       opacity: 1,
     };
   });
@@ -95,7 +92,7 @@ export default async function InsightsPage({
                   aria-hidden="true"
                   style={{ width: diameter, height: diameter }}
                 >
-                  <circle cx="32" cy="32" r="28" fill={month.cents > 0 ? "#FF652F" : "#D4D4D4"} fillOpacity={month.cents > 0 ? opacity : 1} />
+                  <circle cx="32" cy="32" r="28" fill={month.cents > 0 ? "#2E2E2E" : "#D4D4D4"} fillOpacity={month.cents > 0 ? opacity : 1} />
                   {selected && <circle cx="32" cy="32" r="30.5" fill="none" stroke="#2E2E2E" strokeWidth="2.5" />}
                   <path
                     d="M 32 4 C 46 18 18 25 32 32 C 46 39 18 46 32 60"

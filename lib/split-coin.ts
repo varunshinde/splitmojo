@@ -230,6 +230,22 @@ export function segmentColor(otherIndex: number, isMe: boolean): SegmentColor {
 }
 
 /**
+ * Neutral category colors for Insights (#114): teal and orange mean
+ * owed/owe everywhere else in the app, so neutral spending data must
+ * not borrow them. Named categories take stepped ink/gray shades by
+ * rank; the Other aggregate is always mid-gray. No new hues — the
+ * palette stays teal/orange/ink/grays, and the settled/zero gray
+ * (#D4D4D4) is never a category slice.
+ */
+export const NEUTRAL_CATEGORY_COLORS = ["#2E2E2E", "#737373", "#C4C4C4"];
+export const OTHER_CATEGORY_COLOR = "#9CA3AF";
+
+export function neutralCategoryColor(namedRank: number, isOther: boolean): string {
+  if (isOther) return OTHER_CATEGORY_COLOR;
+  return NEUTRAL_CATEGORY_COLORS[Math.min(Math.max(namedRank, 0), NEUTRAL_CATEGORY_COLORS.length - 1)];
+}
+
+/**
  * Month-coin diameter: area proportional to the month's total
  * (diameter grows with the square root), floored so a zero month is
  * still a visible hollow coin. Exact amounts are labeled in text.

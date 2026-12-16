@@ -61,3 +61,21 @@ describe("categoryCoinParts (#112)", () => {
     expect(parts.map((part) => part.label)).toEqual(["A", "B", "C", "Other (2 categories)"]);
   });
 });
+
+import { neutralCategoryColor, NEUTRAL_CATEGORY_COLORS, OTHER_CATEGORY_COLOR } from "../lib/split-coin";
+
+describe("neutralCategoryColor (#114)", () => {
+  it("never uses the teal/orange direction colors or the settled gray", () => {
+    const fills = [0, 1, 2, 3].map((rank) => neutralCategoryColor(rank, false));
+    fills.push(neutralCategoryColor(0, true));
+    for (const fill of fills) {
+      expect(["#1CC29F", "#FF652F", "#D4D4D4"]).not.toContain(fill);
+    }
+  });
+
+  it("gives named ranks distinct shades and Other its own gray", () => {
+    expect(new Set(NEUTRAL_CATEGORY_COLORS).size).toBe(NEUTRAL_CATEGORY_COLORS.length);
+    expect(neutralCategoryColor(0, true)).toBe(OTHER_CATEGORY_COLOR);
+    expect(NEUTRAL_CATEGORY_COLORS).not.toContain(OTHER_CATEGORY_COLOR);
+  });
+});
