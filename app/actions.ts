@@ -84,7 +84,9 @@ export async function addFriendForm(formData: FormData) {
   }
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   const existing = await prisma.user.findUnique({ where: { email } }).catch(() => null);
-  const friendship = existing ? await findFriendship(me.id, existing.id) : null;
+  // Self-add must reach decideAddFriend's "self" branch (own_email
+  // flash), never the pair lookup (ux-audit #65).
+  const friendship = existing && existing.id !== me.id ? await findFriendship(me.id, existing.id) : null;
   const decision = decideAddFriend({
     myId: me.id,
     myEmail: me.email,
