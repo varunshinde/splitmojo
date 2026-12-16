@@ -2,9 +2,9 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getMyExpenses } from "@/lib/data";
 import { formatCompactAmount, formatMoney } from "@/lib/format";
-import { myShareEntries, parseInsightsPeriod, summarizeInsights, trendMonthSelected, type InsightsPeriod } from "@/lib/insights";
+import { categoryCoinParts, myShareEntries, parseInsightsPeriod, summarizeInsights, trendMonthSelected, type InsightsPeriod } from "@/lib/insights";
 import { SegmentedCoin, type SegmentedSlice } from "@/components/Coins";
-import { coinSlices, collapseSlices, monthCoinDiameter } from "@/lib/split-coin";
+import { coinSlices, monthCoinDiameter } from "@/lib/split-coin";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { Card } from "@/components/ui/ui";
 
@@ -37,17 +37,24 @@ export default async function InsightsPage({
   const currency = me.defaultCurrency;
   const expenses = await getMyExpenses(me.id);
   const summary = summarizeInsights(myShareEntries(expenses, me.id, currency), period);
-  // Category coin: top three categories + Other, brand palette only.
-  const CATEGORY_COLORS = ["#FF652F", "#1CC29F", "#2E2E2E", "#9CA3AF"];
-  const categoryParts = collapseSlices(
-    summary.categories.map((c) => ({ id: c.name, cents: c.cents })),
-    4,
-  );
-  const categorySlices: SegmentedSlice[] = coinSlices(categoryParts).map((slice, i) => ({
-    ...slice,
-    fill: CATEGORY_COLORS[Math.min(i, CATEGORY_COLORS.length - 1)],
-    opacity: 1,
-  }));
+  // Category coin: top three categories + Other, in true rank order
+  // (#112). Fill attaches to identity, not position: Other is always
+  // gray, named categories take the palette by named rank.
+  const CATEGORY_COLORS = ["#FF652F", "#1CC29F", "#2E2E2E"];
+  const OTHER_CATEGORY_COLOR = "#9CA3AF";
+  const categoryParts = categoryCoinParts(summary.categories, 4);
+  let namedRank = 0;
+  const categorySlices: (SegmentedSlice & { label: string })[] = coinSlices(categoryParts).map((slice, i) => {
+    const part = categoryParts[i];
+    return {
+      ...slice,
+      label: part.label,
+      fill: part.isOther
+        ? OTHER_CATEGORY_COLOR
+        : CATEGORY_COLORS[Math.min(namedRank++, CATEGORY_COLORS.length - 1)],
+      opacity: 1,
+    };
+  });
   const maxMonthCents = Math.max(0, ...summary.monthlyTrend.map((m) => m.cents));
   // The trend spans six months regardless of the selected period, so an
   // empty period must not hide it when there is history to show (#110).
@@ -162,7 +169,7 @@ export default async function InsightsPage({
                   slices={categorySlices}
                   size={168}
                   ariaLabel={`Spending by category: ${categoryParts
-                    .map((part) => `${part.id} ${formatMoney(part.cents, currency)}`)
+                    .map((part) => `${part.label} ${formatMoney(part.cents, currency)}`)
                     .join(", ")}.`}
                 >
                   <div className="rounded-full border border-neutral-200 bg-white px-4 py-1.5 text-center shadow-md">
@@ -181,7 +188,7 @@ export default async function InsightsPage({
                           className="h-3.5 w-3.5 shrink-0 rounded"
                           style={{ backgroundColor: slice.fill, opacity: slice.opacity }}
                         />
-                        <span className="min-w-0 flex-1 truncate font-medium text-ink">{slice.id}</span>
+                        <span className="min-w-0 flex-1 truncate font-medium text-ink">{slice.label}</span>
                         <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">
                           {Math.round(slice.fraction * 100)}%
                         </span>
