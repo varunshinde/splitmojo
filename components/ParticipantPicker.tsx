@@ -114,7 +114,7 @@ export function ParticipantPicker({
           {selected.map((person) => (
             <span
               key={person.id}
-              className="inline-flex h-9 max-w-full items-center gap-1.5 rounded-full bg-neutral-100 py-0.5 pl-0.5 pr-1 text-sm font-medium text-ink"
+              className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full bg-neutral-100 py-0.5 pl-1.5 pr-0.5 text-sm font-medium text-ink"
             >
               <Avatar name={person.name} seed={person.email} size="sm" />
               <span className="max-w-36 truncate">{person.name}</span>
@@ -125,7 +125,7 @@ export function ParticipantPicker({
                   event.stopPropagation();
                   toggle(person.id);
                 }}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-neutral-500 transition hover:bg-white hover:text-ink active:scale-95"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-neutral-500 transition hover:bg-white hover:text-ink active:scale-95"
               >
                 <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
                   <path d="m6 6 12 12M18 6 6 18" />
@@ -143,9 +143,9 @@ export function ParticipantPicker({
             aria-labelledby={labelId}
             aria-label={triggerLabel}
             onClick={() => (open ? close() : setOpen(true))}
-            className="flex min-h-9 min-w-36 flex-1 items-center justify-between gap-2 rounded-lg px-2 text-left text-base text-neutral-500 outline-none transition hover:bg-neutral-50 focus-visible:ring-2 focus-visible:ring-brand/40 disabled:cursor-not-allowed md:text-sm"
+            className="flex min-h-11 min-w-32 flex-1 items-center justify-between gap-2 rounded-lg px-2 text-left text-base text-neutral-500 outline-none transition hover:bg-neutral-50 focus-visible:ring-2 focus-visible:ring-brand/40 disabled:cursor-not-allowed md:text-sm"
           >
-            <span className="truncate">{selected.length ? "Add or remove people" : placeholder}</span>
+            <span className="truncate">{selected.length ? "Add people" : placeholder}</span>
             <svg
               viewBox="0 0 24 24"
               className={clsx("h-4 w-4 shrink-0 text-neutral-400 transition-transform", open && "rotate-180")}
