@@ -601,7 +601,7 @@ test("ux-audit regressions 6: insights empty period, viewed-month highlight, neu
     await expect(page.getByText("No shared spending in this period.")).toBeVisible();
     await expect(page.getByText("Six months of coins")).toBeVisible();
     await expect(page.locator('section[aria-label="Spending by category"]')).toHaveCount(0);
-    await expect(page.getByText(`The solid coin is ${lastMonthLabel}, the month you are viewing.`)).toBeVisible();
+    await expect(page.getByText(`The ringed coin is ${lastMonthLabel}, the month you are viewing.`)).toBeVisible();
     const trend = await page.evaluate(() => {
       const section = document.querySelector('section[aria-label="Monthly trend"]');
       const columns = [...(section?.querySelectorAll("[data-month-amount]") ?? [])];

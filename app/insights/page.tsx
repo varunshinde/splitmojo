@@ -66,7 +66,9 @@ export default async function InsightsPage({
       <p className="mb-3 text-sm text-neutral-500">
         Coin size is the month&rsquo;s spending.{" "}
         {selectedTrendMonth
-          ? `The solid coin is ${selectedTrendMonth.label}, the month you are viewing.`
+          ? selectedTrendMonth.cents > 0
+            ? `The solid coin is ${selectedTrendMonth.label}, the month you are viewing.`
+            : `The ringed coin is ${selectedTrendMonth.label}, the month you are viewing.`
           : "All six coins are the months you are viewing; newer months are darker."}
         <span className="sm:hidden"> Amounts in {currency}, rounded.</span>
       </p>
@@ -185,7 +187,7 @@ export default async function InsightsPage({
                           className="h-3.5 w-3.5 shrink-0 rounded"
                           style={{ backgroundColor: slice.fill, opacity: slice.opacity }}
                         />
-                        <span className="min-w-0 flex-1 truncate font-medium text-ink">{slice.label}</span>
+                        <span className="min-w-0 flex-1 break-words font-medium text-ink">{slice.label}</span>
                         <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">
                           {Math.round(slice.fraction * 100)}%
                         </span>
