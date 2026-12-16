@@ -64,6 +64,9 @@ export const FLASH_MESSAGES = {
   receipt_uploaded: "Receipt saved. You can itemize it below.",
   ocr_items_added: "Scan items added — check the amounts, assign them, then apply the itemization when ready.",
   scan_items_saved: "Expense saved with its scanned items.",
+  expense_voided: "Expense voided — it no longer counts toward anyone's balances. You can restore it from the expense row.",
+  expense_restored: "Expense restored — it counts toward balances again.",
+  group_left: "You left the group. Your past expenses and balance stay as history; rejoining needs a new invitation.",
   receipt_attach_failed: "Expense saved, but the receipt photo couldn't be attached — you can add it from the receipt page.",
 } as const;
 

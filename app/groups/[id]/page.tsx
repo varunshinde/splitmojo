@@ -255,9 +255,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       {!e.voidedAt ? (
                         <form action={deleteExpenseForm}>
                           <input type="hidden" name="expenseId" value={e.id} />
-                          <button type="submit" className="inline-flex min-h-11 items-center font-medium text-red-600 hover:underline md:min-h-0 md:py-1">Void</button>
+                          <ConfirmButton variant="ghost" className="min-h-11 px-0 font-medium text-red-600 hover:underline md:min-h-0 md:py-1" confirmMessage={`Void "${e.description}" (${formatMoney(e.amountInCents, e.currency)}, paid by ${e.paidById === me.id ? "you" : e.paidBy.name})? It stops counting toward everyone's balances in ${group.name}.${e.receiptId ? " Its receipt file is removed for good and does not come back if restored." : ""} You or the payer can restore it later.`}>Void</ConfirmButton>
                         </form>
-                      ) : e.paidById === me.id ? (
+                      ) : e.paidById === me.id || e.voidedById === me.id ? (
                         <form action={restoreExpenseForm}>
                           <input type="hidden" name="expenseId" value={e.id} />
                           <button type="submit" className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1">Restore</button>
@@ -349,7 +349,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
               <div className="mb-3 text-xs font-bold uppercase tracking-widest text-neutral-400">Everyone&rsquo;s coin</div>
               <div className="flex flex-wrap gap-x-5 gap-y-4">
                 {memberBalanceRows.map(({ uid, value }) => (
-                  <div key={uid} className="flex w-16 flex-col items-center text-center">
+                  <div key={uid} className="flex min-w-16 flex-col items-center text-center">
                     <MiniCoin
                       netCents={value}
                       maxAbsCents={maxAbsMemberBalance}
@@ -362,16 +362,16 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                             : `${uid === me.id ? "You owe" : `${nameOf(uid)} owes`} ${formatMoney(-value, group.baseCurrency)} in ${group.name}.`
                       }
                     />
-                    <div className="mt-1.5 w-full truncate text-xs font-semibold">{uid === me.id ? "You" : nameOf(uid)}</div>
-                    <div className={`text-xs font-bold tabular-nums ${value > 0 ? "text-brand" : value < 0 ? "text-owe" : "text-neutral-400"}`}>
+                    <div className="mt-1.5 max-w-24 truncate text-xs font-semibold">{uid === me.id ? "You" : nameOf(uid)}</div>
+                    <div className={`whitespace-nowrap text-xs font-bold tabular-nums ${value > 0 ? "text-brand" : value < 0 ? "text-owe" : "text-neutral-400"}`}>
                       {value === 0 ? "settled" : `${value > 0 ? "+" : "−"}${formatMoney(Math.abs(value), group.baseCurrency)}`}
                     </div>
                   </div>
                 ))}
                 {group.members.filter((m) => m.status === "INVITED").map((m) => (
-                  <div key={m.userId} className="flex w-16 flex-col items-center text-center opacity-70">
+                  <div key={m.userId} className="flex min-w-16 flex-col items-center text-center opacity-70">
                     <CoinDisc fraction={null} size={52} ariaLabel={`${m.user.email}: invitation pending.`} />
-                    <div className="mt-1.5 w-full truncate text-xs font-semibold">{m.user.email}</div>
+                    <div className="mt-1.5 max-w-24 truncate text-xs font-semibold">{m.user.email}</div>
                     <div className="text-xs font-bold text-neutral-400">invited</div>
                   </div>
                 ))}
@@ -380,10 +380,10 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
           </Card>
 
           <ScanActionCluster
-            scanLabel={`Scan into ${group.name}`}
+            scanLabel="Scan a receipt"
             scanAriaLabel={`Scan a receipt into ${group.name}`}
             scanDestination={`/expenses/new?scan=1&group=${id}`}
-            addLabel={`Add to ${group.name}`}
+            addLabel="Add expense"
             addAriaLabel={`Add an expense to ${group.name}`}
             addHref={`/expenses/new?group=${id}`}
           />
@@ -391,6 +391,11 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
           <section aria-label="Simplest way to settle">
             <h2 className="text-lg font-semibold">Simplest way to settle</h2>
             <p className="mb-2 text-sm text-neutral-500">Fewer payments — everyone&rsquo;s total stays the same.</p>
+            {group.settlements.some((s) => s.status === "PENDING") && (
+              <p className="mb-2 rounded-xl bg-neutral-100 px-3 py-2 text-sm text-neutral-700">
+                {group.settlements.filter((s) => s.status === "PENDING").length} pending payment{group.settlements.filter((s) => s.status === "PENDING").length === 1 ? " isn't" : "s aren't"} counted in these balances or this plan yet — confirm or reject {group.settlements.filter((s) => s.status === "PENDING").length === 1 ? "it" : "them"} below before paying.
+              </p>
+            )}
             {debts.length === 0 ? (
               <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">All settled up in this group.</p>
             ) : (
@@ -447,7 +452,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
               <h2 className="mb-1 text-lg font-semibold">Recorded payments</h2>
               {group.settlements.map((s) => (
                 <div key={s.id} className="flex min-h-[52px] flex-wrap items-center gap-2 border-t border-neutral-100 py-2 text-sm text-neutral-600 first:border-t-0 md:min-h-12">
-                  <span className="min-w-0 flex-1 basis-48">{s.fromUser.name} paid {s.toUser.name} <b className="tabular-nums">{formatMoney(s.amountInCents, s.currency)}</b> · {s.createdAt.toISOString().slice(0, 10)}
+                  <span className="min-w-0 flex-1 basis-48">{s.fromUserId === me.id ? "You" : s.fromUser.name} paid {s.toUserId === me.id ? "you" : s.toUser.name} <b className="whitespace-nowrap tabular-nums">{formatMoney(s.amountInCents, s.currency)}</b> · <span className="whitespace-nowrap">{s.createdAt.toISOString().slice(0, 10)}</span>
                     {s.status === "PENDING" && <span className="ml-2 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
                     {s.status === "VOIDED" && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                     {s.status === "VOID_REQUESTED" && <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
@@ -465,7 +470,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       <form action={rejectSettlementForm}>
                         <input type="hidden" name="settlementId" value={s.id} />
                         <input type="hidden" name="back" value={`/groups/${id}?tab=balances`} />
-                        <ConfirmButton variant="secondary" className="px-2.5 py-1 text-xs" confirmMessage={`Reject this payment? ${s.fromUser.name} paid ${s.toUser.name} ${formatMoney(s.amountInCents, s.currency)}. It won't count toward balances, this can't be undone, and they'd need to record it again.`}>Reject</ConfirmButton>
+                        <ConfirmButton variant="secondary" className="px-2.5 py-1 text-xs" confirmMessage={`Reject this payment? ${s.fromUserId === me.id ? "You" : s.fromUser.name} paid ${s.toUserId === me.id ? "you" : s.toUser.name} ${formatMoney(s.amountInCents, s.currency)}. It won't count toward balances, this can't be undone, and they'd need to record it again.`}>Reject</ConfirmButton>
                       </form>
                     </>
                   )}
@@ -474,7 +479,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       <input type="hidden" name="settlementId" value={s.id} />
                       <input type="hidden" name="back" value={`/groups/${id}?tab=balances`} />
                       {s.status === "PENDING" ? (
-                        <ConfirmButton variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600" confirmMessage={`Cancel this entry? ${s.fromUser.name} paid ${s.toUser.name} ${formatMoney(s.amountInCents, s.currency)}. It won't count toward balances, this can't be undone, and you'd need to record it again.`}>Cancel entry</ConfirmButton>
+                        <ConfirmButton variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600" confirmMessage={`Cancel this entry? ${s.fromUserId === me.id ? "You" : s.fromUser.name} paid ${s.toUserId === me.id ? "you" : s.toUser.name} ${formatMoney(s.amountInCents, s.currency)}. It won't count toward balances, this can't be undone, and you'd need to record it again.`}>Cancel entry</ConfirmButton>
                       ) : (
                         <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600">Request void</Button>
                       )}
@@ -543,10 +548,10 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
           </Card>
           <Card>
             <h2 className="mb-1 font-semibold">Leave this group</h2>
-            <p className="mb-3 text-sm text-neutral-500">You&rsquo;ll stop seeing new expenses here. Expenses you&rsquo;re already part of stay as history.</p>
+            <p className="mb-3 text-sm text-neutral-500">You&rsquo;ll stop seeing new expenses here. Expenses you&rsquo;re already part of stay as history, and your balance here does not go away by leaving.</p>
             <form action={leaveGroupForm}>
               <input type="hidden" name="groupId" value={id} />
-              <Button type="submit" variant="secondary" className="text-red-600">Leave group</Button>
+              <ConfirmButton variant="secondary" className="text-red-600" confirmMessage={`Leave ${group.name}? ${myBalance < 0 ? `You owe ${formatMoney(-myBalance, group.baseCurrency)} here — leaving does not erase that. ` : myBalance > 0 ? `You're owed ${formatMoney(myBalance, group.baseCurrency)} here — leaving does not settle that. ` : "You're settled up here. "}Your past expenses stay as history, and rejoining needs a new invitation.`}>Leave group</ConfirmButton>
             </form>
           </Card>
         </div>

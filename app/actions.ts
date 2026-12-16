@@ -445,7 +445,7 @@ export async function leaveGroupForm(formData: FormData) {
     await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_left", message: "A member left the group", data: {} } });
   }
   revalidatePath("/groups");
-  redirect("/groups");
+  redirect(flashUrl("/groups", "notice", "group_left"));
 }
 
 // --- Expenses --------------------------------------------------------------
@@ -811,10 +811,11 @@ export async function deleteExpenseForm(formData: FormData) {
     data: { groupId: expense.groupId, userId: me.id, type: "expense_voided", subjectId: expense.paidById, message: `Expense "${expense.description}" voided`, data: { description: expense.description } },
   });
   revalidatePath("/dashboard");
-  redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard");
+  redirect(flashUrl(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard", "notice", "expense_voided"));
 }
 
-/** Restore a voided expense (R7): the PAYER can undo a void — the
+/** Restore a voided expense (R7/#80): the PAYER or the member who
+ *  voided it can undo a void — the
  *  expense counts again. The receipt file does not come back (voiding
  *  removed it from storage); the payer can re-upload it. A restore is
  *  written to activity like the void was. */
@@ -824,7 +825,7 @@ export async function restoreExpenseForm(formData: FormData) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
   if (!expense.voidedAt) throw new Error("expense is not voided");
-  if (expense.paidById !== me.id) throw new Error("only the payer can restore a voided expense");
+  if (expense.paidById !== me.id && expense.voidedById !== me.id) throw new Error("only the payer or the person who voided it can restore a voided expense");
   await prisma.expense.update({
     where: { id: expenseId },
     data: { voidedAt: null, voidedById: null },
@@ -833,7 +834,7 @@ export async function restoreExpenseForm(formData: FormData) {
     data: { groupId: expense.groupId, userId: me.id, type: "expense_restored", subjectId: expense.paidById, message: `Expense "${expense.description}" restored`, data: { description: expense.description } },
   });
   revalidatePath("/dashboard");
-  redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : `/receipts/${expenseId}`);
+  redirect(flashUrl(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard", "notice", "expense_restored"));
 }
 
 export async function addItemForm(formData: FormData) {

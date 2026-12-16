@@ -211,14 +211,14 @@ export function SettleRow({
   );
   return (
     <div className="flex min-h-[52px] items-center gap-x-3 px-2 py-2 md:min-h-12">
-      <span className="sm:hidden">
-        <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} size="sm" />
-      </span>
+      {/* Mobile: names + amount only (#83/#87). The lone avatar initial
+          read as a stray letter beside the amount and squeezed the
+          names into truncation; the sentence carries direction. */}
       <span className="hidden sm:inline-flex">
         <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} size="balance" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-base font-medium text-ink">
+        <div className="break-words text-base font-medium text-ink sm:truncate">
           {fromName} <span aria-hidden="true">→</span> {toName}
         </div>
         {/* Mobile: amount stacks under the name so the row stays one

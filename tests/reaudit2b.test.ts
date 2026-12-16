@@ -99,7 +99,7 @@ run("Re-audit 2: R5/R6/R7 (DB)", () => {
     expect(Number(payer2.receiptStorageUsedBytes)).toBe(PNG2.byteLength);
   }, 30000);
 
-  it("R5+R7: voided expenses reject uploads and items; the payer can restore, a participant cannot", async () => {
+  it("R5+R7/#80: voided expenses reject uploads and items; payer or voider can restore, other participants cannot", async () => {
     as(tokenB); // Bob (participant) voids Alice's expense — allowed
     await swallow(actions.deleteExpenseForm(form({ expenseId })));
     const voided = await prisma.expense.findUnique({ where: { id: expenseId } });
@@ -108,8 +108,13 @@ run("Re-audit 2: R5/R6/R7 (DB)", () => {
     as(tokenA);
     await expect(actions.uploadReceipt(expenseId, "receipt.png", PNG, "image/png")).rejects.toThrow(/voided/);
     await expect(actions.addItemForm(form({ expenseId, description: "tip", amount: "1.00" }))).rejects.toThrow(/voided/);
-    as(tokenB);
-    await expect(actions.restoreExpenseForm(form({ expenseId }))).rejects.toThrow(/only the payer/);
+    as(tokenB); // Bob voided it, so Bob can undo his own void (#80)
+    await swallow(actions.restoreExpenseForm(form({ expenseId })));
+    expect((await prisma.expense.findUnique({ where: { id: expenseId } })).voidedAt).toBeNull();
+    as(tokenA); // Alice (payer) voids it this time
+    await swallow(actions.deleteExpenseForm(form({ expenseId })));
+    as(tokenB); // Bob is now neither payer nor voider: refused
+    await expect(actions.restoreExpenseForm(form({ expenseId }))).rejects.toThrow(/only the payer or the person who voided it/);
     as(tokenA);
     await swallow(actions.restoreExpenseForm(form({ expenseId })));
     const restored = await prisma.expense.findUnique({ where: { id: expenseId } });

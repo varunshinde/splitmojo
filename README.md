@@ -129,7 +129,10 @@ the request or invitation already waiting.
 double counting. A settlement starts as *pending* and moves the balance only when the
 counterparty confirms; voiding a confirmed payment needs the other side's agreement too.
 Settlement rows always show their amount, and destructive taps (rejecting a settlement,
-removing or blocking a friend) ask for confirmation first, naming who and how much.
+removing or blocking a friend, voiding an expense, leaving a group) ask for confirmation
+first, naming who and how much; a voided expense can be restored by its payer or by
+whoever voided it, and pending payments are called out as not yet counted wherever a
+settle plan is shown.
 The friend-page coin legend names confirmed settlements alongside the covered-for
 totals, so its arithmetic always reconciles with the headline balance.
 
