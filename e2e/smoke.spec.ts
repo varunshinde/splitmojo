@@ -671,7 +671,7 @@ test("ux-audit regressions 7: search is modal, multi-word matches, rows align (#
   await expect(dialog.getByRole("option", { name: new RegExp(state.expenseDesc) })).toBeVisible();
   // #122: sublabel front-loads paid-by; labels align across sections.
   await dialog.getByRole("combobox").fill("e2e");
-  await expect(dialog.getByRole("option", { name: new RegExp(state.nameB) })).toBeVisible();
+  await expect(dialog.getByRole("option", { name: new RegExp(`^${state.nameB}`) })).toBeVisible();
   const geometry = await page.evaluate(() => {
     const labels = [...document.querySelectorAll("[data-search-label]")].map((el) =>
       Math.round(el.getBoundingClientRect().x),
