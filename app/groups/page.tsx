@@ -5,6 +5,7 @@ import { myNet } from "@/lib/balances";
 import { expenseToCurrency } from "@/lib/convert";
 import { formatMoney } from "@/lib/format";
 import { Card } from "@/components/ui/ui";
+import { flashText } from "@/lib/flash";
 import { CreateGroupForm } from "@/components/GroupInviteForms";
 export const dynamic = "force-dynamic";
 
@@ -16,12 +17,14 @@ const GROUP_TYPES = [
   { value: "other", label: "Other" },
 ];
 
-export default async function GroupsPage() {
+export default async function GroupsPage({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
+  const sp = await searchParams;
   const me = await requireUser();
   const [groups, friends] = await Promise.all([getMyGroups(me.id), getFriends(me.id)]);
   return (
     <div className="mx-auto max-w-[60rem] space-y-6">
       <h1 className="text-2xl font-bold">Groups</h1>
+      {flashText(sp.notice, "notice") && <div className="rounded-xl border border-brand/30 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
       {groups.length === 0 ? (
         <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">No groups yet. Create one below.</p>
       ) : (

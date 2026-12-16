@@ -109,4 +109,13 @@ run("N5: expense voiding keeps the audit trail (DB)", () => {
     jar.set("session", tokenA);
     await expect(actions.deleteExpenseForm(form({ expenseId }))).rejects.toThrow(/already voided/);
   });
+
+  it("#80: Bob, who voided it but did not pay, can restore it himself", async () => {
+    jar.set("session", tokenB);
+    await expect(actions.restoreExpenseForm(form({ expenseId }))).rejects.toThrow(/NEXT_REDIRECT.*expense_restored/);
+    const e = await prisma.expense.findUnique({ where: { id: expenseId } });
+    expect(e.voidedAt).toBeNull();
+    expect(e.voidedById).toBeNull();
+    expect(await net()).toBe(5000); // counts again
+  });
 });

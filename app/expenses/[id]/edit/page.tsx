@@ -37,9 +37,9 @@ export default async function EditExpensePage({
           <h1 className="text-lg font-bold text-ink">This expense is voided</h1>
           <p className="mt-1 text-sm text-neutral-600">
             &ldquo;{expense.description}&rdquo; was voided and no longer counts toward balances, so it can&apos;t be
-            edited. {expense.paidById === me.id ? "You can restore it — the receipt file does not come back, but the expense counts again." : "Only the payer can restore it."}
+            edited. {expense.paidById === me.id || expense.voidedById === me.id ? "You can restore it — the receipt file does not come back, but the expense counts again." : "Only the payer or the person who voided it can restore it."}
           </p>
-          {expense.paidById === me.id && (
+          {(expense.paidById === me.id || expense.voidedById === me.id) && (
             <form action={restoreExpenseForm} className="mt-4">
               <input type="hidden" name="expenseId" value={expense.id} />
               <Button type="submit">Restore this expense</Button>
