@@ -88,9 +88,11 @@ app/            Routes (App Router) — pages + server actions
   actions.ts        expenses · settlements · groups · friends · receipts · items
   api/export/       session-scoped JSON export
   api/receipts/     receipt file serving (participants only)
+  api/v1/           mobile API (bearer auth · profile · bootstrap)
 components/     UI primitives, charts, demo playground, receipt scanner, forms
 lib/
-  auth.ts           session lifecycle (create / resolve / revoke)
+  auth.ts           session lifecycle (create / resolve / revoke, cookie + bearer)
+  api-v1.ts         mobile API helpers: error shape, bearer resolver, bootstrap payload
   data.ts           every query scoped to the session user — the IDOR boundary
   splits.ts         split math (equal / exact / percentage / itemized), integer cents
   debt.ts           balances + debt simplification
@@ -187,6 +189,18 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/settings` | Profile, change password, trusted devices, storage, JSON export, delete account |
 | `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |
 | `/api/export` | Download your data as JSON (session only, password hashes stripped) |
+| `POST /api/v1/auth/login` · `POST /api/v1/auth/logout` | Mobile sign-in/out (bearer token; same lockout, verification, and device-code rules as web login) |
+| `GET /api/v1/me` · `GET /api/v1/bootstrap` | Mobile profile · one-round-trip launch payload (totals, friends, groups, pending, needs-attention) |
+
+**Mobile API v1.** The native app talks to a versioned JSON API. Login mirrors the web
+flow exactly — same throttles and lockout, same unverified/suspended handling, same
+new-device gate: an unrecognized device gets no token, only a structured
+`device_challenge_required` response while a 6-digit code is emailed. A recognized
+trusted-device token (kept by the app in platform secure storage) proceeds straight to
+a session. Session tokens are returned once and stored only as hashes, with the same
+30-day absolute / 7-day idle expiry as web sessions. Every amount in a payload is an
+**integer number of cents** in the currency named beside it, and every error uses one
+shape: `{ error: { code, message } }`.
 
 ---
 
