@@ -49,6 +49,56 @@ export default async function InsightsPage({
     opacity: 1,
   }));
   const maxMonthCents = Math.max(0, ...summary.monthlyTrend.map((m) => m.cents));
+  // The trend spans six months regardless of the selected period, so an
+  // empty period must not hide it when there is history to show (#110).
+  // A brand-new user with no history keeps the clean empty card only.
+  const hasTrendHistory = summary.monthlyTrend.some((month) => month.cents > 0);
+  const monthlyTrendSection = (
+    <section aria-label="Monthly trend">
+      <h2 className="mb-1 text-lg font-semibold">Six months of coins</h2>
+      <p className="mb-3 text-sm text-neutral-500">Coin size is the month&rsquo;s spending. The solid coin is this month.<span className="sm:hidden"> Amounts in {currency}, rounded.</span></p>
+      <Card className="px-5 py-5">
+        <div
+          className="flex items-end justify-between gap-2"
+          role="img"
+          aria-label={`Monthly spending: ${summary.monthlyTrend
+            .map((month) => `${month.label} ${formatMoney(month.cents, currency)}`)
+            .join(", ")}.`}
+        >
+          {summary.monthlyTrend.map((month, index) => {
+            const diameter = monthCoinDiameter(month.cents, maxMonthCents);
+            const opacity = month.isCurrent ? 1 : 0.3 + index * 0.11;
+            return (
+              <div key={month.key} className="flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${month.label}: ${formatMoney(month.cents, currency)}`}>
+                <svg
+                  viewBox="0 0 64 64"
+                  aria-hidden="true"
+                  style={{ width: diameter, height: diameter }}
+                >
+                  <circle cx="32" cy="32" r="28" fill={month.cents > 0 ? "#FF652F" : "#D4D4D4"} fillOpacity={month.cents > 0 ? opacity : 1} />
+                  <path
+                    d="M 32 4 C 46 18 18 25 32 32 C 46 39 18 46 32 60"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="3.2"
+                    opacity={month.cents > 0 ? 0.85 : 1}
+                  />
+                </svg>
+                <div className={`text-xs ${month.isCurrent ? "font-bold text-ink" : "font-medium text-neutral-500"}`}>
+                  <span className="sm:hidden">{month.shortLabel.slice(0, 1)}</span>
+                  <span className="hidden sm:inline">{month.shortLabel}</span>
+                </div>
+                <div data-month-amount className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs">
+                  <span className="sm:hidden">{formatCompactAmount(month.cents)}</span>
+                  <span className="hidden sm:inline">{formatMoney(month.cents, currency)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+    </section>
+  );
 
   return (
     <div className="mx-auto max-w-[60rem] space-y-8">
@@ -80,11 +130,14 @@ export default async function InsightsPage({
       </section>
 
       {summary.totalCents === 0 ? (
-        <Card>
-          <p className="text-sm text-neutral-500">
-            No shared spending in this period. <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link>
-          </p>
-        </Card>
+        <>
+          <Card>
+            <p className="text-sm text-neutral-500">
+              No shared spending in this period. <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link>
+            </p>
+          </Card>
+          {hasTrendHistory && monthlyTrendSection}
+        </>
       ) : (
         <>
           <section aria-label="Spending by category">
@@ -147,50 +200,7 @@ export default async function InsightsPage({
             </Card>
           </section>
 
-          <section aria-label="Monthly trend">
-            <h2 className="mb-1 text-lg font-semibold">Six months of coins</h2>
-            <p className="mb-3 text-sm text-neutral-500">Coin size is the month&rsquo;s spending. The solid coin is this month.<span className="sm:hidden"> Amounts in {currency}, rounded.</span></p>
-            <Card className="px-5 py-5">
-              <div
-                className="flex items-end justify-between gap-2"
-                role="img"
-                aria-label={`Monthly spending: ${summary.monthlyTrend
-                  .map((month) => `${month.label} ${formatMoney(month.cents, currency)}`)
-                  .join(", ")}.`}
-              >
-                {summary.monthlyTrend.map((month, index) => {
-                  const diameter = monthCoinDiameter(month.cents, maxMonthCents);
-                  const opacity = month.isCurrent ? 1 : 0.3 + index * 0.11;
-                  return (
-                    <div key={month.key} className="flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${month.label}: ${formatMoney(month.cents, currency)}`}>
-                      <svg
-                        viewBox="0 0 64 64"
-                        aria-hidden="true"
-                        style={{ width: diameter, height: diameter }}
-                      >
-                        <circle cx="32" cy="32" r="28" fill={month.cents > 0 ? "#FF652F" : "#D4D4D4"} fillOpacity={month.cents > 0 ? opacity : 1} />
-                        <path
-                          d="M 32 4 C 46 18 18 25 32 32 C 46 39 18 46 32 60"
-                          fill="none"
-                          stroke="#FFFFFF"
-                          strokeWidth="3.2"
-                          opacity={month.cents > 0 ? 0.85 : 1}
-                        />
-                      </svg>
-                      <div className={`text-xs ${month.isCurrent ? "font-bold text-ink" : "font-medium text-neutral-500"}`}>
-                        <span className="sm:hidden">{month.shortLabel.slice(0, 1)}</span>
-                        <span className="hidden sm:inline">{month.shortLabel}</span>
-                      </div>
-                      <div data-month-amount className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs">
-                        <span className="sm:hidden">{formatCompactAmount(month.cents)}</span>
-                        <span className="hidden sm:inline">{formatMoney(month.cents, currency)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          </section>
+          {monthlyTrendSection}
 
           <section aria-label="Top expenses">
             <h2 className="mb-1 text-lg font-semibold">Top expenses</h2>
