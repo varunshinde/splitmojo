@@ -100,12 +100,21 @@ const ADD_WORDS = ["add", "expense", "new", "split"];
  * "Add expense with …" and "Settle up with …" (navigation only — the
  * settle page asks for confirmation); a matched group adds
  * "+ Add expense in …". Scan/add appear when the query asks for them.
+ *
+ * Eligibility (#119): a pending friend can be split with (owner rule),
+ * so Add expense stays, but Settle up is suppressed — it landed on a
+ * "settled up" page with no mention the request is still pending. The
+ * group slot goes to the first group the user is a member of; an
+ * invited-only group gets no Add-expense action (it landed on the
+ * invitation screen, not a form), and its row already navigates to
+ * the invitation. Placeholder friends are not pending: they can hold
+ * a balance, so settle stays for them.
  */
 export function buildSearchActions(query: string, friends: SearchFriend[], groups: SearchGroup[]): SearchAction[] {
   const q = query.trim().toLowerCase();
   const actions: SearchAction[] = [];
   const topFriend = friends[0];
-  const topGroup = groups[0];
+  const topGroup = groups.find((g) => !g.invited);
   if (topGroup) {
     actions.push({
       kind: "add-expense-group",
@@ -119,11 +128,13 @@ export function buildSearchActions(query: string, friends: SearchFriend[], group
       label: `+ Add expense with ${topFriend.name}`,
       href: `/expenses/new?friend=${topFriend.id}`,
     });
-    actions.push({
-      kind: "settle-friend",
-      label: `Settle up with ${topFriend.name}`,
-      href: `/settle?person=${topFriend.id}`,
-    });
+    if (!topFriend.pending) {
+      actions.push({
+        kind: "settle-friend",
+        label: `Settle up with ${topFriend.name}`,
+        href: `/settle?person=${topFriend.id}`,
+      });
+    }
   }
   if (SCAN_WORDS.some((w) => w.startsWith(q) || q.startsWith(w))) {
     actions.push({ kind: "scan-receipt", label: "Scan receipt", href: null });
