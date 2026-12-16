@@ -57,9 +57,28 @@ export function normalizeQuery(raw: unknown): string {
   return String(raw ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
 }
 
+/** Query tokens for multi-word matching (#120), capped so a pasted
+ *  sentence cannot turn into an unbounded AND chain. */
+export function queryTokens(query: string): string[] {
+  return normalizeQuery(query).toLowerCase().split(" ").filter(Boolean).slice(0, 6);
+}
+
+/** Every query token appears in at least one of `texts` (#120). */
+export function matchesAllTokens(texts: string[], query: string): boolean {
+  const tokens = queryTokens(query);
+  if (tokens.length === 0) return false;
+  const haystacks = texts.map((t) => t.toLowerCase());
+  return tokens.every((token) => haystacks.some((h) => h.includes(token)));
+}
+
 /**
  * Match strength of `query` against a display name, higher is better:
- * exact > prefix > word prefix > substring > no match (0). Case-insensitive.
+ * exact > prefix > word prefix > substring > all-tokens (any order,
+ * #120) > no match (0). Case-insensitive. A multi-word query whose
+ * words all appear — "nair priya" for Priya Nair, "noodle dinner" for
+ * a noodle-place dinner — matches, but always ranks below an
+ * exact-phrase substring hit, so phrase order still wins. Single-word
+ * queries score exactly as before.
  */
 export function matchScore(name: string, query: string): number {
   const n = name.trim().toLowerCase();
@@ -69,6 +88,11 @@ export function matchScore(name: string, query: string): number {
   if (n.startsWith(q)) return 80;
   if (n.split(/\s+/).some((word) => word.startsWith(q))) return 60;
   if (n.includes(q)) return 40;
+  const tokens = queryTokens(q);
+  if (tokens.length > 1 && tokens.every((token) => n.includes(token))) {
+    const words = n.split(/\s+/);
+    return tokens.every((token) => words.some((word) => word.startsWith(token))) ? 30 : 20;
+  }
   return 0;
 }
 
