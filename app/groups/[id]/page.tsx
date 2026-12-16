@@ -15,7 +15,7 @@ import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { GroupExpenseForm } from "@/components/GroupExpenseForm";
 import { InviteMembersForm } from "@/components/GroupInviteForms";
 import { Avatar } from "@/components/Avatar";
-import { Button, Card } from "@/components/ui/ui";
+import { Button, buttonClass, Card } from "@/components/ui/ui";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { CoinDisc, MiniCoin } from "@/components/Coins";
@@ -111,8 +111,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     d.from === me.id || d.to === me.id ? (
       <Link
         href={`/settle?person=${d.from === me.id ? d.to : d.from}&group=${id}&amountCents=${d.amountInCents}&youPay=${d.from === me.id ? "1" : "0"}&back=${encodeURIComponent(back)}`}
+        className={buttonClass()}
       >
-        <Button>Record payment</Button>
+        Record payment
       </Link>
     ) : undefined;
 

@@ -126,6 +126,8 @@ double counting. A settlement starts as *pending* and moves the balance only whe
 counterparty confirms; voiding a confirmed payment needs the other side's agreement too.
 Settlement rows always show their amount, and destructive taps (rejecting a settlement,
 removing or blocking a friend) ask for confirmation first, naming who and how much.
+The friend-page coin legend names confirmed settlements alongside the covered-for
+totals, so its arithmetic always reconciles with the headline balance.
 
 **Receipts & OCR.** Upload a receipt photo (magic-byte validated, quota-capped, visible
 to the payer and participants only). OCR runs **on the device** (Tesseract.js WASM) and

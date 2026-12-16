@@ -6,7 +6,7 @@ import { editExpenseForm } from "@/app/actions";
 import { CategorySelect } from "./CategorySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
 import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
-import { Button, Input, Label, selectClass } from "./ui/ui";
+import { Button, buttonClass, Input, Label, selectClass } from "./ui/ui";
 
 export interface EditExpensePerson {
   id: string;
@@ -184,10 +184,8 @@ export function EditExpenseForm({
         <Button type="submit" disabled={!!validationError} className="min-h-12 flex-1 md:min-h-11 md:flex-none">
           Save changes
         </Button>
-        <Link href={backHref} className="flex-1 md:flex-none">
-          <Button type="button" variant="secondary" className="min-h-12 w-full md:min-h-11">
-            Cancel
-          </Button>
+        <Link href={backHref} className={buttonClass("secondary", "min-h-12 flex-1 md:min-h-11 md:flex-none")}>
+          Cancel
         </Link>
       </div>
     </form>

@@ -13,17 +13,22 @@ const VARIANTS: Record<Variant, string> = {
   danger: "bg-white text-red-600 border border-red-200 hover:bg-red-50",
 };
 
-export function Button({ className, variant = "primary", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
-  return (
-    <button
-      className={clsx(
-        "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition duration-150 active:scale-[0.98] disabled:opacity-50 md:min-h-0",
-        VARIANTS[variant],
-        className,
-      )}
-      {...props}
-    />
+/**
+ * Button styling as a class string, so navigation can render ONE
+ * styled link instead of a <button> nested inside an <a> (invalid
+ * HTML, two tab stops, announced twice — ux-audit #68). Button and
+ * button-styled links share this so they can never drift apart.
+ */
+export function buttonClass(variant: Variant = "primary", className?: string) {
+  return clsx(
+    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition duration-150 active:scale-[0.98] disabled:opacity-50 md:min-h-0",
+    VARIANTS[variant],
+    className,
   );
+}
+
+export function Button({ className, variant = "primary", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+  return <button className={buttonClass(variant, className)} {...props} />;
 }
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {

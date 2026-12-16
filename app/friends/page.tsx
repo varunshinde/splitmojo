@@ -8,7 +8,7 @@ import { formatMoney } from "@/lib/format";
 import { acceptFriendForm, addFriendForm, blockUserForm, cancelFriendRequestForm, declineFriendForm, removeFriendForm } from "../actions";
 import { Avatar } from "@/components/Avatar";
 import { CoinDisc, MiniCoin } from "@/components/Coins";
-import { Button, Card, Input, Label } from "@/components/ui/ui";
+import { Button, buttonClass, Card, Input, Label } from "@/components/ui/ui";
 import { ConfirmButton } from "@/components/ConfirmButton";
 export const dynamic = "force-dynamic";
 
@@ -110,24 +110,38 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
             // identity + balance, then actions together — wrap points
             // never depend on email length. Desktop: one flex line.
             return (
-              <div key={f.id} className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex md:min-h-12 md:flex-nowrap">
-                <MiniCoin
-                  netCents={net}
-                  maxAbsCents={maxAbsNet}
-                  ariaLabel={net === 0 ? `${f.name}: settled up.` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}.` : `You owe ${f.name} ${formatMoney(-net, cur)}.`}
-                />
-                <div className="min-w-0 md:flex-1 md:basis-40">
-                  <Link href={`/friends/${f.id}`} className="block truncate text-base font-medium hover:text-brand">{f.name}</Link>
-                  <div className="truncate text-[13px] text-neutral-500">{f.email}{f.isPlaceholder ? " · invited, not signed up yet" : ""}</div>
-                </div>
+              <div key={f.id} className="grid min-h-[52px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex md:min-h-12 md:flex-nowrap">
+                {/* Coin + name + email are ONE link with a 44px+ target
+                    (ux-audit #69: only the 24px name was tappable).
+                    Balance stays text; + Expense / Remove / Block stay
+                    separate targets below, never nested in this link.
+                    The coin's own announcement is hidden inside the
+                    link — name + email name it, balance sits beside. */}
+                <Link
+                  href={`/friends/${f.id}`}
+                  aria-label={net === 0 ? `${f.name}: settled up` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}` : `You owe ${f.name} ${formatMoney(-net, cur)}`}
+                  className="flex min-h-11 min-w-0 items-center gap-3 rounded-lg hover:text-brand md:flex-1 md:basis-40"
+                >
+                  <span aria-hidden="true" className="shrink-0">
+                    <MiniCoin
+                      netCents={net}
+                      maxAbsCents={maxAbsNet}
+                      ariaLabel={net === 0 ? `${f.name}: settled up.` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}.` : `You owe ${f.name} ${formatMoney(-net, cur)}.`}
+                    />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-base font-medium">{f.name}</span>
+                    <span className="block truncate text-[13px] text-neutral-500">{f.email}{f.isPlaceholder ? " · invited, not signed up yet" : ""}</span>
+                  </span>
+                </Link>
                 <span className="shrink-0 text-right">
                   <span className={net > 0 ? "block text-base font-semibold tabular-nums text-brand" : net < 0 ? "block text-base font-semibold tabular-nums text-owe" : "block text-base font-semibold text-neutral-400"}>
                     {net === 0 ? "settled up" : formatMoney(Math.abs(net), cur)}
                   </span>
                   {net !== 0 && <span className="block text-[13px] text-neutral-500">{net > 0 ? "owes you" : "you owe"}</span>}
                 </span>
-                <div className="col-span-3 flex flex-nowrap items-center gap-1 pl-[3.625rem] [&>*]:shrink-0 md:contents">
-                <Link href={`/expenses/new?friend=${f.id}`}><Button variant="secondary" className="min-h-11 whitespace-nowrap px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">+ Expense</Button></Link>
+                <div className="col-span-2 flex flex-nowrap items-center gap-1 pl-[3.625rem] [&>*]:shrink-0 md:contents">
+                <Link href={`/expenses/new?friend=${f.id}`} className={buttonClass("secondary", "min-h-11 whitespace-nowrap px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs")}>+ Expense</Link>
                 <form action={removeFriendForm}>
                   <input type="hidden" name="friendId" value={f.id} />
                   <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Remove ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Your expenses, history, and balance stay as they are — nothing is settled or deleted — but ${f.name} leaves your friends list, and you can't split new expenses until you re-add them and they accept.`}>Remove</ConfirmButton>

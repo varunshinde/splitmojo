@@ -11,7 +11,7 @@ import { GlobalSearch } from "@/components/GlobalSearch";
 import { ScanProvider } from "@/components/ScanReceipt";
 import { VersionCheck } from "@/components/VersionCheck";
 import { BUILD_ID } from "@/lib/version";
-import { Button } from "@/components/ui/ui";
+import { buttonClass } from "@/components/ui/ui";
 
 export const metadata: Metadata = { title: "SplitMojo", description: "SplitMojo — split expenses with friends and groups" };
 
@@ -40,7 +40,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Logo href="/" />
                 <div className="flex items-center gap-2">
                   <Link href="/login" className="rounded-lg px-3 py-2 text-sm font-semibold text-brand hover:bg-brand-light">Log in</Link>
-                  <Link href="/signup"><Button>Sign up free</Button></Link>
+                  <Link href="/signup" className={buttonClass()}>Sign up free</Link>
                 </div>
               </div>
             </header>
@@ -53,7 +53,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Logo href="/dashboard" />
                 <GlobalSearch />
                 <div className="ml-auto flex shrink-0 items-center gap-2">
-                  <Link href="/settle"><Button variant="secondary">Settle up</Button></Link>
+                  <Link href="/settle" className={buttonClass("secondary")}>Settle up</Link>
                   <DesktopAddMenu />
                   <details className="group relative">
                     <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center md:min-h-0 md:min-w-0 [&::-webkit-details-marker]:hidden">
