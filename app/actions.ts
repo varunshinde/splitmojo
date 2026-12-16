@@ -32,6 +32,17 @@ function parseAmountToCents(raw: FormDataEntryValue | null): number {
   return parseAmountCents(raw);
 }
 
+/** Currency from a form: an unsupported code is a user-correctable
+ *  error, so it redirects back with a flash message instead of
+ *  crashing the action (ux-audit #100). */
+function parseCurrencyForm(raw: FormDataEntryValue | null, backPath: string): string {
+  try {
+    return parseCurrency(raw);
+  } catch {
+    redirect(flashUrl(backPath, "error", "invalid_currency"));
+  }
+}
+
 /** Group co-membership implies an ACCEPTED friendship.
  *  Never resurrects a BLOCKED pair: returns false when a block exists. */
 async function befriend(userId: string, otherId: string): Promise<boolean> {
@@ -242,7 +253,7 @@ export async function createGroupForm(formData: FormData) {
   const name = requireString(formData.get("name"), MAX_GROUP_NAME_LEN, "group name");
   const typeRaw = String(formData.get("type") ?? "other");
   const type = ["apartment", "house", "trip", "couple", "other"].includes(typeRaw) ? typeRaw : "other";
-  const baseCurrency = parseCurrency(formData.get("baseCurrency"));
+  const baseCurrency = parseCurrencyForm(formData.get("baseCurrency"), "/groups");
   const inviteEmails = String(formData.get("inviteEmails") ?? "")
     .split(/[\s,;]+/)
     .map(normalizeEmail)
@@ -610,7 +621,7 @@ export async function addExpenseForm(formData: FormData) {
       groupId,
       description: String(formData.get("description") ?? ""),
       amountInCents,
-      currency: parseCurrency(formData.get("currency")),
+      currency: parseCurrencyForm(formData.get("currency"), "/expenses/new"),
       paidById,
       category: String(formData.get("category") ?? "General") || "General",
       date: parseDate(formData.get("date")),
@@ -685,7 +696,7 @@ export async function addGroupExpenseForm(formData: FormData) {
   const expense = await prisma.expense.create({
     data: {
       groupId, description: requireString(formData.get("description"), MAX_DESCRIPTION_LEN, "description"), amountInCents,
-      currency: parseCurrency(formData.get("currency")),
+      currency: parseCurrencyForm(formData.get("currency"), `/groups/${groupId}?tab=expenses`),
       paidById, category: capString(formData.get("category") || "General", MAX_CATEGORY_LEN, "category") || "General",
       splits: { create: splits },
     },
@@ -733,7 +744,7 @@ export async function editExpenseForm(formData: FormData) {
     await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
   } else {
     const amountInCents = parseAmountToCents(formData.get("amount"));
-    const currency = parseCurrency(formData.get("currency"));
+    const currency = parseCurrencyForm(formData.get("currency"), `/expenses/${expenseId}/edit`);
     const paidById = String(formData.get("paidById") ?? expense.paidById);
     const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((s) => s.userId)]);
     if (expense.groupId) {
@@ -1062,7 +1073,7 @@ export async function recordSettlementForm(formData: FormData) {
   // party confirms it — recording "you paid me" can no longer rewrite
   // someone else's ledger unilaterally.
   const settlement = await prisma.settlement.create({
-    data: { fromUserId, toUserId, amountInCents, groupId, currency: parseCurrency(formData.get("currency")), status: "PENDING", recordedById: me.id },
+    data: { fromUserId, toUserId, amountInCents, groupId, currency: parseCurrencyForm(formData.get("currency"), back), status: "PENDING", recordedById: me.id },
   });
   await prisma.activity.create({
     data: { groupId, userId: me.id, type: "settlement", subjectId: toUserId, message: "A settlement was recorded (pending confirmation)", data: { fromUserId, verb: "recorded" } },
@@ -1240,7 +1251,7 @@ export async function setDefaultSplitForm(formData: FormData) {
 export async function updateProfileForm(formData: FormData) {
   const me = await requireUser();
   const name = requireString(formData.get("name"), MAX_NAME_LEN, "name");
-  const defaultCurrency = parseCurrency(formData.get("defaultCurrency"));
+  const defaultCurrency = parseCurrencyForm(formData.get("defaultCurrency"), "/settings");
   await prisma.user.update({ where: { id: me.id }, data: { name, defaultCurrency } });
   revalidatePath("/settings");
   redirect(flashUrl("/settings", "notice", "profile_updated"));

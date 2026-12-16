@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { addGroupExpenseForm } from "@/app/actions";
 import { CategorySelect } from "./CategorySelect";
+import { CurrencySelect } from "./CurrencySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
 import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
 import { Button, Input, Label, selectClass } from "./ui/ui";
@@ -63,7 +64,7 @@ export function GroupExpenseForm({
         <Label htmlFor="group-expense-description">Description</Label>
         <Input id="group-expense-description" name="description" required maxLength={200} placeholder="Dinner, hotel, taxi…" />
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_8rem] gap-3">
         <div>
           <Label htmlFor="group-expense-amount">Amount</Label>
           <Input
@@ -82,14 +83,7 @@ export function GroupExpenseForm({
         </div>
         <div>
           <Label htmlFor="group-expense-currency">Currency</Label>
-          <Input
-            id="group-expense-currency"
-            name="currency"
-            value={currency}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-            maxLength={3}
-            className="text-center uppercase"
-          />
+          <CurrencySelect id="group-expense-currency" name="currency" value={currency} onChange={setCurrency} />
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

@@ -2,6 +2,21 @@
 // TODO: plug in Open Exchange Rates API behind this same interface.
 export const RATE_SCALE = 1_000_000;
 
+/** The only currencies balances can be converted between (STATIC_RATES
+ *  covers exactly these). Every currency field validates against this
+ *  list so an unconvertible code can never be saved and poison balance
+ *  pages (ux-audit #100). */
+export const SUPPORTED_CURRENCIES = [
+  { code: "USD", name: "US dollar" },
+  { code: "EUR", name: "Euro" },
+  { code: "GBP", name: "British pound" },
+  { code: "INR", name: "Indian rupee" },
+] as const;
+
+export function isSupportedCurrency(code: string): boolean {
+  return SUPPORTED_CURRENCIES.some((c) => c.code === code);
+}
+
 export type RateTable = Record<string, number>; // key "FROM->TO" -> rateScaled (Int)
 
 export const STATIC_RATES: RateTable = {
