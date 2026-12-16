@@ -581,3 +581,70 @@ test("ux-audit regressions 5: activity amount column flush right, settle name ne
     await context.close();
   }
 });
+
+test("ux-audit regressions 6: insights empty period, viewed-month highlight, neutral coins, visible dates (#110-#114)", async ({ browser }) => {
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const now = new Date();
+  const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const lastMonthLabel = `${MONTHS[lastMonth.getUTCMonth()]} ${lastMonth.getUTCFullYear()}`;
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    const context = await browser.newContext({ viewport, isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
+    await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+    const page = await context.newPage();
+
+    // #110 + #111: last month is empty for the seeded user (all e2e
+    // spending is this month) but the six-month trend still shows,
+    // and the solid/ringed coin is last month — the viewed month.
+    await page.goto("/insights?period=last-month");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText("No shared spending in this period.")).toBeVisible();
+    await expect(page.getByText("Six months of coins")).toBeVisible();
+    await expect(page.locator('section[aria-label="Spending by category"]')).toHaveCount(0);
+    await expect(page.getByText(`The solid coin is ${lastMonthLabel}, the month you are viewing.`)).toBeVisible();
+    const trend = await page.evaluate(() => {
+      const section = document.querySelector('section[aria-label="Monthly trend"]');
+      const columns = [...(section?.querySelectorAll("[data-month-amount]") ?? [])];
+      const selected = [...(section?.querySelectorAll("[data-selected]") ?? [])];
+      const fills = [...(section?.querySelectorAll('svg circle[r="28"]') ?? [])].map((c) => c.getAttribute("fill"));
+      return {
+        amounts: columns.length,
+        selectedCount: selected.length,
+        selectedIsSecondLast: selected.length === 1 && columns.indexOf(selected[0].querySelector("[data-month-amount]")!) === 4,
+        fills,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    expect(trend.amounts).toBe(6);
+    expect(trend.selectedCount).toBe(1);
+    expect(trend.selectedIsSecondLast).toBe(true);
+    expect(trend.overflow).toBeLessThanOrEqual(1);
+    // #114: month coins are ink/gray, never owe-orange or owed-teal.
+    for (const fill of trend.fills) expect(["#2E2E2E", "#D4D4D4"]).toContain(fill);
+
+    // #113 + #114: this month, every Top expenses date is fully
+    // visible (never truncated) and category slices avoid the
+    // direction colors.
+    await page.goto("/insights");
+    await page.waitForLoadState("networkidle");
+    const top = await page.evaluate(() => {
+      const dates = [...document.querySelectorAll("[data-top-expense-date]")].map((el) => ({
+        text: el.textContent?.trim() ?? "",
+        scrollW: (el as HTMLElement).scrollWidth,
+        clientW: (el as HTMLElement).clientWidth,
+      }));
+      const cat = document.querySelector('section[aria-label="Spending by category"]');
+      const sliceFills = [...(cat?.querySelectorAll("svg path") ?? [])].map((p) => p.getAttribute("fill"));
+      return { dates, sliceFills, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    });
+    expect(top.dates.length).toBeGreaterThanOrEqual(1);
+    for (const date of top.dates) {
+      expect(date.text).toMatch(/· \d{4}-\d{2}-\d{2}$/);
+      expect(date.scrollW).toBeLessThanOrEqual(date.clientW + 1);
+    }
+    expect(top.sliceFills.length).toBeGreaterThanOrEqual(1);
+    for (const fill of top.sliceFills) expect(["#1CC29F", "#FF652F"]).not.toContain(fill);
+    expect(top.overflow).toBeLessThanOrEqual(1);
+    await context.close();
+  }
+});

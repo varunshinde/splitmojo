@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { categoryCoinParts, trendMonthSelected, type RankedAmount } from "../lib/insights";
+import { neutralCategoryColor, NEUTRAL_CATEGORY_COLORS, OTHER_CATEGORY_COLOR } from "../lib/split-coin";
 
 // Regression tests for the Dec 16, 2026 insights ux-audit batch
 // (#110-#114). Page-level behavior is covered in e2e/smoke.spec.ts;
@@ -28,14 +29,14 @@ describe("categoryCoinParts (#112)", () => {
         ["Transport", 62500],
         ["Travel", 49210],
         ["Entertainment", 32625],
-        ["Groceries", 12000],
-        ["Utilities", 10000],
-        ["Health", 8000],
-        ["Home", 7000],
-        ["Pets", 6000],
+        ["Groceries", 10000],
+        ["Utilities", 9000],
+        ["Health", 7000],
+        ["Home", 6000],
+        ["Pets", 5000],
         ["Gifts", 5233],
         ["Fees", 3000],
-        ["Fun", 2000],
+        ["Fun", 3000],
       ]),
     );
     expect(parts.map((part) => [part.label, part.cents])).toEqual([
@@ -62,7 +63,6 @@ describe("categoryCoinParts (#112)", () => {
   });
 });
 
-import { neutralCategoryColor, NEUTRAL_CATEGORY_COLORS, OTHER_CATEGORY_COLOR } from "../lib/split-coin";
 
 describe("neutralCategoryColor (#114)", () => {
   it("never uses the teal/orange direction colors or the settled gray", () => {
