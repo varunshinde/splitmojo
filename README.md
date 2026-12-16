@@ -88,12 +88,13 @@ app/            Routes (App Router) — pages + server actions
   actions.ts        expenses · settlements · groups · friends · receipts · items
   api/export/       session-scoped JSON export
   api/receipts/     receipt file serving (participants only)
-  api/v1/           mobile API (auth · profile · bootstrap · friends · groups)
+  api/v1/           mobile API (auth · profile · bootstrap · friends · groups · expenses · settlements · receipts)
 components/     UI primitives, charts, demo playground, receipt scanner, forms
 lib/
   auth.ts           session lifecycle (create / resolve / revoke, cookie + bearer)
   api-v1.ts         mobile API helpers: error shape, bearer resolver, bootstrap payload
   api-v1-social.ts  mobile API friends + groups service (mirrors web action rules)
+  api-v1-ledger.ts  mobile expenses · items · settlements · receipts (web guard order)
   data.ts           every query scoped to the session user — the IDOR boundary
   splits.ts         split math (equal / exact / percentage / itemized), integer cents
   debt.ts           balances + debt simplification
@@ -197,6 +198,9 @@ signup honestly reports that email is unavailable instead of faking success.
 | `POST /api/v1/friends/:id/accept` · `decline` · `cancel` · `remove` · `block` | Friend-request and friendship actions, same guards as web; expenses and balances always stand |
 | `GET/POST /api/v1/groups` · `GET /api/v1/groups/:id` | Group list with nets · create with invites · group detail (member nets, settle plan, pending invitations, expense ledger) |
 | `POST /api/v1/groups/:id/members` · `accept-invite` · `decline-invite` · `leave` | Invite by email or user id · accept/decline invitations (declines are remembered) · leave at any balance, history preserved |
+| `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` | Mobile expense create (all split modes) · detail · edit · void/restore · items + itemization · receipt upload |
+| `POST /api/v1/settlements` · `GET /api/v1/settlements/[id]` · `…/confirm · reject · void · confirm-void · reject-void` | Mobile settlements with the same pending-confirmation lifecycle as web |
+| `GET /api/v1/receipts/[id]` | Mobile receipt bytes (bearer auth, participants only, stored location never exposed) |
 
 **Mobile API v1.** The native app talks to a versioned JSON API. Login mirrors the web
 flow exactly — same throttles and lockout, same unverified/suspended handling, same
@@ -211,7 +215,9 @@ non-revealing responses (a blocked or already-requested add looks exactly like a
 sent request; invited group members see only the invitation until they accept). Session tokens are returned once and stored only as hashes, with the same
 30-day absolute / 7-day idle expiry as web sessions. Every amount in a payload is an
 **integer number of cents** in the currency named beside it, and every error uses one
-shape: `{ error: { code, message } }`.
+shape: `{ error: { code, message } }`. Expense, settlement, and receipt endpoints
+mirror the web guard order exactly — participant rules, payer-only receipt and
+itemization, void/restore permissions, and the settlement confirmation lifecycle.
 
 ---
 

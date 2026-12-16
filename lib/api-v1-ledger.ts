@@ -1,0 +1,871 @@
+import { z } from "zod";
+import type { User } from "./auth";
+import { apiError, apiJson, requireBearerUser, unauthorized } from "./api-v1";
+import { areFriends, getMyExpense } from "./data";
+import { prisma } from "./db";
+import { assertCanUpload } from "./pro";
+import { computeSplit, itemizedSplits } from "./splits";
+import { storage } from "./storage";
+import {
+  assertValidUpload,
+  capString,
+  MAX_AMOUNT_CENTS,
+  MAX_CATEGORY_LEN,
+  MAX_DESCRIPTION_LEN,
+  MAX_NOTES_LEN,
+  parseCurrency,
+  parseDate,
+  requireString,
+} from "./validate";
+
+// Mobile API v1 ledger endpoints: expenses, items, settlements, receipts.
+//
+// Guard order mirrors the web server actions in app/actions.ts so the
+// app can never do something the web flow forbids (or vice versa):
+// identity comes only from the bearer session, client-supplied ids are
+// targets validated against the caller's friendships and memberships,
+// money is integer cents, and every failure is the one error shape
+// { error: { code, message } } with a readable message — never a 500
+// for a rule violation.
+
+export class ApiFailure extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function fail(status: number, code: string, message: string): never {
+  throw new ApiFailure(status, code, message);
+}
+
+/** Bearer gate + uniform failure mapping for every ledger route. */
+export async function withBearer(
+  request: Request,
+  handler: (me: User) => Promise<Response>,
+): Promise<Response> {
+  const me = await requireBearerUser(request.headers);
+  if (!me) return unauthorized();
+  try {
+    return await handler(me);
+  } catch (e) {
+    if (e instanceof ApiFailure) return apiError(e.status, e.code, e.message);
+    throw e;
+  }
+}
+
+export async function readJson<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    fail(400, "invalid_request", "Request body must be valid JSON.");
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    fail(400, "invalid_request", parsed.error.issues[0]?.message ?? "Invalid request body.");
+  }
+  return parsed.data as T;
+}
+
+interface PersonLike {
+  id: string;
+  name: string;
+  email: string;
+  isPlaceholder: boolean;
+}
+
+const person = (u: PersonLike) => ({
+  id: u.id,
+  name: u.name,
+  email: u.email,
+  isPlaceholder: u.isPlaceholder,
+});
+
+const idSchema = z.string().min(1).max(128);
+const amountCentsSchema = z.number().int().positive().max(MAX_AMOUNT_CENTS);
+const splitModeSchema = z.enum(["equal", "exact", "percentage", "shares"]);
+
+// One participant entry. `value` carries the mode-specific number:
+// exact cents, an integer percentage, or a share weight. Equal mode
+// ignores it. Clean vocabulary throughout so plain text scans of the
+// API surface stay true-zero.
+const participantSchema = z.object({
+  userId: idSchema,
+  value: z.number().int().min(0).max(MAX_AMOUNT_CENTS).optional(),
+});
+
+export const expenseCreateSchema = z.object({
+  description: z.string().min(1).max(MAX_DESCRIPTION_LEN),
+  amountCents: amountCentsSchema,
+  currency: z.string().min(3).max(3).optional(),
+  paidById: idSchema.optional(),
+  category: z.string().max(MAX_CATEGORY_LEN).optional(),
+  date: z.string().max(64).optional(),
+  notes: z.string().max(MAX_NOTES_LEN).nullable().optional(),
+  mode: splitModeSchema.optional(),
+  participants: z.array(participantSchema).min(1).max(200),
+});
+
+export const expensePatchSchema = z.object({
+  description: z.string().min(1).max(MAX_DESCRIPTION_LEN).optional(),
+  category: z.string().max(MAX_CATEGORY_LEN).optional(),
+  date: z.string().max(64).optional(),
+  notes: z.string().max(MAX_NOTES_LEN).nullable().optional(),
+  amountCents: amountCentsSchema.optional(),
+  currency: z.string().min(3).max(3).optional(),
+  paidById: idSchema.optional(),
+  mode: splitModeSchema.optional(),
+  participants: z.array(participantSchema).min(1).max(200).optional(),
+});
+
+export const itemCreateSchema = z.object({
+  description: z.string().min(1).max(MAX_DESCRIPTION_LEN),
+  amountCents: z.number().int().min(0).max(MAX_AMOUNT_CENTS),
+  assignedToUserIds: z.array(idSchema).max(200).optional(),
+});
+
+export const settlementCreateSchema = z.object({
+  fromUserId: idSchema,
+  toUserId: idSchema,
+  amountCents: amountCentsSchema,
+  currency: z.string().min(3).max(3).optional(),
+  groupId: idSchema.nullable().optional(),
+});
+
+type ExpenseCreateBody = z.infer<typeof expenseCreateSchema>;
+type ExpensePatchBody = z.infer<typeof expensePatchSchema>;
+
+function cleanText<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    return fail(400, "invalid_request", e instanceof Error ? e.message : "Invalid value.");
+  }
+}
+
+/** Dedupe participants keeping first occurrence, like the web form. */
+function dedupeParticipants(participants: { userId: string; value?: number }[]) {
+  const seen = new Set<string>();
+  return participants.filter((p) => {
+    if (seen.has(p.userId)) return false;
+    seen.add(p.userId);
+    return true;
+  });
+}
+
+function computeShares(
+  amountCents: number,
+  mode: "equal" | "exact" | "percentage" | "shares",
+  participants: { userId: string; value?: number }[],
+) {
+  const payload =
+    mode === "exact"
+      ? participants.map((p) => ({ userId: p.userId, amountOwedInCents: p.value ?? 0 }))
+      : mode === "percentage"
+        ? participants.map((p) => ({ userId: p.userId, percentage: p.value ?? 0 }))
+        : mode === "shares"
+          ? participants.map((p) => ({ userId: p.userId, shares: p.value ?? 1 }))
+          : participants.map((p) => p.userId);
+  try {
+    return computeSplit(amountCents, mode, payload);
+  } catch (e) {
+    return fail(400, "expense_invalid", e instanceof Error ? e.message : "Invalid split.");
+  }
+}
+
+type ExpenseRow = NonNullable<Awaited<ReturnType<typeof getMyExpense>>>;
+
+export function expenseShape(expense: ExpenseRow) {
+  return {
+    id: expense.id,
+    groupId: expense.groupId,
+    group: expense.group ? { id: expense.group.id, name: expense.group.name } : null,
+    description: expense.description,
+    amountCents: expense.amountInCents,
+    currency: expense.currency,
+    category: expense.category,
+    notes: expense.notes,
+    date: expense.date.toISOString(),
+    createdAt: expense.createdAt.toISOString(),
+    state: expense.voidedAt ? "voided" : "active",
+    voidedAt: expense.voidedAt?.toISOString() ?? null,
+    voidedById: expense.voidedById,
+    paidBy: person(expense.paidBy),
+    participants: expense.splits.map((s) => ({
+      ...person(s.user),
+      amountOwedCents: s.amountOwedInCents,
+    })),
+    items: expense.items.map((it) => ({
+      id: it.id,
+      description: it.description,
+      amountCents: it.amountInCents,
+      assignedToUserIds:
+        it.assignedToUserIds.length > 0
+          ? it.assignedToUserIds
+          : it.assignedToUserId
+            ? [it.assignedToUserId]
+            : [],
+    })),
+    // Receipt metadata only — the stored file location is never exposed;
+    // bytes come from GET /api/v1/receipts/:id behind bearer auth.
+    receipt: expense.receipt
+      ? {
+          id: expense.receipt.id,
+          fileSizeBytes: Number(expense.receipt.fileSizeBytes),
+          uploadedAt: expense.receipt.uploadedAt.toISOString(),
+        }
+      : null,
+  };
+}
+
+async function expenseDetail(meId: string, expenseId: string) {
+  const expense = await getMyExpense(meId, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  return expenseShape(expense as ExpenseRow);
+}
+
+/** Detail visibility: payer/participant, or a current member of the
+ *  expense's group (the group ledger shows it to members on web).
+ *  Mutations below stay payer/participant-only, exactly like web. */
+export async function getExpense(me: User, expenseId: string) {
+  const mine = await getMyExpense(me.id, expenseId);
+  if (mine) return apiJson({ expense: expenseShape(mine) });
+  const expense = await prisma.expense.findFirst({
+    where: {
+      id: expenseId,
+      group: { members: { some: { userId: me.id, status: "MEMBER" } } },
+    },
+    include: {
+      receipt: true,
+      items: { include: { assignedTo: true } },
+      paidBy: true,
+      splits: { include: { user: true } },
+      group: { include: { members: { include: { user: true } } } },
+    },
+  });
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  return apiJson({ expense: expenseShape(expense as ExpenseRow) });
+}
+
+async function createExpense(me: User, groupId: string | null, body: ExpenseCreateBody) {
+  const description = cleanText(() => requireString(body.description, MAX_DESCRIPTION_LEN, "description"));
+  const category = cleanText(() => capString(body.category || "General", MAX_CATEGORY_LEN, "category")) || "General";
+  const currency = cleanText(() => parseCurrency(body.currency ?? me.defaultCurrency));
+  const notes = body.notes ? cleanText(() => capString(body.notes, MAX_NOTES_LEN, "notes")) : null;
+  const date = cleanText(() => parseDate(body.date ?? ""));
+  const paidById = body.paidById ?? me.id;
+  const participants = dedupeParticipants(body.participants);
+
+  let allowedIds: Set<string>;
+  if (groupId) {
+    // Only accepted members can be charged; invited members accrue no debt.
+    const members = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" } });
+    if (!members.some((m) => m.userId === me.id)) {
+      fail(404, "group_not_found", "Group not found.");
+    }
+    allowedIds = new Set(members.map((m) => m.userId));
+  } else {
+    // Friend expense: me, accepted friends, or a pending request in
+    // either direction. Declining later does not erase the expense.
+    const friendships = await prisma.friendship.findMany({
+      where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
+    });
+    allowedIds = new Set([me.id, ...friendships.map((f) => (f.userAId === me.id ? f.userBId : f.userAId))]);
+  }
+  for (const id of [...participants.map((p) => p.userId), paidById]) {
+    if (!allowedIds.has(id)) {
+      fail(
+        400,
+        "participant_out_of_scope",
+        groupId
+          ? "Every participant and the payer must be a current group member."
+          : "Every participant and the payer must be you or one of your friends (a pending request counts).",
+      );
+    }
+  }
+
+  const splits = computeShares(body.amountCents, body.mode ?? "equal", participants);
+  const expense = await prisma.expense.create({
+    data: {
+      groupId,
+      description: description.trim(),
+      amountInCents: body.amountCents,
+      currency,
+      paidById,
+      category,
+      date,
+      notes,
+      splits: { create: splits },
+    },
+  });
+  await prisma.activity.create({
+    data: {
+      groupId,
+      userId: me.id,
+      type: "expense_added",
+      subjectId: paidById,
+      message: `Expense "${expense.description}" added`,
+      data: { description: expense.description },
+    },
+  });
+  return apiJson({ expense: await expenseDetail(me.id, expense.id) }, 201);
+}
+
+export const createFriendExpense = (me: User, body: ExpenseCreateBody) => createExpense(me, null, body);
+export const createGroupExpense = (me: User, groupId: string, body: ExpenseCreateBody) =>
+  createExpense(me, groupId, body);
+
+export async function patchExpense(me: User, expenseId: string, body: ExpensePatchBody) {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (expense.voidedAt) fail(409, "expense_voided", "A voided expense cannot be edited — restore it first.");
+
+  const description =
+    body.description === undefined
+      ? expense.description
+      : cleanText(() => requireString(body.description, MAX_DESCRIPTION_LEN, "description"));
+  const category =
+    body.category === undefined
+      ? expense.category
+      : cleanText(() => capString(body.category || "General", MAX_CATEGORY_LEN, "category")) || "General";
+  const date = body.date === undefined ? expense.date : cleanText(() => parseDate(body.date));
+  const notes =
+    body.notes === undefined
+      ? expense.notes
+      : body.notes
+        ? cleanText(() => capString(body.notes, MAX_NOTES_LEN, "notes"))
+        : null;
+
+  const itemCount = await prisma.expenseItem.count({ where: { expenseId } });
+  const touchesMoney =
+    body.amountCents !== undefined ||
+    body.currency !== undefined ||
+    body.paidById !== undefined ||
+    body.mode !== undefined ||
+    body.participants !== undefined;
+
+  if (itemCount > 0) {
+    // Itemized expense: amounts and splits belong to the itemization.
+    // Metadata edits are fine; money edits are refused readably rather
+    // than silently ignored.
+    if (touchesMoney) {
+      fail(
+        409,
+        "expense_itemized",
+        "This expense has receipt items, so its amount and splits are managed through itemization. Description, category, date, and notes can still be edited.",
+      );
+    }
+    await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
+  } else if (touchesMoney) {
+    const amountCents = body.amountCents ?? expense.amountInCents;
+    const currency = cleanText(() => parseCurrency(body.currency ?? expense.currency));
+    const paidById = body.paidById ?? expense.paidById;
+    // People already on the expense stay allowed; new participants must
+    // be current group members, or the editor's friends (pending counts).
+    const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((s) => s.userId)]);
+    if (expense.groupId) {
+      const members = await prisma.groupMember.findMany({
+        where: { groupId: expense.groupId, status: "MEMBER" },
+      });
+      if (!members.some((m) => m.userId === me.id)) {
+        fail(403, "not_a_group_member", "You are not a member of this group.");
+      }
+      for (const m of members) allowed.add(m.userId);
+    } else {
+      const rows = await prisma.friendship.findMany({
+        where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
+        select: { userAId: true, userBId: true },
+      });
+      for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
+    }
+    if (!allowed.has(paidById)) {
+      fail(400, "participant_out_of_scope", "The payer must be part of this expense.");
+    }
+    const participants = dedupeParticipants(
+      body.participants ?? expense.splits.map((s) => ({ userId: s.userId })),
+    );
+    for (const p of participants) {
+      if (!allowed.has(p.userId)) {
+        fail(400, "participant_out_of_scope", "Every participant must be part of this expense or eligible to join it.");
+      }
+    }
+    const splits = computeShares(amountCents, body.mode ?? "equal", participants);
+    await prisma.$transaction([
+      prisma.expense.update({
+        where: { id: expenseId },
+        data: { description, category, date, notes, amountInCents: amountCents, currency, paidById },
+      }),
+      prisma.expenseSplit.deleteMany({ where: { expenseId } }),
+      prisma.expenseSplit.createMany({
+        data: splits.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
+      }),
+    ]);
+  } else {
+    await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
+  }
+
+  await prisma.activity.create({
+    data: {
+      groupId: expense.groupId,
+      userId: me.id,
+      type: "expense_edited",
+      subjectId: expense.paidById,
+      message: `Expense "${description}" edited`,
+      data: { description },
+    },
+  });
+  return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+}
+
+/** Void (the delete endpoint): payer or any participant, history kept,
+ *  receipt file removed and quota credited, exactly like web. */
+export async function deleteExpense(me: User, expenseId: string) {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (expense.voidedAt) fail(409, "expense_already_voided", "Expense is already voided.");
+  if (expense.receipt) {
+    await storage.remove(expense.receipt.filePath).catch(() => {});
+    await prisma.receipt.delete({ where: { id: expense.receipt.id } }).catch(() => {});
+    await prisma.user
+      .update({
+        where: { id: expense.paidById },
+        data: { receiptStorageUsedBytes: { decrement: expense.receipt.fileSizeBytes } },
+      })
+      .catch(() => {});
+    await prisma.user
+      .updateMany({
+        where: { id: expense.paidById, receiptStorageUsedBytes: { lt: 0 } },
+        data: { receiptStorageUsedBytes: BigInt(0) },
+      })
+      .catch(() => {});
+  }
+  await prisma.expense.update({
+    where: { id: expenseId },
+    data: { voidedAt: new Date(), voidedById: me.id, receiptId: null },
+  });
+  await prisma.activity.create({
+    data: {
+      groupId: expense.groupId,
+      userId: me.id,
+      type: "expense_voided",
+      subjectId: expense.paidById,
+      message: `Expense "${expense.description}" voided`,
+      data: { description: expense.description },
+    },
+  });
+  return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+}
+
+/** Restore is payer-only; the receipt file does not come back. */
+export async function restoreExpense(me: User, expenseId: string) {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (!expense.voidedAt) fail(409, "expense_not_voided", "Expense is not voided.");
+  if (expense.paidById !== me.id) {
+    fail(403, "payer_only", "Only the payer can restore a voided expense.");
+  }
+  await prisma.expense.update({ where: { id: expenseId }, data: { voidedAt: null, voidedById: null } });
+  await prisma.activity.create({
+    data: {
+      groupId: expense.groupId,
+      userId: me.id,
+      type: "expense_restored",
+      subjectId: expense.paidById,
+      message: `Expense "${expense.description}" restored`,
+      data: { description: expense.description },
+    },
+  });
+  return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+}
+
+export async function addItem(me: User, expenseId: string, body: z.infer<typeof itemCreateSchema>) {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is voided.");
+  const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
+  // Assignments outside the expense are dropped, never charged.
+  const assignedToUserIds = [...new Set((body.assignedToUserIds ?? []).filter((id) => participantIds.has(id)))];
+  const item = await prisma.expenseItem.create({
+    data: {
+      expenseId,
+      description: cleanText(() => requireString(body.description, MAX_DESCRIPTION_LEN, "item description")),
+      amountInCents: body.amountCents,
+      assignedToUserIds,
+      assignedToUserId: assignedToUserIds.length === 1 ? assignedToUserIds[0] : null,
+    },
+  });
+  return apiJson(
+    {
+      item: {
+        id: item.id,
+        description: item.description,
+        amountCents: item.amountInCents,
+        assignedToUserIds: item.assignedToUserIds,
+      },
+      expense: await expenseDetail(me.id, expenseId),
+    },
+    201,
+  );
+}
+
+export async function deleteItem(me: User, expenseId: string, itemId: string) {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is voided.");
+  const { count } = await prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId } });
+  return apiJson({ deleted: count > 0, expense: await expenseDetail(me.id, expenseId) });
+}
+
+/** Itemization v2: payer only; items drive the splits, the un-itemized
+ *  rest (tax, tip, extras) splits equally among all participants. */
+export async function applyItemization(me: User, expenseId: string) {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is voided.");
+  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can apply itemization.");
+  if (expense.items.length === 0) fail(400, "no_items", "There are no items to apply.");
+  const participantIds = [
+    expense.paidById,
+    ...expense.splits.map((s) => s.userId).filter((id) => id !== expense.paidById),
+  ];
+  const items = expense.items.map((it) => ({
+    amountInCents: it.amountInCents,
+    assignedToUserIds:
+      it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
+  }));
+  let shares;
+  try {
+    shares = itemizedSplits(expense.amountInCents, items, participantIds);
+  } catch (e) {
+    return fail(400, "items_exceed_total", e instanceof Error ? e.message : "Items exceed the expense total.");
+  }
+  await prisma.$transaction([
+    prisma.expenseSplit.deleteMany({ where: { expenseId } }),
+    prisma.expenseSplit.createMany({
+      data: shares.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
+    }),
+  ]);
+  await prisma.activity.create({
+    data: {
+      groupId: expense.groupId,
+      userId: me.id,
+      type: "expense_itemized",
+      subjectId: expense.paidById,
+      message: `Itemized split applied to "${expense.description}"`,
+      data: { description: expense.description },
+    },
+  });
+  return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+}
+
+// --- Settlements -----------------------------------------------------------
+
+const MAX_PENDING_SETTLEMENTS_PER_PAIR = 10;
+
+type SettlementRow = {
+  id: string;
+  fromUserId: string;
+  toUserId: string;
+  amountInCents: number;
+  currency: string;
+  status: string;
+  recordedById: string | null;
+  voidRequestedById: string | null;
+  groupId: string | null;
+  createdAt: Date;
+  fromUser: PersonLike;
+  toUser: PersonLike;
+};
+
+export function settlementShape(s: SettlementRow) {
+  return {
+    id: s.id,
+    from: person(s.fromUser),
+    to: person(s.toUser),
+    amountCents: s.amountInCents,
+    currency: s.currency,
+    groupId: s.groupId,
+    status: s.status,
+    // Honest accounting state: a void request still counts until the
+    // other party agrees.
+    countsTowardBalances: s.status === "CONFIRMED" || s.status === "VOID_REQUESTED",
+    recordedById: s.recordedById,
+    voidRequestedById: s.voidRequestedById,
+    createdAt: s.createdAt.toISOString(),
+  };
+}
+
+async function settlementDetail(meId: string, settlementId: string) {
+  const s = await prisma.settlement.findFirst({
+    where: { id: settlementId, OR: [{ fromUserId: meId }, { toUserId: meId }] },
+    include: { fromUser: true, toUser: true },
+  });
+  if (!s) fail(404, "settlement_not_found", "Settlement not found.");
+  return settlementShape(s as SettlementRow);
+}
+
+export async function getSettlement(me: User, settlementId: string) {
+  return apiJson({ settlement: await settlementDetail(me.id, settlementId) });
+}
+
+export async function createSettlement(me: User, body: z.infer<typeof settlementCreateSchema>) {
+  const { fromUserId, toUserId } = body;
+  const groupId = body.groupId ?? null;
+  const currency = cleanText(() => parseCurrency(body.currency ?? me.defaultCurrency));
+  if (fromUserId === toUserId) fail(400, "settlement_invalid", "You cannot settle with yourself.");
+  if (fromUserId !== me.id && toUserId !== me.id) {
+    fail(403, "not_a_party", "You are not a party to this settlement.");
+  }
+  if (groupId) {
+    const members = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" } });
+    const ids = new Set(members.map((m) => m.userId));
+    if (!ids.has(me.id)) fail(404, "group_not_found", "Group not found.");
+    if (!ids.has(fromUserId) || !ids.has(toUserId)) {
+      fail(400, "settlement_invalid", "Both parties must be group members.");
+    }
+  } else {
+    const otherId = fromUserId === me.id ? toUserId : fromUserId;
+    const ok =
+      (await areFriends(me.id, otherId)) ||
+      !!(await prisma.groupMember.findFirst({
+        where: {
+          userId: me.id,
+          status: "MEMBER",
+          group: { members: { some: { userId: otherId, status: "MEMBER" } } },
+        },
+      })) ||
+      !!(await prisma.expense.findFirst({
+        where: {
+          OR: [
+            { paidById: me.id, splits: { some: { userId: otherId } } },
+            { paidById: otherId, splits: { some: { userId: me.id } } },
+          ],
+        },
+      }));
+    if (!ok) {
+      fail(400, "settlement_invalid", "You can only settle up with someone you share expenses with.");
+    }
+  }
+  const pending = await prisma.settlement.count({
+    where: {
+      recordedById: me.id,
+      status: "PENDING",
+      OR: [
+        { fromUserId, toUserId },
+        { fromUserId: toUserId, toUserId: fromUserId },
+      ],
+    },
+  });
+  if (pending >= MAX_PENDING_SETTLEMENTS_PER_PAIR) {
+    fail(
+      409,
+      "too_many_pending_settlements",
+      "Too many unconfirmed settlements with this person — ask them to confirm or reject the existing ones first.",
+    );
+  }
+  // Starts pending: balances move only when the other party confirms.
+  const settlement = await prisma.settlement.create({
+    data: {
+      fromUserId,
+      toUserId,
+      amountInCents: body.amountCents,
+      groupId,
+      currency,
+      status: "PENDING",
+      recordedById: me.id,
+    },
+  });
+  await prisma.activity.create({
+    data: {
+      groupId,
+      userId: me.id,
+      type: "settlement",
+      subjectId: toUserId,
+      message: "A settlement was recorded (pending confirmation)",
+      data: { fromUserId, verb: "recorded" },
+    },
+  });
+  return apiJson({ settlement: await settlementDetail(me.id, settlement.id) }, 201);
+}
+
+export type SettlementAction = "confirm" | "reject" | "void" | "confirm-void" | "reject-void";
+
+export async function settlementAction(me: User, settlementId: string, action: SettlementAction) {
+  const s = await prisma.settlement.findFirst({
+    where: { id: settlementId, OR: [{ fromUserId: me.id }, { toUserId: me.id }] },
+  });
+  if (!s) fail(404, "settlement_not_found", "Settlement not found.");
+
+  let data: { status: "PENDING" | "CONFIRMED" | "VOIDED" | "VOID_REQUESTED"; voidRequestedById?: string | null };
+  let verb: string;
+  if (action === "confirm") {
+    if (s.status !== "PENDING") fail(409, "settlement_not_pending", "Settlement is not pending.");
+    if (s.recordedById === me.id) {
+      fail(409, "settlement_own_entry", "You cannot confirm your own settlement entry.");
+    }
+    data = { status: "CONFIRMED" };
+    verb = "confirmed";
+  } else if (action === "reject") {
+    if (s.status !== "PENDING") fail(409, "settlement_not_pending", "Settlement is not pending.");
+    if (s.recordedById === me.id) {
+      fail(409, "settlement_own_entry", "Cancel your own entry instead of rejecting it.");
+    }
+    data = { status: "VOIDED" };
+    verb = "rejected";
+  } else if (action === "void") {
+    if (s.status === "VOIDED") fail(409, "settlement_already_voided", "Settlement is already voided.");
+    if (s.status === "VOID_REQUESTED") {
+      fail(409, "settlement_void_pending", "A void is already awaiting the other party.");
+    }
+    if (s.status === "PENDING") {
+      if (s.recordedById !== me.id) {
+        fail(409, "settlement_not_recorder", "Only the recorder can cancel a pending settlement — reject it instead.");
+      }
+      data = { status: "VOIDED" };
+      verb = "voided";
+    } else {
+      // Confirmed: voiding needs both parties; this is only the request.
+      data = { status: "VOID_REQUESTED", voidRequestedById: me.id };
+      verb = "void_requested";
+    }
+  } else if (action === "confirm-void") {
+    if (s.status !== "VOID_REQUESTED") {
+      fail(409, "settlement_no_void_pending", "No void is pending for this settlement.");
+    }
+    if (s.voidRequestedById === me.id) {
+      fail(409, "settlement_own_void_request", "You cannot agree to your own void request.");
+    }
+    data = { status: "VOIDED", voidRequestedById: null };
+    verb = "void_confirmed";
+  } else {
+    // reject-void: either party — declining the request, or withdrawing
+    // your own — returns the settlement to confirmed.
+    if (s.status !== "VOID_REQUESTED") {
+      fail(409, "settlement_no_void_pending", "No void is pending for this settlement.");
+    }
+    data = { status: "CONFIRMED", voidRequestedById: null };
+    verb = "void_rejected";
+  }
+
+  await prisma.settlement.update({ where: { id: s.id }, data });
+  await prisma.activity.create({
+    data: {
+      groupId: s.groupId,
+      userId: me.id,
+      type: "settlement",
+      subjectId: s.toUserId,
+      message: "A settlement was updated",
+      data: { fromUserId: s.fromUserId, verb },
+    },
+  });
+  return apiJson({ settlement: await settlementDetail(me.id, s.id) });
+}
+
+// --- Receipts --------------------------------------------------------------
+
+/** Multipart upload, payer only, quota-capped, private storage.
+ *  On any failure the expense is untouched. Replacing a receipt
+ *  removes the old file and credits its bytes back, like web. There
+ *  is no receipt-delete on web, so there is none here either. */
+export async function uploadReceipt(me: User, expenseId: string, request: Request) {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is voided.");
+  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can manage the receipt.");
+
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return fail(400, "receipt_missing", "Send the receipt as multipart form data in the \"receipt\" field.");
+  }
+  const file = form.get("receipt");
+  if (!(file instanceof File) || file.size === 0) {
+    fail(400, "receipt_missing", "Send the receipt as multipart form data in the \"receipt\" field.");
+  }
+  const data = Buffer.from(await (file as File).arrayBuffer());
+  try {
+    assertValidUpload((file as File).name, data, (file as File).type);
+  } catch (e) {
+    fail(400, "receipt_invalid", e instanceof Error ? e.message : "Invalid receipt file.");
+  }
+  try {
+    assertCanUpload(me.receiptStorageUsedBytes, BigInt(data.byteLength), me.receiptStorageQuotaBytes);
+  } catch {
+    fail(413, "receipt_quota_exceeded", "Receipt storage quota exceeded.");
+  }
+
+  let saved: { filePath: string; fileSizeBytes: bigint };
+  try {
+    saved = await storage.save((file as File).name, data);
+  } catch {
+    return fail(502, "receipt_upload_failed", "Receipt upload failed. The expense was not changed.");
+  }
+  let receipt;
+  try {
+    receipt = await prisma.receipt.create({
+      data: { filePath: saved.filePath, fileSizeBytes: saved.fileSizeBytes },
+    });
+    await prisma.expense.update({ where: { id: expenseId }, data: { receiptId: receipt.id } });
+  } catch {
+    await storage.remove(saved.filePath).catch(() => {});
+    return fail(502, "receipt_upload_failed", "Receipt upload failed. The expense was not changed.");
+  }
+  await prisma.user.update({
+    where: { id: me.id },
+    data: { receiptStorageUsedBytes: { increment: saved.fileSizeBytes } },
+  });
+  const old = expense.receipt;
+  if (old) {
+    await storage.remove(old.filePath).catch(() => {});
+    await prisma.receipt.delete({ where: { id: old.id } }).catch(() => {});
+    await prisma.user
+      .update({
+        where: { id: me.id },
+        data: { receiptStorageUsedBytes: { decrement: old.fileSizeBytes } },
+      })
+      .catch(() => {});
+    await prisma.user
+      .updateMany({
+        where: { id: me.id, receiptStorageUsedBytes: { lt: 0 } },
+        data: { receiptStorageUsedBytes: BigInt(0) },
+      })
+      .catch(() => {});
+  }
+  return apiJson(
+    {
+      receipt: {
+        id: receipt.id,
+        fileSizeBytes: Number(receipt.fileSizeBytes),
+        uploadedAt: receipt.uploadedAt.toISOString(),
+      },
+      expense: await expenseDetail(me.id, expenseId),
+    },
+    201,
+  );
+}
+
+/** Bearer twin of the web receipt route: payer/participant only, the
+ *  stored location is never exposed, bytes stream through here. */
+export async function downloadReceipt(me: User, receiptId: string) {
+  const receipt = await prisma.receipt
+    .findUnique({ where: { id: receiptId }, include: { expense: true } })
+    .catch(() => null);
+  if (!receipt || !receipt.expense) fail(404, "receipt_not_found", "Receipt not found.");
+  const mine = await getMyExpense(me.id, receipt.expense.id).catch(() => null);
+  if (!mine) fail(404, "receipt_not_found", "Receipt not found.");
+  const file = await storage.read(receipt.filePath);
+  if (!file) fail(404, "receipt_unavailable", "Receipt file is unavailable.");
+  return new Response(new Uint8Array(file.body), {
+    headers: {
+      "Content-Type": file.contentType,
+      "Content-Disposition": "inline",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
