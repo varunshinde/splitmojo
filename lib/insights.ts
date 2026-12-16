@@ -156,6 +156,68 @@ export function summarizeInsights(
   };
 }
 
+export interface CategoryCoinPart {
+  id: string;
+  label: string;
+  cents: number;
+  isOther: boolean;
+  /** How many categories the Other aggregate combines (0 for named). */
+  otherCount: number;
+}
+
+/**
+ * Category coin parts in true rank order (#112): the top categories
+ * keep their identity, the tail merges into "Other (N categories)",
+ * and the aggregate sorts into its rank position instead of pinning
+ * last — a legend row below a smaller row reads as a ranking error.
+ * Ties put the named category before the aggregate.
+ */
+export function categoryCoinParts(categories: RankedAmount[], maxSlices = 4): CategoryCoinPart[] {
+  const positive = categories.filter((category) => category.cents > 0);
+  if (positive.length <= maxSlices) {
+    return positive.map((category) => ({
+      id: category.name,
+      label: category.name,
+      cents: category.cents,
+      isOther: false,
+      otherCount: 0,
+    }));
+  }
+  const head = positive.slice(0, maxSlices - 1);
+  const tail = positive.slice(maxSlices - 1);
+  const parts: CategoryCoinPart[] = [
+    ...head.map((category) => ({
+      id: category.name,
+      label: category.name,
+      cents: category.cents,
+      isOther: false,
+      otherCount: 0,
+    })),
+    {
+      id: "__other__",
+      label: `Other (${tail.length} categories)`,
+      cents: tail.reduce((sum, category) => sum + category.cents, 0),
+      isOther: true,
+      otherCount: tail.length,
+    },
+  ];
+  return parts.sort(
+    (a, b) => b.cents - a.cents || Number(a.isOther) - Number(b.isOther) || a.label.localeCompare(b.label),
+  );
+}
+
+/**
+ * Which trend month the selected period is viewing (#111): the last
+ * coin for this month, the second-to-last for last month, and none
+ * for 6 months — that period is the whole trend, so no single month
+ * is crowned.
+ */
+export function trendMonthSelected(period: InsightsPeriod, index: number, trendLength: number): boolean {
+  if (period === "this-month") return index === trendLength - 1;
+  if (period === "last-month") return index === trendLength - 2;
+  return false;
+}
+
 export function parseInsightsPeriod(value: string | undefined): InsightsPeriod {
   return value === "last-month" || value === "6-months" ? value : "this-month";
 }

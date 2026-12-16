@@ -2,9 +2,9 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getMyExpenses } from "@/lib/data";
 import { formatCompactAmount, formatMoney } from "@/lib/format";
-import { myShareEntries, parseInsightsPeriod, summarizeInsights, type InsightsPeriod } from "@/lib/insights";
+import { categoryCoinParts, myShareEntries, parseInsightsPeriod, summarizeInsights, trendMonthSelected, type InsightsPeriod } from "@/lib/insights";
 import { SegmentedCoin, type SegmentedSlice } from "@/components/Coins";
-import { coinSlices, collapseSlices, monthCoinDiameter } from "@/lib/split-coin";
+import { coinSlices, monthCoinDiameter, neutralCategoryColor } from "@/lib/split-coin";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { Card } from "@/components/ui/ui";
 
@@ -37,18 +37,88 @@ export default async function InsightsPage({
   const currency = me.defaultCurrency;
   const expenses = await getMyExpenses(me.id);
   const summary = summarizeInsights(myShareEntries(expenses, me.id, currency), period);
-  // Category coin: top three categories + Other, brand palette only.
-  const CATEGORY_COLORS = ["#FF652F", "#1CC29F", "#2E2E2E", "#9CA3AF"];
-  const categoryParts = collapseSlices(
-    summary.categories.map((c) => ({ id: c.name, cents: c.cents })),
-    4,
-  );
-  const categorySlices: SegmentedSlice[] = coinSlices(categoryParts).map((slice, i) => ({
-    ...slice,
-    fill: CATEGORY_COLORS[Math.min(i, CATEGORY_COLORS.length - 1)],
-    opacity: 1,
-  }));
+  // Category coin: top three categories + Other, in true rank order
+  // (#112), in neutral ink/gray shades (#114) — teal/orange mean
+  // owed/owe and must not label neutral categories. Fill attaches to
+  // identity, not position: Other is always mid-gray.
+  const categoryParts = categoryCoinParts(summary.categories, 4);
+  let namedRank = 0;
+  const categorySlices: (SegmentedSlice & { label: string })[] = coinSlices(categoryParts).map((slice, i) => {
+    const part = categoryParts[i];
+    return {
+      ...slice,
+      label: part.label,
+      fill: neutralCategoryColor(part.isOther ? 0 : namedRank++, part.isOther),
+      opacity: 1,
+    };
+  });
   const maxMonthCents = Math.max(0, ...summary.monthlyTrend.map((m) => m.cents));
+  // The trend spans six months regardless of the selected period, so an
+  // empty period must not hide it when there is history to show (#110).
+  // A brand-new user with no history keeps the clean empty card only.
+  const hasTrendHistory = summary.monthlyTrend.some((month) => month.cents > 0);
+  const selectedTrendMonth = summary.monthlyTrend.find((_, index) =>
+    trendMonthSelected(period, index, summary.monthlyTrend.length),
+  );
+  const monthlyTrendSection = (
+    <section aria-label="Monthly trend">
+      <h2 className="mb-1 text-lg font-semibold">Six months of coins</h2>
+      <p className="mb-3 text-sm text-neutral-500">
+        Coin size is the month&rsquo;s spending.{" "}
+        {selectedTrendMonth
+          ? selectedTrendMonth.cents > 0
+            ? `The solid coin is ${selectedTrendMonth.label}, the month you are viewing.`
+            : `The ringed coin is ${selectedTrendMonth.label}, the month you are viewing.`
+          : "All six coins are the months you are viewing; newer months are darker."}
+        <span className="sm:hidden"> Amounts in {currency}, rounded.</span>
+      </p>
+      <Card className="px-5 py-5">
+        <div
+          className="flex items-end justify-between gap-2"
+          role="img"
+          aria-label={`Monthly spending: ${summary.monthlyTrend
+            .map(
+              (month, index) =>
+                `${month.label}${trendMonthSelected(period, index, summary.monthlyTrend.length) ? " (selected period)" : ""} ${formatMoney(month.cents, currency)}`,
+            )
+            .join(", ")}.`}
+        >
+          {summary.monthlyTrend.map((month, index) => {
+            const diameter = monthCoinDiameter(month.cents, maxMonthCents);
+            const selected = trendMonthSelected(period, index, summary.monthlyTrend.length);
+            const opacity = selected ? 1 : 0.3 + index * 0.11;
+            return (
+              <div key={month.key} data-selected={selected || undefined} className="flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${month.label}: ${formatMoney(month.cents, currency)}`}>
+                <svg
+                  viewBox="0 0 64 64"
+                  aria-hidden="true"
+                  style={{ width: diameter, height: diameter }}
+                >
+                  <circle cx="32" cy="32" r="28" fill={month.cents > 0 ? "#2E2E2E" : "#D4D4D4"} fillOpacity={month.cents > 0 ? opacity : 1} />
+                  {selected && <circle cx="32" cy="32" r="30.5" fill="none" stroke="#2E2E2E" strokeWidth="2.5" />}
+                  <path
+                    d="M 32 4 C 46 18 18 25 32 32 C 46 39 18 46 32 60"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="3.2"
+                    opacity={month.cents > 0 ? 0.85 : 1}
+                  />
+                </svg>
+                <div className={`text-xs ${selected ? "font-bold text-ink" : "font-medium text-neutral-500"}`}>
+                  <span className="sm:hidden">{month.shortLabel.slice(0, 1)}</span>
+                  <span className="hidden sm:inline">{month.shortLabel}</span>
+                </div>
+                <div data-month-amount className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs">
+                  <span className="sm:hidden">{formatCompactAmount(month.cents)}</span>
+                  <span className="hidden sm:inline">{formatMoney(month.cents, currency)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+    </section>
+  );
 
   return (
     <div className="mx-auto max-w-[60rem] space-y-8">
@@ -80,11 +150,14 @@ export default async function InsightsPage({
       </section>
 
       {summary.totalCents === 0 ? (
-        <Card>
-          <p className="text-sm text-neutral-500">
-            No shared spending in this period. <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link>
-          </p>
-        </Card>
+        <>
+          <Card>
+            <p className="text-sm text-neutral-500">
+              No shared spending in this period. <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link>
+            </p>
+          </Card>
+          {hasTrendHistory && monthlyTrendSection}
+        </>
       ) : (
         <>
           <section aria-label="Spending by category">
@@ -95,7 +168,7 @@ export default async function InsightsPage({
                   slices={categorySlices}
                   size={168}
                   ariaLabel={`Spending by category: ${categoryParts
-                    .map((part) => `${part.id} ${formatMoney(part.cents, currency)}`)
+                    .map((part) => `${part.label} ${formatMoney(part.cents, currency)}`)
                     .join(", ")}.`}
                 >
                   <div className="rounded-full border border-neutral-200 bg-white px-4 py-1.5 text-center shadow-md">
@@ -114,7 +187,7 @@ export default async function InsightsPage({
                           className="h-3.5 w-3.5 shrink-0 rounded"
                           style={{ backgroundColor: slice.fill, opacity: slice.opacity }}
                         />
-                        <span className="min-w-0 flex-1 truncate font-medium text-ink">{slice.id}</span>
+                        <span className="min-w-0 flex-1 break-words font-medium text-ink">{slice.label}</span>
                         <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">
                           {Math.round(slice.fraction * 100)}%
                         </span>
@@ -147,50 +220,7 @@ export default async function InsightsPage({
             </Card>
           </section>
 
-          <section aria-label="Monthly trend">
-            <h2 className="mb-1 text-lg font-semibold">Six months of coins</h2>
-            <p className="mb-3 text-sm text-neutral-500">Coin size is the month&rsquo;s spending. The solid coin is this month.<span className="sm:hidden"> Amounts in {currency}, rounded.</span></p>
-            <Card className="px-5 py-5">
-              <div
-                className="flex items-end justify-between gap-2"
-                role="img"
-                aria-label={`Monthly spending: ${summary.monthlyTrend
-                  .map((month) => `${month.label} ${formatMoney(month.cents, currency)}`)
-                  .join(", ")}.`}
-              >
-                {summary.monthlyTrend.map((month, index) => {
-                  const diameter = monthCoinDiameter(month.cents, maxMonthCents);
-                  const opacity = month.isCurrent ? 1 : 0.3 + index * 0.11;
-                  return (
-                    <div key={month.key} className="flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${month.label}: ${formatMoney(month.cents, currency)}`}>
-                      <svg
-                        viewBox="0 0 64 64"
-                        aria-hidden="true"
-                        style={{ width: diameter, height: diameter }}
-                      >
-                        <circle cx="32" cy="32" r="28" fill={month.cents > 0 ? "#FF652F" : "#D4D4D4"} fillOpacity={month.cents > 0 ? opacity : 1} />
-                        <path
-                          d="M 32 4 C 46 18 18 25 32 32 C 46 39 18 46 32 60"
-                          fill="none"
-                          stroke="#FFFFFF"
-                          strokeWidth="3.2"
-                          opacity={month.cents > 0 ? 0.85 : 1}
-                        />
-                      </svg>
-                      <div className={`text-xs ${month.isCurrent ? "font-bold text-ink" : "font-medium text-neutral-500"}`}>
-                        <span className="sm:hidden">{month.shortLabel.slice(0, 1)}</span>
-                        <span className="hidden sm:inline">{month.shortLabel}</span>
-                      </div>
-                      <div data-month-amount className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs">
-                        <span className="sm:hidden">{formatCompactAmount(month.cents)}</span>
-                        <span className="hidden sm:inline">{formatMoney(month.cents, currency)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          </section>
+          {monthlyTrendSection}
 
           <section aria-label="Top expenses">
             <h2 className="mb-1 text-lg font-semibold">Top expenses</h2>
@@ -199,9 +229,17 @@ export default async function InsightsPage({
                 <div key={expense.id} className="flex min-h-[52px] items-center gap-1 py-2 md:min-h-12">
                   <Link href={expense.href} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 transition hover:bg-neutral-50">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-base font-medium">{expense.description}</span>
-                      <span className="block truncate text-[13px] text-neutral-500">
-                        {expense.category} · {expense.where} · {expense.date.toISOString().slice(0, 10)}
+                      <span className="block break-words text-base font-medium sm:truncate">{expense.description}</span>
+                      {/* Date pinned shrink-0 so it is always fully
+                          visible on phones; category/where truncates
+                          instead (#113). */}
+                      <span className="flex min-w-0 text-[13px] text-neutral-500">
+                        <span className="min-w-0 truncate">
+                          {expense.category} · {expense.where}
+                        </span>
+                        <span data-top-expense-date className="shrink-0 whitespace-nowrap">
+                          {" "}· {expense.date.toISOString().slice(0, 10)}
+                        </span>
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
