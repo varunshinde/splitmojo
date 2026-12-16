@@ -106,10 +106,10 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           {[...friends].sort((a, b) => Math.abs(nets.get(b.id) ?? 0) - Math.abs(nets.get(a.id) ?? 0)).map((f) => {
             const net = nets.get(f.id) ?? 0;
+            // Deterministic two-line mobile row (ux-audit #66): coin +
+            // identity + balance, then actions together — wrap points
+            // never depend on email length. Desktop: one flex line.
             return (
-              {/* Deterministic two-line mobile row (ux-audit #66): coin +
-                  identity + balance, then actions together — wrap points
-                  never depend on email length. Desktop: one flex line. */}
               <div key={f.id} className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-2 py-2.5 md:flex md:min-h-12 md:flex-nowrap">
                 <MiniCoin
                   netCents={net}
