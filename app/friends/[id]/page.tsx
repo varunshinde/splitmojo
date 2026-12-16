@@ -142,20 +142,32 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   }
   // Right-hand ledger column: this event's effect, then the balance after it.
   const effectColumn = (deltaCents: number, balanceAfterCents: number) => (
-    <div className="shrink-0 text-right">
-      <div className={deltaCents > 0 ? "text-sm font-semibold tabular-nums text-brand" : deltaCents < 0 ? "text-sm font-semibold tabular-nums text-owe" : "text-[13px] tabular-nums text-neutral-400"}>
+    // Mobile width cap (ux-audit #70): uncapped, this shrink-0 column
+    // sized itself to "<long name> owes you" and starved the
+    // description to one character per line. Amounts stay unbreakable;
+    // the direction line shortens on mobile (full name for screen
+    // readers and at md+, where there is room).
+    <div className="w-28 shrink-0 text-right md:w-auto">
+      <div className={deltaCents > 0 ? "whitespace-nowrap text-sm font-semibold tabular-nums text-brand" : deltaCents < 0 ? "whitespace-nowrap text-sm font-semibold tabular-nums text-owe" : "whitespace-nowrap text-[13px] tabular-nums text-neutral-400"}>
         {deltaCents > 0 ? `+${formatMoney(deltaCents, cur)}` : deltaCents < 0 ? `−${formatMoney(-deltaCents, cur)}` : "no effect"}
         <span aria-hidden="true" className="mx-1 font-normal text-neutral-300">→</span>
         <span className="sr-only">balance after: </span>
       </div>
-      <div className="text-[13px] tabular-nums text-neutral-500">
+      <div className="whitespace-nowrap text-[13px] tabular-nums text-neutral-500">
         balance{" "}
         <span className={balanceAfterCents > 0 ? "font-semibold text-brand" : balanceAfterCents < 0 ? "font-semibold text-owe" : "font-semibold text-neutral-400"}>
           {balanceAfterCents === 0 ? formatMoney(0, cur) : formatMoney(Math.abs(balanceAfterCents), cur)}
         </span>
       </div>
       <div className="text-[13px] text-neutral-400">
-        {balanceAfterCents === 0 ? "settled up" : balanceAfterCents > 0 ? `${friend.name} owes you` : `you owe ${friend.name}`}
+        {balanceAfterCents === 0 ? (
+          "settled up"
+        ) : (
+          <>
+            <span aria-hidden="true" className="md:hidden">{balanceAfterCents > 0 ? "owes you" : "you owe"}</span>
+            <span className="sr-only md:not-sr-only">{balanceAfterCents > 0 ? `${friend.name} owes you` : `you owe ${friend.name}`}</span>
+          </>
+        )}
       </div>
     </div>
   );
@@ -288,7 +300,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           <article key={`e-${h.expense.id}`} className="relative flex min-h-[52px] items-start gap-3 py-3 md:min-h-12">
             {timelineDot("expense", h.deltaCents)}
             <div className="min-w-0 flex-1">
-              <div className="break-words text-base font-medium">{h.expense.description}{h.expense.group ? <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark">{h.expense.group.name}</span> : null}{h.expense.voidedAt ? <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}</div>
+              <div className="break-words text-base font-medium">{h.expense.description}{h.expense.group ? <span className="ml-2 inline-block max-w-44 truncate align-middle rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark md:max-w-none">{h.expense.group.name}</span> : null}{h.expense.voidedAt ? <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}</div>
               <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidBy.name} paid {formatMoney(h.expense.amountInCents, h.expense.currency)}{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
             </div>
             {effectColumn(h.deltaCents, h.balanceAfterCents)}
