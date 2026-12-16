@@ -7,12 +7,22 @@ import { generateSessionToken, hashToken, isSessionDead, sessionExpiry, shouldTo
 export const SESSION_COOKIE = "session";
 export type { User };
 
+/** Mint a fresh DB session and return the raw token exactly once. Only
+ *  its SHA-256 hash is stored. The web flow puts the token in an
+ *  httpOnly cookie; the mobile API returns it to the app, which keeps
+ *  it in platform secure storage. Same table, same expiry either way. */
+export async function mintSession(userId: string): Promise<{ token: string; expiresAt: Date }> {
+  const token = generateSessionToken();
+  const expiresAt = sessionExpiry();
+  await prisma.session.create({
+    data: { tokenHash: hashToken(token), userId, expiresAt },
+  });
+  return { token, expiresAt };
+}
+
 /** Create a DB session for the user and set the httpOnly cookie. */
 export async function createSession(userId: string): Promise<void> {
-  const token = generateSessionToken();
-  await prisma.session.create({
-    data: { tokenHash: hashToken(token), userId, expiresAt: sessionExpiry() },
-  });
+  const { token } = await mintSession(userId);
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -22,13 +32,14 @@ export async function createSession(userId: string): Promise<void> {
   });
 }
 
-/** Resolve the current session cookie to a user, or null. Dead sessions
+/** Resolve a raw session token to a user, or null. Dead sessions
  *  (absolute 30-day expiry or 7-day idle expiry) are deleted lazily.
  *  lastSeenAt is refreshed on use, throttled to one write per hour.
  *  Placeholder users have no sessions (they cannot log in until claimed),
- *  but the isPlaceholder guard is belt-and-braces. */
-export async function getCurrentUser(): Promise<User | null> {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+ *  but the isPlaceholder guard is belt-and-braces. Shared by the cookie
+ *  resolver below and the mobile API bearer resolver, so both surfaces
+ *  enforce identical session semantics. */
+export async function resolveSessionUser(token: string | null | undefined): Promise<User | null> {
   if (!token) return null;
   const session = await prisma.session
     .findUnique({ where: { tokenHash: hashToken(token) }, include: { user: true } })
@@ -45,6 +56,11 @@ export async function getCurrentUser(): Promise<User | null> {
   return session.user;
 }
 
+/** Resolve the current session cookie to a user, or null. */
+export async function getCurrentUser(): Promise<User | null> {
+  return resolveSessionUser((await cookies()).get(SESSION_COOKIE)?.value);
+}
+
 /** For pages/actions that require login: redirects to /login when absent. */
 export async function requireUser(): Promise<User> {
   const user = await getCurrentUser();
@@ -52,12 +68,15 @@ export async function requireUser(): Promise<User> {
   return user;
 }
 
+/** Delete the session a raw token points at (mobile logout). */
+export async function destroySessionByToken(token: string | null | undefined): Promise<void> {
+  if (!token) return;
+  await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } }).catch(() => {});
+}
+
 /** Delete the current session (server-side) and clear the cookie. */
 export async function destroySession(): Promise<void> {
   const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
-  if (token) {
-    await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } }).catch(() => {});
-  }
+  await destroySessionByToken(store.get(SESSION_COOKIE)?.value);
   store.delete(SESSION_COOKIE);
 }
