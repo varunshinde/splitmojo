@@ -85,7 +85,7 @@ interface PersonLike {
   isPlaceholder: boolean;
 }
 
-const person = (u: PersonLike) => ({
+export const person = (u: PersonLike) => ({
   id: u.id,
   name: u.name,
   email: u.email,
