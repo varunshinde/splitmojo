@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AuthShell } from "@/components/AuthShell";
-import { Button } from "@/components/ui/ui";
+import { buttonClass } from "@/components/ui/ui";
 
 /* The page you land on after logging out: a confirmation with the same
    brand character as the login page, instead of being silently dropped
@@ -18,12 +18,8 @@ export default function LoggedOutPage() {
           </svg>
           <span><strong>Signed out safely.</strong> Nobody can reach your account from this browser until you log in again.</span>
         </div>
-        <Link href="/login" className="block">
-          <Button className="w-full py-3 text-base">Log back in</Button>
-        </Link>
-        <Link href="/" className="block">
-          <Button variant="secondary" className="w-full py-3 text-base">Back to the home page</Button>
-        </Link>
+        <Link href="/login" className={buttonClass("primary", "w-full py-3 text-base")}>Log back in</Link>
+        <Link href="/" className={buttonClass("secondary", "w-full py-3 text-base")}>Back to the home page</Link>
         <p className="pt-1 text-center text-xs text-neutral-400">
           Signed out on a shared computer? You&apos;re all set — closing the tab is enough.
         </p>

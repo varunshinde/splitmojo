@@ -6,7 +6,7 @@ import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { formatMoney } from "@/lib/format";
 import { myShareEntries, summarizeInsights } from "@/lib/insights";
 import { Avatar } from "@/components/Avatar";
-import { Button, Card } from "@/components/ui/ui";
+import { Button, buttonClass, Card } from "@/components/ui/ui";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { SplitCoin } from "@/components/SplitCoin";
@@ -160,9 +160,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                       currency={cur}
                       tone={youPay ? "owe" : "owed"}
                       action={
-                        <Link href={`/settle?person=${userId}&back=/dashboard`}>
-                          <Button variant={youPay ? "primary" : "secondary"}>Settle up</Button>
-                        </Link>
+                        <Link href={`/settle?person=${userId}&back=/dashboard`} className={buttonClass(youPay ? "primary" : "secondary")}>Settle up</Link>
                       }
                     />
                   );
@@ -212,8 +210,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <h2 className="mb-1 text-lg font-semibold">Start with a friend or a group</h2>
           <p className="mb-4 max-w-md text-sm text-neutral-600">Add a friend by email or create a group, then record your first shared expense.</p>
           <div className="flex flex-wrap gap-2">
-            <Link href="/friends"><Button>Add a friend</Button></Link>
-            <Link href="/groups"><Button variant="secondary">Create a group</Button></Link>
+            <Link href="/friends" className={buttonClass()}>Add a friend</Link>
+            <Link href="/groups" className={buttonClass("secondary")}>Create a group</Link>
           </div>
         </Card>
       )}

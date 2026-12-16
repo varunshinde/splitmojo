@@ -7,7 +7,7 @@ import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { formatMoney } from "@/lib/format";
 import { safeBackPath } from "@/lib/validate";
 import { Avatar } from "@/components/Avatar";
-import { Button, Card } from "@/components/ui/ui";
+import { buttonClass, Card } from "@/components/ui/ui";
 import { SettleRitual } from "@/components/SettleRitual";
 export const dynamic = "force-dynamic";
 
@@ -112,8 +112,8 @@ export default async function SettlePage({
               <p className="mt-3 text-lg font-semibold">You&rsquo;re settled up with {other.name}</p>
               <p className="mt-1 text-sm text-neutral-500">No outstanding balance between you two.</p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Link href={`/friends/${personId}`}><Button variant="secondary">View history</Button></Link>
-                <Link href={`/expenses/new?friend=${personId}`}><Button>+ Add expense</Button></Link>
+                <Link href={`/friends/${personId}`} className={buttonClass("secondary")}>View history</Link>
+                <Link href={`/expenses/new?friend=${personId}`} className={buttonClass()}>+ Add expense</Link>
               </div>
             </Card>
           ) : (

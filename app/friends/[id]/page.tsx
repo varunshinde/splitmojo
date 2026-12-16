@@ -11,13 +11,14 @@ import { confirmSettlementForm, confirmVoidSettlementForm, rejectSettlementForm,
 import { Avatar } from "@/components/Avatar";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { convertCurrency } from "@/lib/currency";
-import { Button, Card } from "@/components/ui/ui";
+import { Button, buttonClass, Card } from "@/components/ui/ui";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { CoinDisc } from "@/components/Coins";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
 import { pairCoinFraction } from "@/lib/split-coin";
 import { ledgerDotKind, withRunningBalance } from "@/lib/balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
+import { friendLegendSettlements } from "@/lib/friend-legend";
 export const dynamic = "force-dynamic";
 
 export default async function FriendPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string }> }) {
@@ -131,6 +132,21 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     else coveredForMe += -delta;
   }
   const pairFraction = pairCoinFraction(coveredForThem, coveredForMe, net);
+  // Legend settlement term (ux-audit #73): gross, per direction,
+  // converted per item like the headline net, counting only
+  // settlements that move the balance — so the legend arithmetic
+  // (covered difference + paid - received) equals the headline.
+  const legendSettlements = friendLegendSettlements(
+    settlements.map((x) => ({
+      fromMe: x.fromUserId === me.id,
+      amountCents: convertCurrency(x.amountInCents, x.currency, cur),
+      status: x.status,
+    })),
+  );
+  const legendSettlementText = [
+    legendSettlements.receivedCents > 0 ? `${formatMoney(legendSettlements.receivedCents, cur)} ${friend.name} paid you in settlements.` : "",
+    legendSettlements.paidCents > 0 ? `${formatMoney(legendSettlements.paidCents, cur)} you paid ${friend.name} in settlements.` : "",
+  ].filter(Boolean).join(" ");
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   // Ledger grouped by month, newest first.
   const ledgerGroups: { label: string; items: typeof ledger }[] = [];
@@ -198,10 +214,10 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             size={190}
             ariaLabel={
               net === 0
-                ? `Settled up with ${friend.name}: no outstanding balance.`
+                ? `Settled up with ${friend.name}: no outstanding balance. ${legendSettlementText}`
                 : net > 0
-                  ? `${friend.name} owes you ${formatMoney(net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you.`
-                  : `You owe ${friend.name} ${formatMoney(-net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you.`
+                  ? `${friend.name} owes you ${formatMoney(net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you. ${legendSettlementText}`
+                  : `You owe ${friend.name} ${formatMoney(-net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you. ${legendSettlementText}`
             }
           >
             <div className="rounded-full border border-neutral-200 bg-white px-4 py-1.5 shadow-md">
@@ -209,8 +225,11 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 <span className="text-[15px] font-bold text-ink">All settled</span>
               ) : (
                 <>
-                  <span className="block max-w-36 truncate text-[10px] font-bold uppercase tracking-widest text-neutral-400">
-                    {net > 0 ? `${friend.name} owes you` : `You owe ${friend.name}`}
+                  {/* Direction only (ux-audit #74): a long name truncated
+                      here and cut off "owes you" entirely. The full name
+                      is in the headline and the coin aria-label. */}
+                  <span className="block whitespace-nowrap text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                    {net > 0 ? "Owes you" : "You owe"}
                   </span>
                   <span className={`block text-lg font-bold leading-tight tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>
                     {net > 0 ? "+" : "−"}{formatMoney(Math.abs(net), cur)}
@@ -234,33 +253,52 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 <p className="mt-1 text-xs text-neutral-400">Across the expenses you two share (friend and group) and your settlements. The timeline below shows how it got there, entry by entry.</p>
               </>
             )}
-            {(coveredForThem > 0 || coveredForMe > 0) && (
-              <p className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm md:justify-start">
-                <span className="inline-flex items-center gap-1.5">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-brand" />
-                  <span className="font-semibold tabular-nums text-brand">{formatMoney(coveredForThem, cur)}</span>
-                  <span className="text-neutral-500">you covered for {friend.name}</span>
+            {(coveredForThem > 0 || coveredForMe > 0 || legendSettlements.receivedCents > 0 || legendSettlements.paidCents > 0) && (
+              // Atomic entries (ux-audit #74): amount never splits from
+              // its currency, entries stack left-aligned on mobile with
+              // no orphan separator, inline again at md+. Settlement
+              // entries are neutral ink — neither owed nor owe (#73).
+              <p className="mx-auto mt-3 flex w-fit max-w-full flex-col items-start gap-x-3 gap-y-1 text-left text-sm md:mx-0 md:w-auto md:flex-row md:flex-wrap md:items-center">
+                <span className="inline-flex max-w-full items-start gap-1.5">
+                  <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-brand" />
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-brand">{formatMoney(coveredForThem, cur)}</span>
+                  <span className="min-w-0 break-words text-neutral-500">you covered for {friend.name}</span>
                 </span>
-                <span aria-hidden="true" className="text-neutral-300">·</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-owe" />
-                  <span className="font-semibold tabular-nums text-owe">{formatMoney(coveredForMe, cur)}</span>
-                  <span className="text-neutral-500">{friend.name} covered for you</span>
+                <span className="inline-flex max-w-full items-start gap-1.5">
+                  <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-owe" />
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-owe">{formatMoney(coveredForMe, cur)}</span>
+                  <span className="min-w-0 break-words text-neutral-500">{friend.name} covered for you</span>
                 </span>
+                {legendSettlements.receivedCents > 0 && (
+                  <>
+                    <span className="inline-flex max-w-full items-start gap-1.5">
+                      <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-neutral-400" />
+                      <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(legendSettlements.receivedCents, cur)}</span>
+                      <span className="min-w-0 break-words text-neutral-500">{friend.name} paid you in settlements</span>
+                    </span>
+                  </>
+                )}
+                {legendSettlements.paidCents > 0 && (
+                  <>
+                    <span className="inline-flex max-w-full items-start gap-1.5">
+                      <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-neutral-400" />
+                      <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(legendSettlements.paidCents, cur)}</span>
+                      <span className="min-w-0 break-words text-neutral-500">you paid {friend.name} in settlements</span>
+                    </span>
+                  </>
+                )}
               </p>
             )}
             {net !== 0 && (
               <div className="mt-4 hidden md:block">
-                <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`}>
-                  <Button className="min-h-12 px-6 text-base md:min-h-12">
-                    {net < 0 ? `Pay ${friend.name} ${formatMoney(Math.abs(net), cur)}` : "Settle up"}
-                  </Button>
+                <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className={buttonClass("primary", "min-h-12 px-6 text-base md:min-h-12")}>
+                  {net < 0 ? `Pay ${friend.name} ${formatMoney(Math.abs(net), cur)}` : "Settle up"}
                 </Link>
               </div>
             )}
             {net > 0 && (
-              <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="mt-4 block w-full md:hidden">
-                <Button className="min-h-12 w-full text-base">Settle up</Button>
+              <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className={buttonClass("primary", "mt-4 flex min-h-12 w-full text-base md:hidden")}>
+                Settle up
               </Link>
             )}
           </div>
@@ -278,8 +316,8 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
 
       {net < 0 && (
         <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 border-t border-neutral-200 bg-white/95 px-4 py-3 backdrop-blur md:hidden">
-          <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className="mx-auto block max-w-xl">
-            <Button className="min-h-12 w-full text-base">Pay {friend.name} {formatMoney(Math.abs(net), cur)}</Button>
+          <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className={buttonClass("primary", "mx-auto flex min-h-12 w-full max-w-xl text-base")}>
+            Pay {friend.name} {formatMoney(Math.abs(net), cur)}
           </Link>
         </div>
       )}

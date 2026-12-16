@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { Avatar } from "@/components/Avatar";
 import { DemoPlayground } from "@/components/DemoPlayground";
-import { Button, Card } from "@/components/ui/ui";
+import { buttonClass, Card } from "@/components/ui/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -122,8 +122,8 @@ export default async function Home() {
             so nobody has to be the spreadsheet person ever again.
           </p>
           <div className="flex flex-wrap justify-center gap-3 lg:justify-start">
-            <Link href="/signup"><Button className="px-7 py-3 text-base">Sign up free</Button></Link>
-            <a href="#demo"><Button variant="secondary" className="px-7 py-3 text-base">Try the live demo</Button></a>
+            <Link href="/signup" className={buttonClass("primary", "px-7 py-3 text-base")}>Sign up free</Link>
+            <a href="#demo" className={buttonClass("secondary", "px-7 py-3 text-base")}>Try the live demo</a>
           </div>
           <ul className="flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-sm text-neutral-600 lg:justify-start">
             {["Free to use", "No ads", "Open source", "2-minute setup"].map((t) => (
@@ -193,7 +193,7 @@ export default async function Home() {
               nets it all out, so instead of a dozen awkward payment requests, the group settles with the fewest
               transfers possible — and each payment is confirmed by both sides before it counts.
             </p>
-            <Link href="/signup"><Button className="px-6 py-3">Try it with your group</Button></Link>
+            <Link href="/signup" className={buttonClass("primary", "px-6 py-3")}>Try it with your group</Link>
           </div>
           <div className="space-y-2 rounded-xl bg-white/5 p-5 text-sm">
             <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-400">Before</div>
