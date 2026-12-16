@@ -9,6 +9,7 @@ import { acceptFriendForm, addFriendForm, blockUserForm, cancelFriendRequestForm
 import { Avatar } from "@/components/Avatar";
 import { CoinDisc, MiniCoin } from "@/components/Coins";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
+import { ConfirmButton } from "@/components/ConfirmButton";
 export const dynamic = "force-dynamic";
 
 export default async function FriendsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
@@ -66,7 +67,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
               </form>
               <form action={blockUserForm}>
                 <input type="hidden" name="friendId" value={f.id} />
-                <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Block</Button>
+                <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Block ${f.name}? They won't be able to send you friend requests or be added to your groups. You can unblock them later from this page.`}>Block</ConfirmButton>
               </form>
             </div>
           ))}
@@ -125,11 +126,11 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                 <Link href={`/expenses/new?friend=${f.id}`}><Button variant="secondary" className="min-h-11 px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">+ Expense</Button></Link>
                 <form action={removeFriendForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
+                  <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Remove ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Your expenses, history, and balance stay as they are — nothing is settled or deleted — but ${f.name} leaves your friends list, and you can't split new expenses until you re-add them and they accept.`}>Remove</ConfirmButton>
                 </form>
                 <form action={blockUserForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Block</Button>
+                  <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Block ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Blocking ends the friendship and stops them re-adding you. Your expenses, history, and balance stay as they are — nothing is settled or deleted. You can unblock them later from this page.`}>Block</ConfirmButton>
                 </form>
               </div>
             );

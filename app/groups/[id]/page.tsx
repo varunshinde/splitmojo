@@ -76,7 +76,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             {myMembership.invitedById && (
               <form action={blockUserForm}>
                 <input type="hidden" name="friendId" value={myMembership.invitedById} />
-                <Button type="submit" variant="ghost" className="text-red-600">Block inviter</Button>
+                <ConfirmButton variant="ghost" className="text-red-600" confirmMessage={`Block ${inviter ? inviter.name : "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
               </form>
             )}
           </div>
