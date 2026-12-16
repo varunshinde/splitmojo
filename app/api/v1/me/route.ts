@@ -1,4 +1,5 @@
 import { apiJson, publicProfile, requireBearerUser, unauthorized } from "@/lib/api-v1";
+import { patchProfileResponse } from "@/lib/api-v1-account";
 
 export const dynamic = "force-dynamic";
 
@@ -7,4 +8,9 @@ export async function GET(request: Request) {
   const user = await requireBearerUser(request.headers);
   if (!user) return unauthorized();
   return apiJson({ user: publicProfile(user) });
+}
+
+/** PATCH /api/v1/me — update name and/or default currency. */
+export async function PATCH(request: Request) {
+  return patchProfileResponse(request);
 }
