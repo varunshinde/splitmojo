@@ -360,3 +360,57 @@ test("ux-audit regressions: no mobile horizontal overflow, compact settle rows",
 
   await context.close();
 });
+
+test("ux-audit regressions 2: self-email, guarded destructive taps, settlement amount, mobile rows", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+  const page = await context.newPage();
+  const dialogs: string[] = [];
+  let acceptDialogs = false;
+  page.on("dialog", async (d) => {
+    dialogs.push(d.message());
+    if (acceptDialogs) await d.accept(); else await d.dismiss();
+  });
+
+  // #66: friend row actions share one line; balance stays top-right.
+  await page.goto("/friends");
+  const row = await page.evaluate(() => {
+    const btns = [...document.querySelectorAll("button")].filter((b) => ["+ Expense", "Remove", "Block"].includes(b.textContent?.trim() ?? ""));
+    return btns.map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent?.trim(), x: Math.round(r.x), y: Math.round(r.y), h: Math.round(r.height) }; });
+  });
+  expect(row).toHaveLength(3);
+  expect(new Set(row.map((b) => b.y)).size).toBe(1);
+  for (const b of row) expect(b.h).toBeGreaterThanOrEqual(44);
+
+  // #67: Remove asks first, naming the friend; dismissing keeps them.
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.waitForTimeout(500);
+  expect(dialogs.some((m) => m.includes(`Remove ${state.nameB}?`))).toBe(true);
+  await expect(page.getByRole("link", { name: state.nameB })).toBeVisible();
+
+  // #65: adding your own email explains itself, never a server error.
+  await page.locator("#email").fill(state.emailA.toUpperCase());
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText("That's your own email address.")).toBeVisible();
+  await expect(page.getByText(/server error occurred/i)).toHaveCount(0);
+
+  // #71 + #70: settlement row shows its amount; ledger rows stay compact.
+  await page.goto(`/friends/${state.userBId}`);
+  const settlement = page.locator("article", { hasText: "Pending confirmation" });
+  await expect(settlement).toContainText("USD 30.00");
+  const heights = await page.evaluate(() => [...document.querySelectorAll("article")].map((a) => Math.round(a.getBoundingClientRect().height)));
+  for (const h of heights) expect(h).toBeLessThan(260);
+
+  // #72: Reject asks first (naming amount); dismiss keeps it pending,
+  // accepting reports "rejected", not "voided".
+  dialogs.length = 0;
+  await page.getByRole("button", { name: "Reject", exact: true }).click();
+  await page.waitForTimeout(500);
+  expect(dialogs.some((m) => m.includes("Reject this payment?") && m.includes("USD 30.00"))).toBe(true);
+  await expect(page.getByText("Pending confirmation")).toBeVisible();
+  acceptDialogs = true;
+  await page.getByRole("button", { name: "Reject", exact: true }).click();
+  await expect(page.getByText(/Settlement rejected/)).toBeVisible();
+
+  await context.close();
+});

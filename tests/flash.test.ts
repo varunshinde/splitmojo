@@ -5,6 +5,8 @@ describe("flash messages (F8)", () => {
   it("known codes render their fixed message", () => {
     expect(flashText("invalid_credentials", "error")).toBe("Invalid email or password.");
     expect(flashText("settlement_recorded", "notice")).toBe("Settlement recorded — it counts once the other person confirms it.");
+    // ux-audit #72: a rejection is not a void — it never counted.
+    expect(flashText("settlement_rejected", "notice")).toBe("Settlement rejected — it never counted toward your balances, so nothing changed.");
   });
   it("attacker-supplied text is NEVER rendered — generic fallback instead", () => {
     const evil = "Session expired, call 1-800-EVIL to restore access";
