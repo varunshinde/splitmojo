@@ -30,8 +30,11 @@ export function splitPreview({
   if (participantIds.length === 0) {
     return { shares: [], error: "Choose at least one person to split with." };
   }
-  if (amountCents === null || !Number.isInteger(amountCents) || amountCents <= 0) {
-    return { shares: [], error: "Enter an amount to preview each person's share." };
+  if (amountCents === null) {
+    return { shares: [], error: "Enter an amount to see each person's share." };
+  }
+  if (!Number.isInteger(amountCents) || amountCents <= 0) {
+    return { shares: [], error: "Amount must be more than zero." };
   }
 
   if (mode === "exact") {

@@ -236,7 +236,8 @@ export function scanItemsError({
   const valid = validScanItems(items);
   if (valid.length === 0) return "Add at least one item, or turn off “Split by these items”.";
   if (participantCount === 0) return "Choose who is splitting this expense above.";
-  if (totalCents === null || totalCents <= 0) return "Enter the expense total above.";
+  if (totalCents === null) return "Enter the expense total above.";
+  if (totalCents <= 0) return "Amount must be more than zero.";
   const sum = valid.reduce((s, item) => s + scanItemCents(item), 0);
   if (sum > totalCents) return "Items add up to more than the total — fix an amount or raise the total.";
   return null;
