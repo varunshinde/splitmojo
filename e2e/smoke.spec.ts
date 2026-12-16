@@ -277,6 +277,7 @@ test("split coin theme: friends mini coins, insights coins, split preview coin",
 
   // Friend page: pair coin hero announces the settled position.
   await page.goto(`/friends/${state.userBId}`);
+  await page.waitForLoadState("networkidle");
   await expect(page.getByRole("img", { name: new RegExp(`Settled up with ${state.nameB}`) })).toBeVisible();
 
   // Insights: category coin and month coins announce their numbers.
@@ -316,6 +317,7 @@ test("scan placement: action cluster on dashboard, group, and friend; banner gon
 
   // Friend page: pair with the friend preselected in both doors.
   await page.goto(`/friends/${state.userBId}`);
+  await page.waitForLoadState("networkidle");
   await expect(
     page.getByRole("button", { name: `Scan a receipt to split with ${state.nameB}` }),
   ).toBeVisible();
@@ -374,6 +376,9 @@ test("ux-audit regressions 2: self-email, guarded destructive taps, settlement a
 
   // #66: friend row actions share one line; balance stays top-right.
   await page.goto("/friends");
+  // ConfirmButton guards are client-side: wait for hydration so the
+  // click cannot race ahead of the dialog handler on a loaded CI box.
+  await page.waitForLoadState("networkidle");
   const row = await page.evaluate(() => {
     const btns = [...document.querySelectorAll("button")].filter((b) => ["+ Expense", "Remove", "Block"].includes(b.textContent?.trim() ?? ""));
     return btns.map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent?.trim(), x: Math.round(r.x), y: Math.round(r.y), h: Math.round(r.height) }; });
@@ -385,8 +390,7 @@ test("ux-audit regressions 2: self-email, guarded destructive taps, settlement a
 
   // #67: Remove asks first, naming the friend; dismissing keeps them.
   await page.getByRole("button", { name: "Remove", exact: true }).click();
-  await page.waitForTimeout(500);
-  expect(dialogs.some((m) => m.includes(`Remove ${state.nameB}?`))).toBe(true);
+  await expect.poll(() => dialogs.some((m) => m.includes(`Remove ${state.nameB}?`))).toBe(true);
   await expect(page.getByRole("link", { name: state.nameB })).toBeVisible();
 
   // #65: adding your own email explains itself, never a server error.
@@ -397,6 +401,7 @@ test("ux-audit regressions 2: self-email, guarded destructive taps, settlement a
 
   // #71 + #70: settlement row shows its amount; ledger rows stay compact.
   await page.goto(`/friends/${state.userBId}`);
+  await page.waitForLoadState("networkidle");
   const settlement = page.locator("article", { hasText: "Pending confirmation" });
   await expect(settlement).toContainText("USD 30.00");
   const heights = await page.evaluate(() => [...document.querySelectorAll("article")].map((a) => Math.round(a.getBoundingClientRect().height)));
@@ -406,8 +411,7 @@ test("ux-audit regressions 2: self-email, guarded destructive taps, settlement a
   // accepting reports "rejected", not "voided".
   dialogs.length = 0;
   await page.getByRole("button", { name: "Reject", exact: true }).click();
-  await page.waitForTimeout(500);
-  expect(dialogs.some((m) => m.includes("Reject this payment?") && m.includes("USD 30.00"))).toBe(true);
+  await expect.poll(() => dialogs.some((m) => m.includes("Reject this payment?") && m.includes("USD 30.00"))).toBe(true);
   await expect(page.getByText("Pending confirmation")).toBeVisible();
   acceptDialogs = true;
   await page.getByRole("button", { name: "Reject", exact: true }).click();
