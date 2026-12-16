@@ -124,6 +124,8 @@ the request or invitation already waiting.
 **Balances & settling.** Balances are pairwise and span friend + group expenses with no
 double counting. A settlement starts as *pending* and moves the balance only when the
 counterparty confirms; voiding a confirmed payment needs the other side's agreement too.
+Settlement rows always show their amount, and destructive taps (rejecting a settlement,
+removing or blocking a friend) ask for confirmation first, naming who and how much.
 
 **Receipts & OCR.** Upload a receipt photo (magic-byte validated, quota-capped, visible
 to the payer and participants only). OCR runs **on the device** (Tesseract.js WASM) and

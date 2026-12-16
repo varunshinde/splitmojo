@@ -51,6 +51,12 @@ async function seed(stateFile: string) {
   await prisma.friendship.create({
     data: { userAId: a, userBId: b, status: "ACCEPTED", requestedById: userA.id },
   });
+  // Pending settlement B -> A (ux-audit #71/#72): never counts until A
+  // confirms, so it cannot disturb the balance assertions; the friend
+  // ledger must show its amount and guard the Reject tap.
+  await prisma.settlement.create({
+    data: { fromUserId: userB.id, toUserId: userA.id, amountInCents: 3000, currency: "USD", status: "PENDING", recordedById: userB.id },
+  });
   const tokenA = generateSessionToken();
   const tokenB = generateSessionToken();
   await prisma.session.createMany({

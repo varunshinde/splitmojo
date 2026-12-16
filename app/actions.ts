@@ -84,7 +84,9 @@ export async function addFriendForm(formData: FormData) {
   }
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   const existing = await prisma.user.findUnique({ where: { email } }).catch(() => null);
-  const friendship = existing ? await findFriendship(me.id, existing.id) : null;
+  // Self-add must reach decideAddFriend's "self" branch (own_email
+  // flash), never the pair lookup (ux-audit #65).
+  const friendship = existing && existing.id !== me.id ? await findFriendship(me.id, existing.id) : null;
   const decision = decideAddFriend({
     myId: me.id,
     myEmail: me.email,
@@ -1106,7 +1108,7 @@ export async function rejectSettlementForm(formData: FormData) {
   await prisma.settlement.update({ where: { id: s.id }, data: { status: "VOIDED" } });
   await settlementActivity(s, me.id, "rejected");
   revalidatePath("/dashboard");
-  redirect(flashUrl(back, "notice", "settlement_voided"));
+  redirect(flashUrl(back, "notice", "settlement_rejected"));
 }
 
 /** Void a settlement. A PENDING entry is cancelled by its recorder

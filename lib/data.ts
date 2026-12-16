@@ -55,6 +55,10 @@ export async function getBlockedUsers(userId: string) {
 }
 
 export async function findFriendship(userId: string, otherId: string) {
+  // A user has no friendship with themselves: reads are total so a
+  // crafted self-id (accept/remove/settle) no-ops instead of crashing
+  // on normalizePair's throw (ux-audit #65). Writers keep the throw.
+  if (userId === otherId) return null;
   const [a, b] = normalizePair(userId, otherId);
   return prisma.friendship.findUnique({ where: { userAId_userBId: { userAId: a, userBId: b } } });
 }

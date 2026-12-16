@@ -7,6 +7,7 @@ import { formatMoney } from "@/lib/format";
 import { myShareEntries, summarizeInsights } from "@/lib/insights";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card } from "@/components/ui/ui";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { SplitCoin } from "@/components/SplitCoin";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
@@ -84,7 +85,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                 {invitedById && (
                   <form action={blockUserForm}>
                     <input type="hidden" name="friendId" value={invitedById} />
-                    <Button type="submit" variant="ghost" className="text-red-600">Block inviter</Button>
+                    <ConfirmButton variant="ghost" className="text-red-600" confirmMessage={`Block ${invitedByName ?? "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
                   </form>
                 )}
               </div>
