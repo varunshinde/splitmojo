@@ -7,10 +7,10 @@ export const RATE_SCALE = 1_000_000;
  *  list so an unconvertible code can never be saved and poison balance
  *  pages (ux-audit #100). */
 export const SUPPORTED_CURRENCIES = [
-  { code: "USD", name: "US dollar" },
+  { code: "USD", name: "Dollar" },
   { code: "EUR", name: "Euro" },
-  { code: "GBP", name: "British pound" },
-  { code: "INR", name: "Indian rupee" },
+  { code: "GBP", name: "Pound" },
+  { code: "INR", name: "Rupee" },
 ] as const;
 
 export function isSupportedCurrency(code: string): boolean {
