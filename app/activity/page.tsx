@@ -60,21 +60,28 @@ export default async function ActivityPage() {
       ) : (
         <Card className="divide-y divide-neutral-100 p-2">
           {feed.map((item) => item.kind === "expense" ? (
-            <div key={item.key} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
+            <div key={item.key} className="flex min-h-[52px] items-center gap-x-3 px-2 py-2.5 md:min-h-12">
               <Avatar name={item.expense.paidBy.name} seed={item.expense.paidBy.email} size="balance" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-base font-medium">
                   {item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”
                   {item.expense.group && <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark">{item.expense.group.name}</span>}
                 </div>
-                <div className="truncate text-[13px] text-neutral-500">{item.expense.date.toISOString().slice(0, 10)} · split with {item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")}</div>
+                <div className={item.expense.voidedAt ? "break-words text-[13px] text-neutral-500" : "truncate text-[13px] text-neutral-500"}>{item.expense.date.toISOString().slice(0, 10)}{item.expense.voidedAt ? " · voided — doesn't count" : ` · split with ${item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")}`}</div>
+                {/* Actions under the subtitle, like the friend ledger
+                    (#97): the amount stays the last element so every
+                    row shares one flush-right column (#107). */}
+                {(!item.expense.voidedAt || item.expense.receiptId) && (
+                  <div className="-ml-2 mt-0.5 flex items-center gap-1">
+                    {!item.expense.voidedAt && <EditExpenseLink expenseId={item.expense.id} />}
+                    {item.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
+                  </div>
+                )}
               </div>
-              <span className="shrink-0 text-base font-semibold tabular-nums">{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
-              {item.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
-              {!item.expense.voidedAt && <EditExpenseLink expenseId={item.expense.id} />}
+              <span data-activity-amount className={item.expense.voidedAt ? "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-neutral-400 line-through" : "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums"}>{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
             </div>
           ) : item.kind === "decline" ? (
-            <div key={item.key} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
+            <div key={item.key} className="flex min-h-[52px] items-center gap-x-3 px-2 py-2.5 md:min-h-12">
               <Avatar name={nameOf.get(item.decline.otherId ?? "")?.name ?? "Former user"} seed={nameOf.get(item.decline.otherId ?? "")?.email} size="balance" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-base font-medium">
@@ -89,7 +96,7 @@ export default async function ActivityPage() {
               </div>
             </div>
           ) : (
-            <div key={item.key} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
+            <div key={item.key} className="flex min-h-[52px] items-center gap-x-3 px-2 py-2.5 md:min-h-12">
               <Avatar name={item.settlement.fromUser.name} seed={item.settlement.fromUser.email} size="balance" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-base font-medium">
@@ -98,7 +105,7 @@ export default async function ActivityPage() {
                 </div>
                 <div className="truncate text-[13px] text-neutral-500">{item.settlement.createdAt.toISOString().slice(0, 10)} · settlement</div>
               </div>
-              <span className="shrink-0 text-base font-semibold tabular-nums text-neutral-600">{formatMoney(item.settlement.amountInCents, item.settlement.currency)}</span>
+              <span data-activity-amount className="shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-neutral-600">{formatMoney(item.settlement.amountInCents, item.settlement.currency)}</span>
             </div>
           ))}
         </Card>

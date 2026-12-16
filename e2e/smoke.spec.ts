@@ -22,6 +22,7 @@ const BASE_URL = "http://127.0.0.1:3100";
 const STATE_FILE = path.join(process.cwd(), "test-results", "e2e-state.json");
 
 type State = {
+  suffix?: string;
   nameA: string;
   nameB: string;
   emailA: string;
@@ -528,4 +529,55 @@ test("ux-audit regressions 4: insights month labels never overlap, category amou
   expect(deskLabels).toHaveLength(6);
   for (const label of deskLabels) expect(label).toMatch(/^USD \d+\.\d{2}$/);
   await desktop.close();
+});
+
+test("ux-audit regressions 5: activity amount column flush right, settle name never one letter (#107/#87)", async ({ browser }) => {
+  // Fresh group expense so B owes A again: dashboard queue row exists
+  // and Activity mixes expense + settlement rows.
+  const setup = await authedContext(browser, state.tokenA);
+  const setupPage = await setup.newPage();
+  await setupPage.goto(`/groups/${state.groupId}?tab=expenses`);
+  const form = setupPage.locator('form:has(input[name="description"])');
+  await form.locator('input[name="description"]').fill(`E2E activity symmetry ${state.suffix ?? ""}`);
+  await form.locator('input[name="amount"]').fill("47");
+  await form.getByRole("button", { name: "Add expense" }).click();
+  await expect(setupPage.getByText(/You.re owed USD 23\.50/)).toBeVisible();
+  await setup.close();
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    const context = await browser.newContext({ viewport, isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
+    await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+    const page = await context.newPage();
+
+    // #107: every Activity amount shares one right edge.
+    await page.goto("/activity");
+    await page.waitForLoadState("networkidle");
+    const rights = await page.evaluate(() =>
+      [...document.querySelectorAll("[data-activity-amount]")].map((el) => Math.round(el.getBoundingClientRect().right * 10) / 10),
+    );
+    expect(rights.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...rights) - Math.min(...rights)).toBeLessThanOrEqual(1);
+    const actOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(actOverflow).toBeLessThanOrEqual(1);
+
+    // #87: dashboard settle name is a readable name at this width —
+    // including desktop, where the row lives in the 22rem rail.
+    await page.goto("/dashboard");
+    await page.waitForLoadState("networkidle");
+    const names = await page.evaluate(() =>
+      [...document.querySelectorAll('section[aria-label="Needs attention"] [data-settle-name]')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { text: (el as HTMLElement).innerText.replace(/\s+/g, " ").trim(), width: Math.round(r.width), scrollW: (el as HTMLElement).scrollWidth, clientW: (el as HTMLElement).clientWidth };
+      }),
+    );
+    expect(names.length).toBeGreaterThanOrEqual(1);
+    for (const n of names) {
+      expect(n.width).toBeGreaterThan(80);
+      expect(n.text).toContain("→");
+      // Truncation, if any, still shows most of the sentence — never
+      // a single stray letter.
+      expect(n.text.length).toBeGreaterThan(5);
+    }
+    await context.close();
+  }
 });

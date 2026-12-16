@@ -210,23 +210,23 @@ export function SettleRow({
     tone === "owe" ? "text-owe" : tone === "owed" ? "text-brand" : "text-ink",
   );
   return (
-    <div className="flex min-h-[52px] items-center gap-x-3 px-2 py-2 md:min-h-12">
-      {/* Mobile: names + amount only (#83/#87). The lone avatar initial
-          read as a stray letter beside the amount and squeezed the
-          names into truncation; the sentence carries direction. */}
-      <span className="hidden sm:inline-flex">
+    // Container-aware (#87): the row decides by its own width, not the
+    // viewport — the dashboard rail is 22rem wide at desktop widths,
+    // where viewport breakpoints squeezed the name to one letter.
+    // Narrow base (<30rem container: phone, rail): names + stacked
+    // amount only, no avatar pair. Wide: avatar pair + inline amount.
+    <div className="@container flex min-h-[52px] items-center gap-x-3 px-2 py-2 md:min-h-12">
+      <span className="hidden @min-[30rem]:inline-flex">
         <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} size="balance" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="break-words text-base font-medium text-ink sm:truncate">
+        <div data-settle-name className="break-words text-base font-medium text-ink @min-[30rem]:truncate">
           {fromName} <span aria-hidden="true">→</span> {toName}
         </div>
-        {/* Mobile: amount stacks under the name so the row stays one
-            compact line instead of wrapping the action cluster. */}
-        <div className={clsx(amountClass, "text-sm sm:hidden")}>{formatMoney(amountCents, currency)}</div>
+        <div className={clsx(amountClass, "text-sm @min-[30rem]:hidden")}>{formatMoney(amountCents, currency)}</div>
       </div>
-      <div className={clsx(amountClass, "hidden shrink-0 sm:block")}>{formatMoney(amountCents, currency)}</div>
-      {action && <span className="ml-auto shrink-0 sm:ml-0">{action}</span>}
+      <div className={clsx(amountClass, "hidden shrink-0 @min-[30rem]:block")}>{formatMoney(amountCents, currency)}</div>
+      {action && <span className="ml-auto shrink-0 @min-[30rem]:ml-0">{action}</span>}
     </div>
   );
 }

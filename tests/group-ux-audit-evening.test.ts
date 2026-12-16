@@ -33,7 +33,8 @@ describe("amounts and names stay readable (#82, #83, #87)", () => {
   });
   it("settle rows: no mobile avatar pair, names wrap on mobile", () => {
     expect(viz).not.toContain('size="sm"');
-    expect(viz).toContain("break-words text-base font-medium text-ink sm:truncate");
+    // #87 reopened: container width, not viewport, decides truncation.
+    expect(viz).toContain("break-words text-base font-medium text-ink @min-[30rem]:truncate");
   });
 });
 
