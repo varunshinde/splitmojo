@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import { clsx } from "clsx";
 import { Avatar } from "./Avatar";
 import { CameraIcon, useScanTrigger } from "./ScanReceipt";
@@ -69,6 +70,7 @@ function actionItem(action: SearchAction): Item {
 
 export function GlobalSearch() {
   const router = useRouter();
+  const pathname = usePathname();
   const scanTrigger = useScanTrigger();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -174,6 +176,24 @@ export function GlobalSearch() {
     if (open) inputRef.current?.focus();
   }, [open]);
 
+  // The overlay never survives navigation (#118): if the route changes
+  // under it (back button, a link the trap could not cover), close
+  // silently — no focus restore, the pill on the new page is a
+  // different element.
+  const prevPathname = useRef(pathname);
+  useEffect(() => {
+    if (prevPathname.current === pathname) return;
+    prevPathname.current = pathname;
+    if (open) {
+      setOpen(false);
+      setQuery("");
+      setResults(null);
+      setError(false);
+      setLoading(false);
+      requestSeq.current++;
+    }
+  }, [pathname, open]);
+
   // Debounced server search; stale responses are dropped by sequence.
   useEffect(() => {
     if (!open || !searching) {
@@ -253,12 +273,19 @@ export function GlobalSearch() {
         e.preventDefault();
         select(item);
       }
-    } else if (e.key === "Escape") {
+    }
+  };
+
+  // Dialog-level keys (#118): Tab trap and Escape live on the dialog so
+  // they work from every focusable in the panel (input, Cancel, Clear,
+  // no-results buttons), not only while the input is focused. Arrows
+  // and Enter stay on the input above — Enter on a focused Cancel must
+  // cancel, never select the active result.
+  const onDialogKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
       e.preventDefault();
       close();
     } else if (e.key === "Tab") {
-      // Focus trap: the input and the clear-recents button are the only
-      // tabbable elements in the panel; keep focus inside it.
       const focusables = panelRef.current?.querySelectorAll<HTMLElement>(
         "input, button:not([disabled])",
       );
@@ -269,6 +296,9 @@ export function GlobalSearch() {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      } else if (!panelRef.current?.contains(document.activeElement)) {
         e.preventDefault();
         first.focus();
       }
@@ -302,12 +332,20 @@ export function GlobalSearch() {
         </kbd>
       </button>
 
-      {open && (
+      {open &&
+        // Portal to document.body (#118): rendered inside the sticky
+        // header (z-20) the overlay was capped below the mobile tab
+        // bar (z-30), which stayed undimmed and tappable. At body
+        // level z-40 genuinely covers the tab bar and stays below the
+        // scan/version overlays (z-50). Scan-trigger context survives
+        // portals; the overlay only renders after a client-side open.
+        createPortal(
         <div
           className="fixed inset-0 z-40 bg-black/40 motion-safe:animate-[search-fade_150ms_ease-out]"
           role="dialog"
           aria-modal="true"
           aria-label="Search"
+          onKeyDown={onDialogKeyDown}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) close();
           }}
@@ -469,8 +507,9 @@ export function GlobalSearch() {
               )}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body,
+        )}
     </>
   );
 }
