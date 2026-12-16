@@ -139,7 +139,7 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   // primary button records it. New settlements start PENDING: they
   // move no balance until the other party confirms, and the pending
   // entry is visible back on the balances tab.
-  await pageA.getByRole("button", { name: "Record payment" }).click();
+  await pageA.getByRole("link", { name: "Record payment" }).click();
   await pageA.waitForURL(/\/settle\?/);
   await expect(pageA.getByText(new RegExp(`clears everything in ${state.groupName}`))).toBeVisible();
   await pageA.getByRole("button", { name: new RegExp(`Record ${state.nameB} paid you USD 30\\.00`) }).click();
@@ -271,9 +271,11 @@ test("split coin theme: friends mini coins, insights coins, split preview coin",
   const context = await authedContext(browser, state.tokenA);
   const page = await context.newPage();
 
-  // Friends list: the settled friend carries a gray mini coin in words.
+  // Friends list: the settled friend's coin+name link announces the
+  // settled position in words (ux-audit #69: one link, coin decorative
+  // inside it, balance in the link's accessible name).
   await page.goto("/friends");
-  await expect(page.getByRole("img", { name: new RegExp(`${state.nameB}: settled up`) })).toBeVisible();
+  await expect(page.getByRole("link", { name: `${state.nameB}: settled up` })).toBeVisible();
 
   // Friend page: pair coin hero announces the settled position.
   await page.goto(`/friends/${state.userBId}`);
@@ -380,7 +382,7 @@ test("ux-audit regressions 2: self-email, guarded destructive taps, settlement a
   // click cannot race ahead of the dialog handler on a loaded CI box.
   await page.waitForLoadState("networkidle");
   const row = await page.evaluate(() => {
-    const btns = [...document.querySelectorAll("button")].filter((b) => ["+ Expense", "Remove", "Block"].includes(b.textContent?.trim() ?? ""));
+    const btns = [...document.querySelectorAll("a,button")].filter((b) => ["+ Expense", "Remove", "Block"].includes(b.textContent?.trim() ?? ""));
     return btns.map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent?.trim(), x: Math.round(r.x), y: Math.round(r.y), h: Math.round(r.height) }; });
   });
   expect(row).toHaveLength(3);
@@ -416,6 +418,52 @@ test("ux-audit regressions 2: self-email, guarded destructive taps, settlement a
   acceptDialogs = true;
   await page.getByRole("button", { name: "Reject", exact: true }).click();
   await expect(page.getByText(/Settlement rejected/)).toBeVisible();
+
+  await context.close();
+});
+
+test("ux-audit regressions 3: one tab stop, 44px friend link, legend reconciles", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+  const page = await context.newPage();
+
+  // #68: no button nested in a link anywhere on Friends (header
+  // Settle up and per-row + Expense included); each is one link.
+  await page.goto("/friends");
+  await page.waitForLoadState("networkidle");
+  const nested = await page.evaluate(() => document.querySelectorAll("a button").length);
+  expect(nested).toBe(0);
+  await expect(page.getByRole("link", { name: "Settle up", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "+ Expense", exact: true })).toHaveCount(1);
+
+  // #69: coin + name + email is one link at least 44px tall.
+  const friendLink = page.getByRole("link", { name: new RegExp(state.nameB) });
+  const box = await friendLink.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  expect(box!.width).toBeGreaterThan(150);
+
+  // #73: the core flow left a confirmed USD 30 settlement from B, so
+  // the hero legend must name it — covered 30/0 minus 30 received
+  // reconciles with the settled headline. #74: amounts stay on one
+  // line and the separator dot is hidden while entries stack.
+  await page.goto(`/friends/${state.userBId}`);
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText(`${state.nameB} paid you in settlements`)).toBeVisible();
+  await expect(page.getByText("All settled")).toBeVisible();
+  const legend = await page.evaluate(() => {
+    const amounts = [...document.querySelectorAll("p span.whitespace-nowrap")].map((s) =>
+      Math.round(s.getBoundingClientRect().height),
+    );
+    const separators = [...document.querySelectorAll("p span")].filter(
+      (s) => s.textContent === "·" && (s as HTMLElement).offsetParent !== null,
+    ).length;
+    return { amounts, separators, nested: document.querySelectorAll("a button").length };
+  });
+  expect(legend.amounts.length).toBeGreaterThanOrEqual(3);
+  for (const h of legend.amounts) expect(h).toBeLessThanOrEqual(28);
+  expect(legend.separators).toBe(0);
+  expect(legend.nested).toBe(0);
 
   await context.close();
 });
