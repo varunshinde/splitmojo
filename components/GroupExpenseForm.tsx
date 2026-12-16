@@ -64,7 +64,7 @@ export function GroupExpenseForm({
         <Label htmlFor="group-expense-description">Description</Label>
         <Input id="group-expense-description" name="description" required maxLength={200} placeholder="Dinner, hotel, taxi…" />
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_8rem] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
         <div>
           <Label htmlFor="group-expense-amount">Amount</Label>
           <Input

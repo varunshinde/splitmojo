@@ -94,7 +94,7 @@ export function EditExpenseForm({
         <Label htmlFor="edit-description">Description</Label>
         <Input id="edit-description" name="description" required maxLength={200} defaultValue={expense.description} />
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_8rem] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
         <div>
           <Label htmlFor="edit-amount">Amount</Label>
           <Input
