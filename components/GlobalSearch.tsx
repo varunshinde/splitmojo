@@ -39,6 +39,9 @@ type Item = {
   avatarSeed?: string;
   badge?: string;
   amount?: string;
+  /** Expense rows: 36px icon tile + voided amount treatment (#122). */
+  tile?: boolean;
+  voided?: boolean;
 };
 
 const LISTBOX_ID = "global-search-listbox";
@@ -127,9 +130,14 @@ export function GlobalSearch() {
         key: `expense-${e.id}`,
         section: "Expenses",
         label: e.description,
-        sublabel: `${e.groupName ?? "Friend expense"} · ${e.date} · paid by ${e.paidByMe ? "you" : e.paidByName}${e.voided ? " · voided" : ""}${e.hasReceipt ? " · receipt attached" : ""}`,
+        // Front-load the decision-relevant fields (#122): voided and
+        // paid-by can never be truncated away on a phone; the group
+        // name and receipt marker are the tail that may clip.
+        sublabel: `${e.voided ? "Voided · " : ""}paid by ${e.paidByMe ? "you" : e.paidByName} · ${e.date} · ${e.groupName ?? "Friend expense"}${e.hasReceipt ? " · receipt attached" : ""}`,
         href: `/expenses/${e.id}/edit`,
         amount: formatMoney(e.amountInCents, e.currency),
+        tile: true,
+        voided: e.voided,
       })),
       ...results.actions.map(actionItem),
     ];
@@ -405,7 +413,7 @@ export function GlobalSearch() {
               {loading && (
                 <div className="space-y-1 px-2 py-2" aria-label="Searching" role="status">
                   {[0, 1, 2].map((i) => (
-                    <div key={i} className="flex min-h-[52px] items-center gap-3 px-2">
+                    <div key={i} className="flex min-h-[60px] items-center gap-3 px-2">
                       <div className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-neutral-100" />
                       <div className="flex-1 space-y-1.5">
                         <div className="h-3.5 w-1/2 animate-pulse rounded bg-neutral-100" />
@@ -475,7 +483,7 @@ export function GlobalSearch() {
                             onMouseEnter={() => setActiveIndex(index)}
                             onClick={() => select(item)}
                             className={clsx(
-                              "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl px-2 py-2 transition duration-150 active:scale-[0.99]",
+                              "flex min-h-[60px] cursor-pointer items-center gap-3 rounded-xl px-2 py-2 transition duration-150 active:scale-[0.99]",
                               index === activeIndex && "bg-brand-light",
                             )}
                           >
@@ -485,12 +493,24 @@ export function GlobalSearch() {
                               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-sm font-bold text-neutral-600">
                                 {item.badge}
                               </span>
-                            ) : item.href === null ? (
-                              <CameraIcon className="h-5 w-5 shrink-0 text-neutral-500" />
                             ) : (
-                              <SearchIcon className="h-[18px] w-[18px] shrink-0 text-neutral-400" />
+                              // Same 36px leading slot as avatars/badges
+                              // (#122) so every section's labels share
+                              // one x-position; expenses get a tile.
+                              <span
+                                className={clsx(
+                                  "flex h-9 w-9 shrink-0 items-center justify-center",
+                                  item.tile && "rounded-xl bg-neutral-100 text-neutral-500",
+                                )}
+                              >
+                                {item.href === null ? (
+                                  <CameraIcon className="h-5 w-5 shrink-0 text-neutral-500" />
+                                ) : (
+                                  <SearchIcon className="h-[18px] w-[18px] shrink-0 text-neutral-400" />
+                                )}
+                              </span>
                             )}
-                            <span className="min-w-0 flex-1">
+                            <span data-search-label className="min-w-0 flex-1">
                               <span className="block truncate text-base font-medium text-ink">
                                 {item.label}
                               </span>
@@ -501,7 +521,18 @@ export function GlobalSearch() {
                               )}
                             </span>
                             {item.amount && (
-                              <span className="shrink-0 text-base font-semibold tabular-nums text-ink">
+                              // Exact amount with currency code (rows can
+                              // mix currencies); a size down on phones so
+                              // the description keeps readable width
+                              // (#122). Voided gets the house neutral
+                              // line-through. Ink, never teal/orange: a
+                              // total is not a balance direction.
+                              <span
+                                className={clsx(
+                                  "shrink-0 text-sm font-semibold tabular-nums sm:text-base",
+                                  item.voided ? "text-neutral-400 line-through" : "text-ink",
+                                )}
+                              >
                                 {item.amount}
                               </span>
                             )}
