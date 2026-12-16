@@ -304,7 +304,11 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 {h.settlement.status === "VOIDED" && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                 {h.settlement.status === "VOID_REQUESTED" && <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
               </div>
-              <div className="text-[13px] leading-5 text-neutral-500">{h.settlement.createdAt.toISOString().slice(0, 10)} · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name}{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
+              {/* Amount in the subtitle for every status (ux-audit #71):
+                  Confirm/Reject/Cancel/void must never be blind. Original
+                  currency, like expense rows — the effect column already
+                  shows the converted balance impact. */}
+              <div className="text-[13px] leading-5 text-neutral-500">{h.settlement.createdAt.toISOString().slice(0, 10)} · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name} <span className="font-semibold tabular-nums text-neutral-700">{formatMoney(h.settlement.amountInCents, h.settlement.currency)}</span>{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
               {h.settlement.status === "PENDING" && h.settlement.recordedById !== me.id && (
                 <div className="mt-1.5 flex gap-2">
                   <form action={confirmSettlementForm}>
