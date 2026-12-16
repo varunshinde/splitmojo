@@ -311,11 +311,14 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           <article key={`s-${h.settlement.id}`} className="relative flex min-h-[52px] items-start gap-3 py-3 md:min-h-12">
             {timelineDot("settlement", h.deltaCents)}
             <div className="min-w-0 flex-1">
-              <div className="text-base font-medium">
+              {/* flex-wrap: the status badge drops below the title on
+                  narrow screens instead of overlapping the effect
+                  column (verifier spot-check finding). */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-medium">
                 Settlement
-                {h.settlement.status === "PENDING" && <span className="ml-2 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
-                {h.settlement.status === "VOIDED" && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
-                {h.settlement.status === "VOID_REQUESTED" && <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
+                {h.settlement.status === "PENDING" && <span className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
+                {h.settlement.status === "VOIDED" && <span className="whitespace-nowrap rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
+                {h.settlement.status === "VOID_REQUESTED" && <span className="whitespace-nowrap rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
               </div>
               {/* Amount in the subtitle for every status (ux-audit #71):
                   Confirm/Reject/Cancel/void must never be blind. Original
