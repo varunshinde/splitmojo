@@ -515,7 +515,7 @@ export async function createGroup(
   try {
     baseCurrency = parseCurrency(body.baseCurrency ?? "USD");
   } catch {
-    return apiError(400, "invalid_currency", "currency must be a 3-letter code");
+    return apiError(400, "invalid_currency", "currency must be one of USD, EUR, GBP, INR");
   }
   const inviteEmails = [
     ...new Set((body.inviteEmails ?? []).map(normalizeEmail).filter((e) => isValidEmail(e) && e !== normalizeEmail(me.email))),

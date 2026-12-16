@@ -10,6 +10,7 @@ import { deleteAccountAction } from "../auth-actions";
 import { changePasswordAction, revokeTrustedDeviceAction } from "../auth-actions";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card, Input, Label, selectClass } from "@/components/ui/ui";
+import { CurrencySelect } from "@/components/CurrencySelect";
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ notice?: string; error?: string }> }) {
@@ -39,7 +40,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
         <form action={updateProfileForm} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
           <div className="w-full min-w-0 flex-1 sm:min-w-52"><Label htmlFor="name">Name</Label><Input id="name" name="name" defaultValue={me.name} required maxLength={100} /></div>
-          <div><Label htmlFor="defaultCurrency">Default currency</Label><Input id="defaultCurrency" name="defaultCurrency" defaultValue={me.defaultCurrency} maxLength={3} className="w-24" /></div>
+          <div className="w-44"><Label htmlFor="defaultCurrency">Default currency</Label><CurrencySelect id="defaultCurrency" name="defaultCurrency" defaultValue={me.defaultCurrency} /></div>
           <Button type="submit">Save profile</Button>
         </form>
         <div className="mt-3 text-sm text-neutral-500">

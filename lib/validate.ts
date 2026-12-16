@@ -1,4 +1,5 @@
 // Strict server-side input validation, shared by all server actions.
+import { SUPPORTED_CURRENCIES, isSupportedCurrency } from "./currency";
 // Every action reads only the named fields it expects (extra form fields are
 // ignored by construction) and validates them through these helpers.
 
@@ -43,7 +44,11 @@ export function parseDate(raw: unknown): Date {
 
 export function parseCurrency(raw: unknown): string {
   const c = String(raw ?? "USD").trim().toUpperCase();
-  if (!/^[A-Z]{3}$/.test(c)) throw new Error("currency must be a 3-letter code");
+  if (!isSupportedCurrency(c)) {
+    throw new Error(
+      `currency must be one of ${SUPPORTED_CURRENCIES.map((s) => s.code).join(", ")}`,
+    );
+  }
   return c;
 }
 

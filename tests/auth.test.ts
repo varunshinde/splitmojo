@@ -112,7 +112,7 @@ describe("input validation", () => {
     expect(() => parseAmountCents("abc")).toThrow();
     expect(() => parseAmountCents("2000000")).toThrow(); // > $1M bound
   });
-  it("currency must be a 3-letter code", () => {
+  it("currency must be a supported code", () => {
     expect(parseCurrency("usd")).toBe("USD");
     expect(() => parseCurrency("US")).toThrow();
     expect(() => parseCurrency("USDD")).toThrow();

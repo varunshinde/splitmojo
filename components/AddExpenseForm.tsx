@@ -12,7 +12,9 @@ import {
 } from "./ScannedItems";
 import { takePendingScan, type PendingScan } from "@/lib/scan-handoff";
 import { SplitCoinPreview, type SplitCoinShare } from "./SplitCoinPreview";
+import { CurrencySelect } from "./CurrencySelect";
 import { splitPreview } from "@/lib/split-preview";
+import { localToday } from "@/lib/local-date";
 import { itemizedSplits } from "@/lib/splits";
 
 /** Receipt thumbnail drawn to a canvas straight from the File — no
@@ -72,7 +74,7 @@ export function AddExpenseForm({
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(me.defaultCurrency ?? "USD");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localToday());
   const [scan, setScan] = useState<PendingScan | null>(null);
   const [scanItems, setScanItems] = useState<ScanItemDraft[]>([]);
   const [useItemSplit, setUseItemSplit] = useState(false);
@@ -188,7 +190,7 @@ export function AddExpenseForm({
   }
 
   return (
-    <form action={addExpenseForm} onSubmit={handleSubmit} className="space-y-5">
+    <form action={addExpenseForm} onSubmit={handleSubmit} className="space-y-5 pb-28 md:pb-0">
       <input type="hidden" name="context" value={context} />
       {scan ? (
         <div className="flex items-center gap-3 rounded-2xl bg-brand-light/50 p-3">
@@ -256,9 +258,9 @@ export function AddExpenseForm({
 
       <div><Label htmlFor="description">Description</Label><Input id="description" name="description" required maxLength={200} placeholder="Dinner, rent, taxi…" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
         <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" required placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" /></div>
-        <div><Label htmlFor="currency">Currency</Label><Input id="currency" name="currency" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} className="text-center uppercase" /></div>
+        <div><Label htmlFor="currency">Currency</Label><CurrencySelect id="currency" name="currency" value={currency} onChange={setCurrency} /></div>
       </div>
       <SplitCoinPreview shares={coinShares} amountCents={amountCents} currency={currency || "USD"} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

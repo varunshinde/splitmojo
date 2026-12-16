@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { editExpenseForm } from "@/app/actions";
 import { CategorySelect } from "./CategorySelect";
+import { CurrencySelect } from "./CurrencySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
 import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
 import { Button, buttonClass, Input, Label, selectClass } from "./ui/ui";
@@ -93,7 +94,7 @@ export function EditExpenseForm({
         <Label htmlFor="edit-description">Description</Label>
         <Input id="edit-description" name="description" required maxLength={200} defaultValue={expense.description} />
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
         <div>
           <Label htmlFor="edit-amount">Amount</Label>
           <Input
@@ -112,15 +113,7 @@ export function EditExpenseForm({
         </div>
         <div>
           <Label htmlFor="edit-currency">Currency</Label>
-          <Input
-            id="edit-currency"
-            name="currency"
-            value={currency}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-            maxLength={3}
-            disabled={hasItems}
-            className="text-center uppercase"
-          />
+          <CurrencySelect id="edit-currency" name="currency" value={currency} onChange={setCurrency} disabled={hasItems} />
         </div>
       </div>
       <div>

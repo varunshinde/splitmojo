@@ -211,9 +211,9 @@ export function ScannedItems({
           {preview.map((share) => (
             <div key={share.userId} className="flex min-h-11 items-center gap-3 py-2">
               <Avatar name={nameOf(share.userId)} seed={participants.find((p) => p.id === share.userId)?.email} size="sm" />
-              <span className="min-w-28 flex-1 truncate font-medium text-ink">{nameOf(share.userId)}</span>
-              <span className="text-sm text-neutral-500">owes</span>
-              <span className="font-semibold tabular-nums text-ink">{formatMoney(share.amountOwedInCents, currency)}</span>
+              <span className="min-w-0 flex-1 truncate font-medium text-ink">{nameOf(share.userId)}</span>
+              <span className="shrink-0 text-sm text-neutral-500">owes</span>
+              <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-ink">{formatMoney(share.amountOwedInCents, currency)}</span>
             </div>
           ))}
         </div>
@@ -236,7 +236,8 @@ export function scanItemsError({
   const valid = validScanItems(items);
   if (valid.length === 0) return "Add at least one item, or turn off “Split by these items”.";
   if (participantCount === 0) return "Choose who is splitting this expense above.";
-  if (totalCents === null || totalCents <= 0) return "Enter the expense total above.";
+  if (totalCents === null) return "Enter the expense total above.";
+  if (totalCents <= 0) return "Amount must be more than zero.";
   const sum = valid.reduce((s, item) => s + scanItemCents(item), 0);
   if (sum > totalCents) return "Items add up to more than the total — fix an amount or raise the total.";
   return null;

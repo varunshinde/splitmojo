@@ -100,7 +100,15 @@ export function SplitParticipantRows({
                   {person.id === payerId && <span className="ml-1.5 text-xs font-normal text-neutral-400">paid</span>}
                 </div>
                 <div className="text-xs text-neutral-500">
-                  {share === undefined ? "Share appears once the split is valid" : `owes ${formatMoney(share, currency)}`}
+                  {share === undefined
+                    ? amountCents === null
+                      ? "Share appears once you enter an amount"
+                      : "Share appears once the split is valid"
+                    : mode === "equal"
+                      ? person.id === payerId
+                        ? "your share"
+                        : "their share"
+                      : `${person.id === payerId ? "your" : "their"} share ${formatMoney(share, currency)}`}
                 </div>
               </div>
               {inputName ? (
@@ -135,7 +143,7 @@ export function SplitParticipantRows({
           );
         })}
       </div>
-      <p aria-live="polite" className={clsx("mt-2 text-sm", preview.error ? "font-medium text-owe" : "text-neutral-500")}>
+      <p aria-live="polite" className={clsx("mt-2 text-sm", preview.error && amountCents !== null ? "font-medium text-owe" : "text-neutral-500")}>
         {preview.error ?? `Shares add up to ${formatMoney(amountCents ?? 0, currency)}.`}
       </p>
     </div>

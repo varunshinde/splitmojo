@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { addGroupMembersForm, createGroupForm } from "@/app/actions";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
+import { CurrencySelect } from "./CurrencySelect";
 import { Button, Input, Label, selectClass, textareaClass } from "./ui/ui";
 
 export interface InviteFriend {
@@ -56,7 +57,7 @@ export function CreateGroupForm({ friends }: { friends: InviteFriend[] }) {
         </div>
         <div>
           <Label htmlFor="baseCurrency">Base currency</Label>
-          <Input id="baseCurrency" name="baseCurrency" defaultValue="USD" maxLength={3} className="uppercase" />
+          <CurrencySelect id="baseCurrency" name="baseCurrency" defaultValue="USD" />
         </div>
       </div>
       <ParticipantPicker
