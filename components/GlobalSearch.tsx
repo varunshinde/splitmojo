@@ -10,6 +10,7 @@ import { globalSearchAction } from "@/app/search-actions";
 import { formatMoney } from "@/lib/format";
 import {
   RECENT_SEARCHES_KEY,
+  SEARCH_CAPS,
   SEARCH_MIN_QUERY_LENGTH,
   SUGGESTED_ACTIONS,
   addRecentSearch,
@@ -314,6 +315,18 @@ export function GlobalSearch() {
   const noResults =
     searching && !loading && !error && results !== null && items.length === 0;
 
+  // Capped sections say so (#121) instead of silently dropping matches.
+  const sectionHint = (label: string): string | null => {
+    if (!results) return null;
+    if (label === "Friends" && results.hasMore.friends)
+      return `Showing first ${SEARCH_CAPS.friends} — keep typing to narrow.`;
+    if (label === "Groups" && results.hasMore.groups)
+      return `Showing first ${SEARCH_CAPS.groups} — keep typing to narrow.`;
+    if (label === "Expenses" && results.hasMore.expenses)
+      return `Showing first ${SEARCH_CAPS.expenses} — keep typing to narrow.`;
+    return null;
+  };
+
   return (
     <>
       <button
@@ -495,6 +508,11 @@ export function GlobalSearch() {
                           </li>
                         ))}
                       </ul>
+                      {sectionHint(section.label) && (
+                        <p data-search-hasmore className="px-2 pb-1 pt-0.5 text-[13px] text-neutral-500">
+                          {sectionHint(section.label)}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>

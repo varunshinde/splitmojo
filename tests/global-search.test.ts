@@ -188,6 +188,6 @@ run("global search scoping/privacy (DB)", () => {
 
   it("short queries return nothing", async () => {
     const r = await searchForUser(userA.id, "z");
-    expect(r).toEqual({ friends: [], groups: [], expenses: [], actions: [] });
+    expect(r).toEqual({ friends: [], groups: [], expenses: [], actions: [], hasMore: { friends: false, groups: false, expenses: false } });
   });
 });

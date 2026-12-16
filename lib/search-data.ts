@@ -116,5 +116,12 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
     groups,
     expenses: rankedExpenses,
     actions: buildSearchActions(query, friends, groups),
+    // Matched rows in hand beyond each cap (#121). Groups/expenses are
+    // fetched token-matched, so every fetched row is a real match.
+    hasMore: {
+      friends: friendRows.length > SEARCH_CAPS.friends,
+      groups: groupRows.length > SEARCH_CAPS.groups,
+      expenses: expenseRows.length > SEARCH_CAPS.expenses,
+    },
   };
 }

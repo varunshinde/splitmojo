@@ -49,9 +49,20 @@ export interface SearchResults {
   groups: SearchGroup[];
   expenses: SearchExpense[];
   actions: SearchAction[];
+  /** Per-section: more matches exist than the cap shows (#121).
+   *  A boolean, not a total — candidate fetches are themselves capped,
+   *  so an exact count would need duplicate count queries that can
+   *  drift from the rows. The UI says "showing first N" instead. */
+  hasMore: { friends: boolean; groups: boolean; expenses: boolean };
 }
 
-export const EMPTY_SEARCH_RESULTS: SearchResults = { friends: [], groups: [], expenses: [], actions: [] };
+export const EMPTY_SEARCH_RESULTS: SearchResults = {
+  friends: [],
+  groups: [],
+  expenses: [],
+  actions: [],
+  hasMore: { friends: false, groups: false, expenses: false },
+};
 
 export function normalizeQuery(raw: unknown): string {
   return String(raw ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
