@@ -158,24 +158,26 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   }
   // Right-hand ledger column: this event's effect, then the balance after it.
   const effectColumn = (deltaCents: number, balanceAfterCents: number) => (
+    // Fixed width, flush right, last element on every row (ux-audit
+    // #97): expense rows used to append Edit/Receipt after this column
+    // while settlement rows did not, so amounts never formed a column.
     // Mobile width cap (ux-audit #70): uncapped, this shrink-0 column
     // sized itself to "<long name> owes you" and starved the
     // description to one character per line. Amounts stay unbreakable;
     // the direction line shortens on mobile (full name for screen
     // readers and at md+, where there is room).
-    <div className="w-28 shrink-0 text-right md:w-auto">
-      <div className={deltaCents > 0 ? "whitespace-nowrap text-sm font-semibold tabular-nums text-brand" : deltaCents < 0 ? "whitespace-nowrap text-sm font-semibold tabular-nums text-owe" : "whitespace-nowrap text-[13px] tabular-nums text-neutral-400"}>
+    <div className="w-32 shrink-0 text-right md:w-40">
+      <div className={deltaCents > 0 ? "whitespace-nowrap text-[15px] font-semibold leading-5 tabular-nums text-brand" : deltaCents < 0 ? "whitespace-nowrap text-[15px] font-semibold leading-5 tabular-nums text-owe" : "whitespace-nowrap text-[13px] leading-5 tabular-nums text-neutral-400"}>
         {deltaCents > 0 ? `+${formatMoney(deltaCents, cur)}` : deltaCents < 0 ? `−${formatMoney(-deltaCents, cur)}` : "no effect"}
-        <span aria-hidden="true" className="mx-1 font-normal text-neutral-300">→</span>
-        <span className="sr-only">balance after: </span>
+        <span className="sr-only">, balance after: </span>
       </div>
-      <div className="whitespace-nowrap text-[13px] tabular-nums text-neutral-500">
+      <div className="whitespace-nowrap text-[13px] leading-5 tabular-nums text-neutral-500">
         balance{" "}
         <span className={balanceAfterCents > 0 ? "font-semibold text-brand" : balanceAfterCents < 0 ? "font-semibold text-owe" : "font-semibold text-neutral-400"}>
           {balanceAfterCents === 0 ? formatMoney(0, cur) : formatMoney(Math.abs(balanceAfterCents), cur)}
         </span>
       </div>
-      <div className="text-[13px] text-neutral-400">
+      <div className="whitespace-nowrap text-xs leading-4 text-neutral-400">
         {balanceAfterCents === 0 ? (
           "settled up"
         ) : (
@@ -197,7 +199,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   };
 
   return (
-    <div className={net < 0 ? "mx-auto max-w-[60rem] space-y-6 pb-20 md:pb-0" : "mx-auto max-w-[60rem] space-y-6"}>
+    <div className={net < 0 ? "mx-auto max-w-[60rem] space-y-5 pb-20 md:pb-0" : "mx-auto max-w-[60rem] space-y-5"}>
       <div className="flex flex-wrap items-center gap-3">
         <Avatar name={friend.name} seed={friend.email} size="lg" />
         <div className="min-w-0 flex-1">
@@ -207,11 +209,11 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
       </div>
       {flashText(notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(notice, "notice")}</div>}
 
-      <Card className="px-5 py-5">
-        <div className="flex flex-col items-center gap-5 text-center md:flex-row md:text-left">
+      <Card className="px-4 py-4 sm:px-5">
+        <div className="flex flex-col items-center gap-4 text-center md:flex-row md:text-left">
           <CoinDisc
             fraction={pairFraction}
-            size={190}
+            size={144}
             ariaLabel={
               net === 0
                 ? `Settled up with ${friend.name}: no outstanding balance. ${legendSettlementText}`
@@ -220,7 +222,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   : `You owe ${friend.name} ${formatMoney(-net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you. ${legendSettlementText}`
             }
           >
-            <div className="rounded-full border border-neutral-200 bg-white px-4 py-1.5 shadow-md">
+            <div className="rounded-full border border-neutral-200 bg-white px-3.5 py-1 shadow-md">
               {net === 0 ? (
                 <span className="text-[15px] font-bold text-ink">All settled</span>
               ) : (
@@ -231,7 +233,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   <span className="block whitespace-nowrap text-[10px] font-bold uppercase tracking-widest text-neutral-400">
                     {net > 0 ? "Owes you" : "You owe"}
                   </span>
-                  <span className={`block text-lg font-bold leading-tight tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>
+                  <span className={`block text-[15px] font-bold leading-tight tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>
                     {net > 0 ? "+" : "−"}{formatMoney(Math.abs(net), cur)}
                   </span>
                 </>
@@ -241,16 +243,16 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           <div className="min-w-0 flex-1">
             {net === 0 ? (
               <>
-                <div className="break-words text-3xl font-semibold tracking-tight text-ink sm:text-4xl">You&rsquo;re settled up with {friend.name}</div>
+                <div className="break-words text-2xl font-semibold leading-snug tracking-tight text-ink">You&rsquo;re settled up with {friend.name}</div>
                 <p className="mt-1 text-sm text-neutral-500">No outstanding balance between you two.</p>
               </>
             ) : (
               <>
-                <div className="break-words text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+                <div className="break-words text-2xl font-semibold leading-snug tracking-tight text-ink">
                   {net > 0 ? `${friend.name} owes you ` : `You owe ${friend.name} `}
-                  <span className={`tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>{formatMoney(Math.abs(net), cur)}</span>
+                  <span className={`whitespace-nowrap tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>{formatMoney(Math.abs(net), cur)}</span>
                 </div>
-                <p className="mt-1 text-xs text-neutral-400">Across the expenses you two share (friend and group) and your settlements. The timeline below shows how it got there, entry by entry.</p>
+                <p className="mt-1 text-[13px] leading-5 text-neutral-400">Across the expenses you two share (friend and group) and your settlements. The timeline below shows how it got there, entry by entry.</p>
               </>
             )}
             {(coveredForThem > 0 || coveredForMe > 0 || legendSettlements.receivedCents > 0 || legendSettlements.paidCents > 0) && (
@@ -322,7 +324,8 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
         </div>
       )}
 
-      <div className="space-y-6">
+      <div className="space-y-4">
+        {ledger.length > 0 && <h2 className="px-1 text-lg font-semibold">History</h2>}
         {ledger.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No expenses with {friend.name} yet. <Link href={`/expenses/new?friend=${friend.id}`} className="font-semibold text-brand hover:underline">Add the first one</Link>.</Card>}
         {fullLedger.length > ledger.length && (
           <p className="px-1 text-[13px] text-neutral-500">
@@ -331,28 +334,36 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
         )}
         {ledgerGroups.map((g) => (
           <section key={g.label} aria-label={g.label}>
-            <h3 className="mb-1 px-1 text-sm font-semibold text-neutral-500">{g.label}</h3>
+            <h3 className="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-neutral-400">{g.label}</h3>
             <div className="relative divide-y divide-neutral-100 rounded-2xl bg-white px-4">
             <span aria-hidden="true" className="absolute bottom-5 left-[27px] top-5 w-px bg-neutral-200" />
             {g.items.map((h) => h.kind === "expense" ? (
-          <article key={`e-${h.expense.id}`} className="relative flex min-h-[52px] items-start gap-3 py-3 md:min-h-12">
+          <article key={`e-${h.expense.id}`} className="relative flex min-h-[52px] items-start gap-2.5 py-2.5 md:min-h-12">
             {timelineDot("expense", h.deltaCents)}
             <div className="min-w-0 flex-1">
-              <div className="break-words text-base font-medium">{h.expense.description}{h.expense.group ? <span className="ml-2 inline-block max-w-44 truncate align-middle rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark md:max-w-none">{h.expense.group.name}</span> : null}{h.expense.voidedAt ? <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}</div>
-              <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidBy.name} paid {formatMoney(h.expense.amountInCents, h.expense.currency)}{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 break-words text-[15px] font-medium leading-snug md:text-base">{h.expense.description}</span>
+                {h.expense.group ? <span className="max-w-36 truncate rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark md:max-w-none">{h.expense.group.name}</span> : null}
+                {h.expense.voidedAt ? <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}
+              </div>
+              <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidBy.name} paid <span className="whitespace-nowrap">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
+              {(!h.expense.voidedAt || h.expense.receiptId) && (
+                <div className="-ml-2 mt-0.5 flex items-center gap-1">
+                  {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} />}
+                  {h.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
+                </div>
+              )}
             </div>
             {effectColumn(h.deltaCents, h.balanceAfterCents)}
-            {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} />}
-            {h.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium text-brand hover:underline md:min-h-0" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
           </article>
         ) : (
-          <article key={`s-${h.settlement.id}`} className="relative flex min-h-[52px] items-start gap-3 py-3 md:min-h-12">
+          <article key={`s-${h.settlement.id}`} className="relative flex min-h-[52px] items-start gap-2.5 py-2.5 md:min-h-12">
             {timelineDot("settlement", h.deltaCents)}
             <div className="min-w-0 flex-1">
               {/* flex-wrap: the status badge drops below the title on
                   narrow screens instead of overlapping the effect
                   column (verifier spot-check finding). */}
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-medium">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-medium leading-snug md:text-base">
                 Settlement
                 {h.settlement.status === "PENDING" && <span className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
                 {h.settlement.status === "VOIDED" && <span className="whitespace-nowrap rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
@@ -362,7 +373,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   Confirm/Reject/Cancel/void must never be blind. Original
                   currency, like expense rows — the effect column already
                   shows the converted balance impact. */}
-              <div className="text-[13px] leading-5 text-neutral-500">{h.settlement.createdAt.toISOString().slice(0, 10)} · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name} <span className="font-semibold tabular-nums text-neutral-700">{formatMoney(h.settlement.amountInCents, h.settlement.currency)}</span>{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
+              <div className="text-[13px] leading-5 text-neutral-500">{h.settlement.createdAt.toISOString().slice(0, 10)} · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name} <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(h.settlement.amountInCents, h.settlement.currency)}</span>{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
               {h.settlement.status === "PENDING" && h.settlement.recordedById !== me.id && (
                 <div className="mt-1.5 flex gap-2">
                   <form action={confirmSettlementForm}>
