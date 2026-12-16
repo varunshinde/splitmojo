@@ -230,9 +230,17 @@ export default async function InsightsPage({
                 <div key={expense.id} className="flex min-h-[52px] items-center gap-1 py-2 md:min-h-12">
                   <Link href={expense.href} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 transition hover:bg-neutral-50">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-base font-medium">{expense.description}</span>
-                      <span className="block truncate text-[13px] text-neutral-500">
-                        {expense.category} · {expense.where} · {expense.date.toISOString().slice(0, 10)}
+                      <span className="block break-words text-base font-medium sm:truncate">{expense.description}</span>
+                      {/* Date pinned shrink-0 so it is always fully
+                          visible on phones; category/where truncates
+                          instead (#113). */}
+                      <span className="flex min-w-0 text-[13px] text-neutral-500">
+                        <span className="min-w-0 truncate">
+                          {expense.category} · {expense.where}
+                        </span>
+                        <span data-top-expense-date className="shrink-0 whitespace-nowrap">
+                          {" "}· {expense.date.toISOString().slice(0, 10)}
+                        </span>
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
