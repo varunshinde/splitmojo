@@ -60,6 +60,18 @@ describe("search ranking (pure)", () => {
     expect(rankExpenses(rows, "dinner", 8).map((r) => r.id)).toEqual(["2", "4", "3", "1"]);
   });
 
+  it("multi-word queries match every token in any order, below phrase hits (#120)", () => {
+    expect(matchScore("Priya Nair", "nair priya")).toBeGreaterThan(0);
+    expect(matchScore("Team dinner at the noodle place", "noodle dinner")).toBeGreaterThan(0);
+    // Exact phrase outranks token-only; partial tokens match nothing.
+    expect(matchScore("Priya Nair", "priya nair")).toBeGreaterThan(matchScore("Priya Nair", "nair priya"));
+    expect(matchScore("Priya Nair", "nair zzz")).toBe(0);
+    expect(rankByName([{ name: "Priya Nair" }, { name: "Nair Priya" }], "nair priya", 5).map((r) => r.name))
+      .toEqual(["Nair Priya", "Priya Nair"]);
+    // Single-word scoring is unchanged.
+    expect(matchScore("Maya Chen", "maya")).toBe(80);
+  });
+
   it("normalizes queries", () => {
     expect(normalizeQuery("  maya   chen ")).toBe("maya chen");
     expect(normalizeQuery(null)).toBe("");
@@ -84,6 +96,24 @@ describe("search actions (pure)", () => {
     expect(settle?.label).toBe("Settle up with Maya");
     expect(settle?.href).toBe("/settle?person=f1");
     expect(actions.find((a) => a.kind === "add-expense-friend")?.href).toBe("/expenses/new?friend=f1");
+  });
+
+  it("pending friend: add expense stays, settle is suppressed (#119)", () => {
+    const pending = { ...friend, pending: true };
+    expect(buildSearchActions("maya", [pending], []).map((a) => a.kind)).toEqual(["add-expense-friend"]);
+    // Placeholder is not pending: settle stays.
+    const placeholder = { ...friend, isPlaceholder: true };
+    expect(buildSearchActions("maya", [placeholder], []).map((a) => a.kind))
+      .toEqual(["add-expense-friend", "settle-friend"]);
+  });
+
+  it("invited group never captures the group action slot (#119)", () => {
+    const invited = { id: "g2", name: "Ski invited", invited: true };
+    const member = { id: "g3", name: "Ski member", invited: false };
+    expect(buildSearchActions("ski", [], [invited])).toEqual([]);
+    expect(buildSearchActions("ski", [], [invited, member])).toEqual([
+      { kind: "add-expense-group", label: "+ Add expense in Ski member", href: "/groups/g3?tab=expenses" },
+    ]);
   });
 
   it("offers scan/add only when the query asks for them", () => {
@@ -186,8 +216,25 @@ run("global search scoping/privacy (DB)", () => {
     expect(mine.expenses.map((e: { description: string }) => e.description)).toEqual([`Myexpense ${tag}`]);
   });
 
+  it("multi-word queries find reversed names and expenses; caps report hasMore (#120/#121)", async () => {
+    const reversed = await searchForUser(userA.id, `${tag} friendof`);
+    expect(reversed.friends.map((f: { id: string }) => f.id)).toContain(userC.id);
+    const reversedExpense = await searchForUser(userA.id, `${tag} myexpense`);
+    expect(reversedExpense.expenses.map((e: { description: string }) => e.description)).toEqual([`Myexpense ${tag}`]);
+    expect(reversedExpense.hasMore.expenses).toBe(false);
+    // Six matching groups, cap five: hasMore must say so.
+    for (let i = 0; i < 6; i++) {
+      await prisma.group.create({
+        data: { name: `Capgroup${tag} ${i}`, members: { create: [{ userId: userA.id }] } },
+      });
+    }
+    const capped = await searchForUser(userA.id, `capgroup${tag}`);
+    expect(capped.groups).toHaveLength(5);
+    expect(capped.hasMore.groups).toBe(true);
+  });
+
   it("short queries return nothing", async () => {
     const r = await searchForUser(userA.id, "z");
-    expect(r).toEqual({ friends: [], groups: [], expenses: [], actions: [] });
+    expect(r).toEqual({ friends: [], groups: [], expenses: [], actions: [], hasMore: { friends: false, groups: false, expenses: false } });
   });
 });

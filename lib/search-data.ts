@@ -3,7 +3,9 @@ import {
   SEARCH_CAPS,
   SEARCH_MIN_QUERY_LENGTH,
   buildSearchActions,
+  matchesAllTokens,
   normalizeQuery,
+  queryTokens,
   rankByName,
   rankExpenses,
   type SearchExpense,
@@ -26,7 +28,12 @@ import {
 export async function searchForUser(userId: string, rawQuery: unknown): Promise<SearchResults> {
   const query = normalizeQuery(rawQuery);
   if (query.length < SEARCH_MIN_QUERY_LENGTH) return EMPTY_SEARCH_RESULTS;
-  const contains = { contains: query, mode: "insensitive" as const };
+  // Multi-word queries match every token in any order (#120): the DB
+  // fetch ANDs per-token contains (never OR, which would flood the
+  // caps), and ranking keeps exact-phrase hits on top.
+  const tokens = queryTokens(query);
+  const tokenContains = (field: string) =>
+    tokens.map((token) => ({ [field]: { contains: token, mode: "insensitive" as const } }));
 
   const [friendships, memberships, expenses] = await Promise.all([
     prisma.friendship.findMany({
@@ -41,7 +48,9 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
       where: {
         userId,
         OR: [{ status: "MEMBER" }, { status: "INVITED", inviteSuppressed: false }],
-        group: { name: contains },
+        AND: tokens.map((token) => ({
+          group: { name: { contains: token, mode: "insensitive" as const } },
+        })),
       },
       include: { group: true },
       orderBy: { joinedAt: "desc" },
@@ -50,8 +59,10 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
     prisma.expense.findMany({
       where: {
         AND: [
+          // Participation scoping stays nested inside the AND (#120):
+          // flattening this OR would leak other people's expenses.
           { OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
-          { description: contains },
+          ...tokenContains("description"),
         ],
       },
       include: { paidBy: true, group: true },
@@ -71,11 +82,7 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
         isPlaceholder: other.isPlaceholder,
       };
     })
-    .filter(
-      (f) =>
-        f.name.toLowerCase().includes(query.toLowerCase()) ||
-        f.email.toLowerCase().includes(query.toLowerCase()),
-    );
+    .filter((f) => matchesAllTokens([f.name, f.email], query));
   // Rank by name; an email-only match still shows, after name matches.
   const rankedFriends = rankByName(friendRows, query, SEARCH_CAPS.friends);
   const friends = [
@@ -109,5 +116,12 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
     groups,
     expenses: rankedExpenses,
     actions: buildSearchActions(query, friends, groups),
+    // Matched rows in hand beyond each cap (#121). Groups/expenses are
+    // fetched token-matched, so every fetched row is a real match.
+    hasMore: {
+      friends: friendRows.length > SEARCH_CAPS.friends,
+      groups: groupRows.length > SEARCH_CAPS.groups,
+      expenses: expenseRows.length > SEARCH_CAPS.expenses,
+    },
   };
 }

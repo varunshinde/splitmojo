@@ -49,17 +49,47 @@ export interface SearchResults {
   groups: SearchGroup[];
   expenses: SearchExpense[];
   actions: SearchAction[];
+  /** Per-section: more matches exist than the cap shows (#121).
+   *  A boolean, not a total — candidate fetches are themselves capped,
+   *  so an exact count would need duplicate count queries that can
+   *  drift from the rows. The UI says "showing first N" instead. */
+  hasMore: { friends: boolean; groups: boolean; expenses: boolean };
 }
 
-export const EMPTY_SEARCH_RESULTS: SearchResults = { friends: [], groups: [], expenses: [], actions: [] };
+export const EMPTY_SEARCH_RESULTS: SearchResults = {
+  friends: [],
+  groups: [],
+  expenses: [],
+  actions: [],
+  hasMore: { friends: false, groups: false, expenses: false },
+};
 
 export function normalizeQuery(raw: unknown): string {
   return String(raw ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
 }
 
+/** Query tokens for multi-word matching (#120), capped so a pasted
+ *  sentence cannot turn into an unbounded AND chain. */
+export function queryTokens(query: string): string[] {
+  return normalizeQuery(query).toLowerCase().split(" ").filter(Boolean).slice(0, 6);
+}
+
+/** Every query token appears in at least one of `texts` (#120). */
+export function matchesAllTokens(texts: string[], query: string): boolean {
+  const tokens = queryTokens(query);
+  if (tokens.length === 0) return false;
+  const haystacks = texts.map((t) => t.toLowerCase());
+  return tokens.every((token) => haystacks.some((h) => h.includes(token)));
+}
+
 /**
  * Match strength of `query` against a display name, higher is better:
- * exact > prefix > word prefix > substring > no match (0). Case-insensitive.
+ * exact > prefix > word prefix > substring > all-tokens (any order,
+ * #120) > no match (0). Case-insensitive. A multi-word query whose
+ * words all appear — "nair priya" for Priya Nair, "noodle dinner" for
+ * a noodle-place dinner — matches, but always ranks below an
+ * exact-phrase substring hit, so phrase order still wins. Single-word
+ * queries score exactly as before.
  */
 export function matchScore(name: string, query: string): number {
   const n = name.trim().toLowerCase();
@@ -69,6 +99,11 @@ export function matchScore(name: string, query: string): number {
   if (n.startsWith(q)) return 80;
   if (n.split(/\s+/).some((word) => word.startsWith(q))) return 60;
   if (n.includes(q)) return 40;
+  const tokens = queryTokens(q);
+  if (tokens.length > 1 && tokens.every((token) => n.includes(token))) {
+    const words = n.split(/\s+/);
+    return tokens.every((token) => words.some((word) => word.startsWith(token))) ? 30 : 20;
+  }
   return 0;
 }
 
@@ -100,12 +135,21 @@ const ADD_WORDS = ["add", "expense", "new", "split"];
  * "Add expense with …" and "Settle up with …" (navigation only — the
  * settle page asks for confirmation); a matched group adds
  * "+ Add expense in …". Scan/add appear when the query asks for them.
+ *
+ * Eligibility (#119): a pending friend can be split with (owner rule),
+ * so Add expense stays, but Settle up is suppressed — it landed on a
+ * "settled up" page with no mention the request is still pending. The
+ * group slot goes to the first group the user is a member of; an
+ * invited-only group gets no Add-expense action (it landed on the
+ * invitation screen, not a form), and its row already navigates to
+ * the invitation. Placeholder friends are not pending: they can hold
+ * a balance, so settle stays for them.
  */
 export function buildSearchActions(query: string, friends: SearchFriend[], groups: SearchGroup[]): SearchAction[] {
   const q = query.trim().toLowerCase();
   const actions: SearchAction[] = [];
   const topFriend = friends[0];
-  const topGroup = groups[0];
+  const topGroup = groups.find((g) => !g.invited);
   if (topGroup) {
     actions.push({
       kind: "add-expense-group",
@@ -119,11 +163,13 @@ export function buildSearchActions(query: string, friends: SearchFriend[], group
       label: `+ Add expense with ${topFriend.name}`,
       href: `/expenses/new?friend=${topFriend.id}`,
     });
-    actions.push({
-      kind: "settle-friend",
-      label: `Settle up with ${topFriend.name}`,
-      href: `/settle?person=${topFriend.id}`,
-    });
+    if (!topFriend.pending) {
+      actions.push({
+        kind: "settle-friend",
+        label: `Settle up with ${topFriend.name}`,
+        href: `/settle?person=${topFriend.id}`,
+      });
+    }
   }
   if (SCAN_WORDS.some((w) => w.startsWith(q) || q.startsWith(w))) {
     actions.push({ kind: "scan-receipt", label: "Scan receipt", href: null });

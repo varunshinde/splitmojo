@@ -648,3 +648,64 @@ test("ux-audit regressions 6: insights empty period, viewed-month highlight, neu
     await context.close();
   }
 });
+
+test("ux-audit regressions 7: search is modal, multi-word matches, rows align (#118/#120/#122)", async ({ browser }) => {
+  // Mobile: overlay covers the tab bar; reversed-token query finds the
+  // expense; every section label shares one x-position.
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+  const page = await context.newPage();
+  await page.goto("/dashboard");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Search friends, groups, and expenses" }).click();
+  const dialog = page.getByRole("dialog", { name: "Search" });
+  await expect(dialog).toBeVisible();
+  // #118: the Friends tab position now hits the dialog, not the tab bar.
+  const covered = await page.evaluate(() => {
+    const el = document.elementFromPoint(70, window.innerHeight - 30);
+    return !!el?.closest('[role="dialog"]');
+  });
+  expect(covered).toBe(true);
+  // #120: reversed tokens find the seeded dinner expense.
+  await dialog.getByRole("combobox").fill(`${state.suffix} dinner`);
+  await expect(dialog.getByRole("option", { name: new RegExp(state.expenseDesc) })).toBeVisible();
+  // #122: sublabel front-loads paid-by; labels align across sections.
+  await dialog.getByRole("combobox").fill("e2e");
+  await expect(dialog.getByRole("option", { name: new RegExp(`^${state.nameB}`) })).toBeVisible();
+  const geometry = await page.evaluate(() => {
+    const labels = [...document.querySelectorAll("[data-search-label]")].map((el) =>
+      Math.round(el.getBoundingClientRect().x),
+    );
+    const rows = [...document.querySelectorAll('[role="option"]')].map((el) =>
+      Math.round(el.getBoundingClientRect().height),
+    );
+    const sublabels = [...document.querySelectorAll('[role="option"]')].map((el) => el.textContent ?? "");
+    return { labels, rows, sublabels };
+  });
+  expect(geometry.labels.length).toBeGreaterThanOrEqual(3);
+  expect(Math.max(...geometry.labels) - Math.min(...geometry.labels)).toBeLessThanOrEqual(1);
+  for (const h of geometry.rows) expect(h).toBeGreaterThanOrEqual(60);
+  expect(geometry.sublabels.some((t) => t.includes("paid by"))).toBe(true);
+  await context.close();
+
+  // Desktop: Tab cycles inside the dialog only; Escape from Cancel closes.
+  const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await desktop.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+  const deskPage = await desktop.newPage();
+  await deskPage.goto("/dashboard");
+  await deskPage.waitForLoadState("networkidle");
+  await deskPage.keyboard.press("Control+k");
+  const deskDialog = deskPage.getByRole("dialog", { name: "Search" });
+  await expect(deskDialog).toBeVisible();
+  for (let i = 0; i < 6; i++) {
+    await deskPage.keyboard.press("Tab");
+    const inside = await deskPage.evaluate(
+      () => !!document.activeElement?.closest('[role="dialog"]'),
+    );
+    expect(inside).toBe(true);
+  }
+  await deskDialog.getByRole("button", { name: "Cancel" }).focus();
+  await deskPage.keyboard.press("Escape");
+  await expect(deskDialog).toHaveCount(0);
+  await desktop.close();
+});

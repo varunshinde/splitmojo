@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import { clsx } from "clsx";
 import { Avatar } from "./Avatar";
 import { CameraIcon, useScanTrigger } from "./ScanReceipt";
@@ -9,6 +10,7 @@ import { globalSearchAction } from "@/app/search-actions";
 import { formatMoney } from "@/lib/format";
 import {
   RECENT_SEARCHES_KEY,
+  SEARCH_CAPS,
   SEARCH_MIN_QUERY_LENGTH,
   SUGGESTED_ACTIONS,
   addRecentSearch,
@@ -37,6 +39,9 @@ type Item = {
   avatarSeed?: string;
   badge?: string;
   amount?: string;
+  /** Expense rows: 36px icon tile + voided amount treatment (#122). */
+  tile?: boolean;
+  voided?: boolean;
 };
 
 const LISTBOX_ID = "global-search-listbox";
@@ -69,6 +74,7 @@ function actionItem(action: SearchAction): Item {
 
 export function GlobalSearch() {
   const router = useRouter();
+  const pathname = usePathname();
   const scanTrigger = useScanTrigger();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -124,9 +130,14 @@ export function GlobalSearch() {
         key: `expense-${e.id}`,
         section: "Expenses",
         label: e.description,
-        sublabel: `${e.groupName ?? "Friend expense"} · ${e.date} · paid by ${e.paidByMe ? "you" : e.paidByName}${e.voided ? " · voided" : ""}${e.hasReceipt ? " · receipt attached" : ""}`,
+        // Front-load the decision-relevant fields (#122): voided and
+        // paid-by can never be truncated away on a phone; the group
+        // name and receipt marker are the tail that may clip.
+        sublabel: `${e.voided ? "Voided · " : ""}paid by ${e.paidByMe ? "you" : e.paidByName} · ${e.date} · ${e.groupName ?? "Friend expense"}${e.hasReceipt ? " · receipt attached" : ""}`,
         href: `/expenses/${e.id}/edit`,
         amount: formatMoney(e.amountInCents, e.currency),
+        tile: true,
+        voided: e.voided,
       })),
       ...results.actions.map(actionItem),
     ];
@@ -173,6 +184,24 @@ export function GlobalSearch() {
   useEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
+
+  // The overlay never survives navigation (#118): if the route changes
+  // under it (back button, a link the trap could not cover), close
+  // silently — no focus restore, the pill on the new page is a
+  // different element.
+  const prevPathname = useRef(pathname);
+  useEffect(() => {
+    if (prevPathname.current === pathname) return;
+    prevPathname.current = pathname;
+    if (open) {
+      setOpen(false);
+      setQuery("");
+      setResults(null);
+      setError(false);
+      setLoading(false);
+      requestSeq.current++;
+    }
+  }, [pathname, open]);
 
   // Debounced server search; stale responses are dropped by sequence.
   useEffect(() => {
@@ -253,12 +282,19 @@ export function GlobalSearch() {
         e.preventDefault();
         select(item);
       }
-    } else if (e.key === "Escape") {
+    }
+  };
+
+  // Dialog-level keys (#118): Tab trap and Escape live on the dialog so
+  // they work from every focusable in the panel (input, Cancel, Clear,
+  // no-results buttons), not only while the input is focused. Arrows
+  // and Enter stay on the input above — Enter on a focused Cancel must
+  // cancel, never select the active result.
+  const onDialogKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
       e.preventDefault();
       close();
     } else if (e.key === "Tab") {
-      // Focus trap: the input and the clear-recents button are the only
-      // tabbable elements in the panel; keep focus inside it.
       const focusables = panelRef.current?.querySelectorAll<HTMLElement>(
         "input, button:not([disabled])",
       );
@@ -269,6 +305,9 @@ export function GlobalSearch() {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      } else if (!panelRef.current?.contains(document.activeElement)) {
         e.preventDefault();
         first.focus();
       }
@@ -283,6 +322,18 @@ export function GlobalSearch() {
 
   const noResults =
     searching && !loading && !error && results !== null && items.length === 0;
+
+  // Capped sections say so (#121) instead of silently dropping matches.
+  const sectionHint = (label: string): string | null => {
+    if (!results) return null;
+    if (label === "Friends" && results.hasMore.friends)
+      return `Showing first ${SEARCH_CAPS.friends} — keep typing to narrow.`;
+    if (label === "Groups" && results.hasMore.groups)
+      return `Showing first ${SEARCH_CAPS.groups} — keep typing to narrow.`;
+    if (label === "Expenses" && results.hasMore.expenses)
+      return `Showing first ${SEARCH_CAPS.expenses} — keep typing to narrow.`;
+    return null;
+  };
 
   return (
     <>
@@ -302,12 +353,20 @@ export function GlobalSearch() {
         </kbd>
       </button>
 
-      {open && (
+      {open &&
+        // Portal to document.body (#118): rendered inside the sticky
+        // header (z-20) the overlay was capped below the mobile tab
+        // bar (z-30), which stayed undimmed and tappable. At body
+        // level z-40 genuinely covers the tab bar and stays below the
+        // scan/version overlays (z-50). Scan-trigger context survives
+        // portals; the overlay only renders after a client-side open.
+        createPortal(
         <div
           className="fixed inset-0 z-40 bg-black/40 motion-safe:animate-[search-fade_150ms_ease-out]"
           role="dialog"
           aria-modal="true"
           aria-label="Search"
+          onKeyDown={onDialogKeyDown}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) close();
           }}
@@ -354,7 +413,7 @@ export function GlobalSearch() {
               {loading && (
                 <div className="space-y-1 px-2 py-2" aria-label="Searching" role="status">
                   {[0, 1, 2].map((i) => (
-                    <div key={i} className="flex min-h-[52px] items-center gap-3 px-2">
+                    <div key={i} className="flex min-h-[60px] items-center gap-3 px-2">
                       <div className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-neutral-100" />
                       <div className="flex-1 space-y-1.5">
                         <div className="h-3.5 w-1/2 animate-pulse rounded bg-neutral-100" />
@@ -424,7 +483,7 @@ export function GlobalSearch() {
                             onMouseEnter={() => setActiveIndex(index)}
                             onClick={() => select(item)}
                             className={clsx(
-                              "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl px-2 py-2 transition duration-150 active:scale-[0.99]",
+                              "flex min-h-[60px] cursor-pointer items-center gap-3 rounded-xl px-2 py-2 transition duration-150 active:scale-[0.99]",
                               index === activeIndex && "bg-brand-light",
                             )}
                           >
@@ -434,12 +493,24 @@ export function GlobalSearch() {
                               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-sm font-bold text-neutral-600">
                                 {item.badge}
                               </span>
-                            ) : item.href === null ? (
-                              <CameraIcon className="h-5 w-5 shrink-0 text-neutral-500" />
                             ) : (
-                              <SearchIcon className="h-[18px] w-[18px] shrink-0 text-neutral-400" />
+                              // Same 36px leading slot as avatars/badges
+                              // (#122) so every section's labels share
+                              // one x-position; expenses get a tile.
+                              <span
+                                className={clsx(
+                                  "flex h-9 w-9 shrink-0 items-center justify-center",
+                                  item.tile && "rounded-xl bg-neutral-100 text-neutral-500",
+                                )}
+                              >
+                                {item.href === null ? (
+                                  <CameraIcon className="h-5 w-5 shrink-0 text-neutral-500" />
+                                ) : (
+                                  <SearchIcon className="h-[18px] w-[18px] shrink-0 text-neutral-400" />
+                                )}
+                              </span>
                             )}
-                            <span className="min-w-0 flex-1">
+                            <span data-search-label className="min-w-0 flex-1">
                               <span className="block truncate text-base font-medium text-ink">
                                 {item.label}
                               </span>
@@ -450,13 +521,29 @@ export function GlobalSearch() {
                               )}
                             </span>
                             {item.amount && (
-                              <span className="shrink-0 text-base font-semibold tabular-nums text-ink">
+                              // Exact amount with currency code (rows can
+                              // mix currencies); a size down on phones so
+                              // the description keeps readable width
+                              // (#122). Voided gets the house neutral
+                              // line-through. Ink, never teal/orange: a
+                              // total is not a balance direction.
+                              <span
+                                className={clsx(
+                                  "shrink-0 text-sm font-semibold tabular-nums sm:text-base",
+                                  item.voided ? "text-neutral-400 line-through" : "text-ink",
+                                )}
+                              >
                                 {item.amount}
                               </span>
                             )}
                           </li>
                         ))}
                       </ul>
+                      {sectionHint(section.label) && (
+                        <p data-search-hasmore className="px-2 pb-1 pt-0.5 text-[13px] text-neutral-500">
+                          {sectionHint(section.label)}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -469,8 +556,9 @@ export function GlobalSearch() {
               )}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body,
+        )}
     </>
   );
 }
