@@ -88,11 +88,12 @@ app/            Routes (App Router) — pages + server actions
   actions.ts        expenses · settlements · groups · friends · receipts · items
   api/export/       session-scoped JSON export
   api/receipts/     receipt file serving (participants only)
-  api/v1/           mobile API (bearer auth · profile · bootstrap)
+  api/v1/           mobile API (auth · profile · bootstrap · friends · groups)
 components/     UI primitives, charts, demo playground, receipt scanner, forms
 lib/
   auth.ts           session lifecycle (create / resolve / revoke, cookie + bearer)
   api-v1.ts         mobile API helpers: error shape, bearer resolver, bootstrap payload
+  api-v1-social.ts  mobile API friends + groups service (mirrors web action rules)
   data.ts           every query scoped to the session user — the IDOR boundary
   splits.ts         split math (equal / exact / percentage / itemized), integer cents
   debt.ts           balances + debt simplification
@@ -190,14 +191,24 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |
 | `/api/export` | Download your data as JSON (session only, password hashes stripped) |
 | `POST /api/v1/auth/login` · `POST /api/v1/auth/logout` | Mobile sign-in/out (bearer token; same lockout, verification, and device-code rules as web login) |
+| `POST /api/v1/auth/verify-device` | Finish a new-device sign-in with the emailed 6-digit code (single-use, attempt-capped; mints session + trusted-device token) |
 | `GET /api/v1/me` · `GET /api/v1/bootstrap` | Mobile profile · one-round-trip launch payload (totals, friends, groups, pending, needs-attention) |
+| `GET/POST /api/v1/friends` · `GET /api/v1/friends/:id` | Friend list with nets · add by email (non-revealing response) · friend story timeline with running balance (cursor-paginated) |
+| `POST /api/v1/friends/:id/accept` · `decline` · `cancel` · `remove` · `block` | Friend-request and friendship actions, same guards as web; expenses and balances always stand |
+| `GET/POST /api/v1/groups` · `GET /api/v1/groups/:id` | Group list with nets · create with invites · group detail (member nets, settle plan, pending invitations, expense ledger) |
+| `POST /api/v1/groups/:id/members` · `accept-invite` · `decline-invite` · `leave` | Invite by email or user id · accept/decline invitations (declines are remembered) · leave at any balance, history preserved |
 
 **Mobile API v1.** The native app talks to a versioned JSON API. Login mirrors the web
 flow exactly — same throttles and lockout, same unverified/suspended handling, same
 new-device gate: an unrecognized device gets no token, only a structured
 `device_challenge_required` response while a 6-digit code is emailed. A recognized
 trusted-device token (kept by the app in platform secure storage) proceeds straight to
-a session. Session tokens are returned once and stored only as hashes, with the same
+a session. `verify-device` completes the challenge with the same single-use code,
+attempt cap, alert email, and 90-day sliding device trust as the web flow; there is
+no resend endpoint, matching web — logging in again requests a fresh code under the
+same send caps. Friends and groups endpoints mirror the web actions' guards and
+non-revealing responses (a blocked or already-requested add looks exactly like a
+sent request; invited group members see only the invitation until they accept). Session tokens are returned once and stored only as hashes, with the same
 30-day absolute / 7-day idle expiry as web sessions. Every amount in a payload is an
 **integer number of cents** in the currency named beside it, and every error uses one
 shape: `{ error: { code, message } }`.
