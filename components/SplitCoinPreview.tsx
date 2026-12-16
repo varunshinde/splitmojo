@@ -45,22 +45,22 @@ export function SplitCoinPreview({
           .join(", ")}.`;
 
   return (
-    <div className="rounded-2xl border border-neutral-200 bg-white px-4 py-4">
-      <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
-        <SegmentedCoin slices={slices} size={168} ariaLabel={ariaLabel}>
-          <div className="rounded-full border border-neutral-200 bg-white px-4 py-1.5 text-center shadow-md">
-            <div className="text-lg font-bold leading-tight tabular-nums text-ink">
+    <div className="rounded-2xl border border-neutral-200 bg-white px-4 py-3">
+      <div className="flex items-center gap-4 sm:gap-6">
+        <SegmentedCoin slices={slices} size={112} ariaLabel={ariaLabel}>
+          <div className="rounded-full border border-neutral-200 bg-white px-3 py-1 text-center shadow-md">
+            <div className="whitespace-nowrap text-base font-bold leading-tight tabular-nums text-ink">
               {amountCents !== null && amountCents > 0 ? formatMoney(amountCents, currency) : "—"}
             </div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">Total</div>
           </div>
         </SegmentedCoin>
         <div className="w-full min-w-0 flex-1">
-          <div className="mb-2 text-center text-xs font-bold uppercase tracking-widest text-neutral-400 sm:text-left">
+          <div className="mb-1 text-xs font-bold uppercase tracking-widest text-neutral-400">
             How it splits
           </div>
           {ordered.length === 0 ? (
-            <p className="text-center text-sm text-neutral-500 sm:text-left">
+            <p className="text-sm text-neutral-500">
               Choose who is splitting this expense above.
             </p>
           ) : (
@@ -68,14 +68,14 @@ export function SplitCoinPreview({
               {ordered.map((share) => {
                 const color = colorOf.get(share.id)!;
                 return (
-                  <div key={share.id} className="flex min-h-11 items-center gap-3 py-1.5">
+                  <div key={share.id} className="flex min-h-9 items-center gap-3 py-1">
                     <span
                       aria-hidden="true"
                       className="h-3.5 w-3.5 shrink-0 rounded"
                       style={{ backgroundColor: color.fill, opacity: color.opacity }}
                     />
                     <span className="min-w-0 flex-1 truncate font-medium text-ink">{share.name}</span>
-                    <span className="shrink-0 font-semibold tabular-nums text-ink">
+                    <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-ink">
                       {share.cents > 0 ? formatMoney(share.cents, currency) : "—"}
                     </span>
                   </div>

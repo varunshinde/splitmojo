@@ -190,7 +190,7 @@ export function AddExpenseForm({
   }
 
   return (
-    <form action={addExpenseForm} onSubmit={handleSubmit} className="space-y-5">
+    <form action={addExpenseForm} onSubmit={handleSubmit} className="space-y-5 pb-28 md:pb-0">
       <input type="hidden" name="context" value={context} />
       {scan ? (
         <div className="flex items-center gap-3 rounded-2xl bg-brand-light/50 p-3">

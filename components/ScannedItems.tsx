@@ -211,9 +211,9 @@ export function ScannedItems({
           {preview.map((share) => (
             <div key={share.userId} className="flex min-h-11 items-center gap-3 py-2">
               <Avatar name={nameOf(share.userId)} seed={participants.find((p) => p.id === share.userId)?.email} size="sm" />
-              <span className="min-w-28 flex-1 truncate font-medium text-ink">{nameOf(share.userId)}</span>
-              <span className="text-sm text-neutral-500">owes</span>
-              <span className="font-semibold tabular-nums text-ink">{formatMoney(share.amountOwedInCents, currency)}</span>
+              <span className="min-w-0 flex-1 truncate font-medium text-ink">{nameOf(share.userId)}</span>
+              <span className="shrink-0 text-sm text-neutral-500">owes</span>
+              <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-ink">{formatMoney(share.amountOwedInCents, currency)}</span>
             </div>
           ))}
         </div>
