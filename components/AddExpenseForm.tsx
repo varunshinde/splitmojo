@@ -14,6 +14,7 @@ import { takePendingScan, type PendingScan } from "@/lib/scan-handoff";
 import { SplitCoinPreview, type SplitCoinShare } from "./SplitCoinPreview";
 import { CurrencySelect } from "./CurrencySelect";
 import { splitPreview } from "@/lib/split-preview";
+import { localToday } from "@/lib/local-date";
 import { itemizedSplits } from "@/lib/splits";
 
 /** Receipt thumbnail drawn to a canvas straight from the File — no
@@ -73,7 +74,7 @@ export function AddExpenseForm({
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(me.defaultCurrency ?? "USD");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localToday());
   const [scan, setScan] = useState<PendingScan | null>(null);
   const [scanItems, setScanItems] = useState<ScanItemDraft[]>([]);
   const [useItemSplit, setUseItemSplit] = useState(false);
