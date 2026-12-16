@@ -313,7 +313,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             <div className="min-w-0 flex-1">
               <div className="text-base font-medium">
                 Settlement
-                {h.settlement.status === "PENDING" && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
+                {h.settlement.status === "PENDING" && <span className="ml-2 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
                 {h.settlement.status === "VOIDED" && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                 {h.settlement.status === "VOID_REQUESTED" && <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
               </div>
@@ -340,7 +340,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 <form action={voidSettlementForm} className="mt-1.5">
                   <input type="hidden" name="settlementId" value={h.settlement.id} />
                   <input type="hidden" name="back" value={`/friends/${friendId}`} />
-                  <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600">Cancel entry</Button>
+                  <ConfirmButton variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600" confirmMessage={`Cancel this entry? ${h.settlement.fromUserId === me.id ? "You" : friend.name} paid ${h.settlement.toUserId === me.id ? "you" : friend.name} ${formatMoney(h.settlement.amountInCents, h.settlement.currency)}. It won't count toward balances, this can't be undone, and you'd need to record it again.`}>Cancel entry</ConfirmButton>
                 </form>
               )}
               {h.settlement.status === "CONFIRMED" && (

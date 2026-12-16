@@ -447,10 +447,13 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
               {group.settlements.map((s) => (
                 <div key={s.id} className="flex min-h-[52px] flex-wrap items-center gap-2 border-t border-neutral-100 py-2 text-sm text-neutral-600 first:border-t-0 md:min-h-12">
                   <span className="min-w-0 flex-1 basis-48">{s.fromUser.name} paid {s.toUser.name} <b className="tabular-nums">{formatMoney(s.amountInCents, s.currency)}</b> · {s.createdAt.toISOString().slice(0, 10)}
-                    {s.status === "PENDING" && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
+                    {s.status === "PENDING" && <span className="ml-2 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
                     {s.status === "VOIDED" && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                     {s.status === "VOID_REQUESTED" && <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
                   </span>
+                  {/* Actions move together (verifier finding): Confirm and
+                      Reject must never split across lines on mobile. */}
+                  <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
                   {s.status === "PENDING" && s.recordedById !== me.id && (s.fromUserId === me.id || s.toUserId === me.id) && (
                     <>
                       <form action={confirmSettlementForm}>
@@ -469,7 +472,11 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     <form action={voidSettlementForm}>
                       <input type="hidden" name="settlementId" value={s.id} />
                       <input type="hidden" name="back" value={`/groups/${id}?tab=balances`} />
-                      <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600">{s.status === "PENDING" ? "Cancel entry" : "Request void"}</Button>
+                      {s.status === "PENDING" ? (
+                        <ConfirmButton variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600" confirmMessage={`Cancel this entry? ${s.fromUser.name} paid ${s.toUser.name} ${formatMoney(s.amountInCents, s.currency)}. It won't count toward balances, this can't be undone, and you'd need to record it again.`}>Cancel entry</ConfirmButton>
+                      ) : (
+                        <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600">Request void</Button>
+                      )}
                     </form>
                   )}
                   {s.status === "VOID_REQUESTED" && (s.fromUserId === me.id || s.toUserId === me.id) && s.voidRequestedById !== me.id && (
@@ -493,6 +500,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600">Withdraw void request</Button>
                     </form>
                   )}
+                  </div>
                 </div>
               ))}
             </div>
