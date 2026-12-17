@@ -47,7 +47,7 @@ const SEED_RECEIPT: ReceiptItem[] = [
   { id: 5, name: "Pastéis de nata ×4", cents: 900, assign: "priya" },
 ];
 
-const fmt = (cents: number) => `$${(Math.abs(cents) / 100).toFixed(2)}`;
+const fmt = (cents: number) => `$${Math.floor(Math.abs(cents) / 100).toLocaleString("en-US")}.${String(Math.abs(cents) % 100).padStart(2, "0")}`;
 
 function splitShares(cents: number, among: string[]): Map<string, number> {
   const out = new Map<string, number>();

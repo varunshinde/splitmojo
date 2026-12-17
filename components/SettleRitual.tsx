@@ -9,6 +9,9 @@ import { recordSettlementForm } from "@/app/actions";
 import { formatMoney } from "@/lib/format";
 import { checkSettleAmount, settleButtonLabel, settleSentence } from "@/lib/settle";
 import { allocateScopes, type ScopeKey, type ScopeRow } from "@/lib/scopes";
+import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
+import { effectiveRateScaled, formatRateLine, type RateQuote } from "@/lib/live-rates";
+import { shortNameFor } from "@/lib/avatar";
 
 /* The settle-up ritual: two large avatars, a dotted arrow from debtor
    to creditor, one plain sentence, an editable amount defaulting to
@@ -20,13 +23,14 @@ import { allocateScopes, type ScopeKey, type ScopeRow } from "@/lib/scopes";
    direction. Recording starts PENDING — the other party confirms
    each recorded payment before balances move. */
 
-function SubmitButton({ label, disabled }: { label: string; disabled: boolean }) {
+function SubmitButton({ label, ariaLabel, disabled }: { label: string; ariaLabel?: string; disabled: boolean }) {
   const { pending } = useFormStatus();
   return (
     <Button
       type="submit"
+      aria-label={ariaLabel}
       disabled={disabled || pending}
-      className={clsx("min-h-12 w-full text-base md:min-h-12", pending && "animate-pulse")}
+      className={clsx("min-h-12 w-full break-words text-center text-base leading-snug md:min-h-12", pending && "animate-pulse")}
     >
       {pending ? "Recording…" : label}
     </Button>
@@ -44,6 +48,7 @@ export function SettleRitual({
   back,
   scopes,
   defaultScopeKey,
+  liveConversion,
 }: {
   meId: string;
   meName: string;
@@ -57,6 +62,8 @@ export function SettleRitual({
   scopes: ScopeRow[];
   /** Origin scope: the group you came from, or "outside". */
   defaultScopeKey: ScopeKey;
+  /** #126 server rate quote when the user enabled live conversion. */
+  liveConversion?: RateQuote | null;
 }) {
   const nonzero = scopes.filter((row) => row.netCents !== 0);
   const totalCents = scopes.reduce((sum, row) => sum + row.netCents, 0);
@@ -71,6 +78,7 @@ export function SettleRitual({
     return ((row ? Math.abs(row.netCents) : Math.abs(totalCents)) / 100).toFixed(2);
   });
 
+  const [payCurrency, setPayCurrency] = useState(currency);
   const selectedRow = selected === "everything" ? null : scopes.find((row) => row.key === selected) ?? null;
   const targetCents = selected === "everything" ? totalCents : selectedRow?.netCents ?? 0;
   const youPay = targetCents < 0;
@@ -92,8 +100,9 @@ export function SettleRitual({
     setAmount((Math.abs(nextTarget) / 100).toFixed(2));
   }
 
-  const debtor = youPay ? { name: "You", seed: meEmail } : { name: otherName, seed: otherEmail };
-  const creditor = youPay ? { name: otherName, seed: otherEmail } : { name: "You", seed: meEmail };
+  const shortOther = shortNameFor(otherName);
+  const debtor = youPay ? { name: "You", seed: meEmail } : { name: shortOther, seed: otherEmail };
+  const creditor = youPay ? { name: shortOther, seed: otherEmail } : { name: "You", seed: meEmail };
   const directionClass = youPay ? "text-owe" : "text-brand";
   const scopePhrase = selectedRow
     ? selectedRow.key === "outside"
@@ -112,7 +121,10 @@ export function SettleRitual({
         .join("; ")
     : "";
 
-  const buttonBase = settleButtonLabel(otherName, youPay, currency, check);
+  const paidCents = liveConversion && check.ok && payCurrency !== currency
+    ? convertCurrency(check.cents, currency, payCurrency, liveConversion.rates)
+    : null;
+  const buttonBase = settleButtonLabel(shortOther, youPay, currency, check);
   const buttonLabel = !check.ok
     ? buttonBase
     : selected === "everything"
@@ -126,6 +138,7 @@ export function SettleRitual({
       <input type="hidden" name="scope" value={selected} />
       <input type="hidden" name="originScope" value={defaultScopeKey} />
       <input type="hidden" name="currency" value={currency} />
+      {liveConversion && <input type="hidden" name="paidCurrency" value={payCurrency} />}
       <input type="hidden" name="back" value={back} />
 
       <div className="flex items-start justify-center gap-2 pt-1" aria-hidden="true">
@@ -183,7 +196,7 @@ export function SettleRitual({
                     {row.key === "outside" ? "Outside groups only" : `${row.label} only`}
                   </span>
                   <span className="block text-xs text-neutral-500">
-                    {row.netCents < 0 ? `You pay ${otherName}` : `${otherName} pays you`}
+                    {row.netCents < 0 ? `You pay ${shortOther}` : `${shortOther} pays you`}
                   </span>
                 </span>
                 <span className={clsx("shrink-0 whitespace-nowrap text-sm font-bold tabular-nums", row.netCents < 0 ? "text-owe" : "text-brand")}>
@@ -216,8 +229,8 @@ export function SettleRitual({
                   {totalCents === 0
                     ? "Scopes offset each other — settle each scope on its own."
                     : totalCents < 0
-                      ? `You pay ${otherName}, split across scopes`
-                      : `${otherName} pays you, split across scopes`}
+                      ? `You pay ${shortOther}, split across scopes`
+                      : `${shortOther} pays you, split across scopes`}
                 </span>
               </span>
               {totalCents !== 0 && (
@@ -230,10 +243,10 @@ export function SettleRitual({
         </fieldset>
       )}
 
-      <p className="text-center text-base leading-6 text-ink" aria-live="polite">
+      <p className="break-words text-center text-base leading-6 text-ink" aria-live="polite">
         {selected === "everything" && check.ok && allocation ? (
           <>
-            {youPay ? `Paying ${otherName} ` : `${otherName} paying you `}
+            {youPay ? `Paying ${shortOther} ` : `${shortOther} paying you `}
             <span className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(check.cents, currency)}</span>
             {" records "}
             {allocation.legs.length === 1 ? "one payment" : `${allocation.legs.length} payments`}
@@ -241,11 +254,11 @@ export function SettleRitual({
             {allocation.legs
               .map((leg) => `${formatMoney(leg.amountCents, currency)} ${leg.key === "outside" ? "outside groups" : leg.label.replace(/^In /, "in ")}`)
               .join(" and ")}
-            {`. ${otherName} confirms each before balances move.`}
+            {`. ${shortOther} confirms each before balances move.`}
             {residualText ? ` After that: ${residualText}.` : ""}
           </>
         ) : (
-          settleSentence({ otherName, youPay, currency, check, scopeLabel: scopePhrase })
+          settleSentence({ otherName: shortOther, youPay, currency, check, scopeLabel: scopePhrase })
         )}
       </p>
 
@@ -279,10 +292,44 @@ export function SettleRitual({
         )}
       </div>
 
-      <SubmitButton label={buttonLabel} disabled={!check.ok || balanceCents === 0} />
+      {liveConversion && (
+        <div className="mx-auto max-w-xs">
+          <Label htmlFor="pay-currency">Pay in</Label>
+          <select
+            id="pay-currency"
+            value={payCurrency}
+            onChange={(e) => setPayCurrency(e.target.value)}
+            className="min-h-11 w-full rounded-xl border border-neutral-200 bg-white px-3 text-base text-ink"
+          >
+            {SUPPORTED_CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>{c.code} — {c.name}</option>
+            ))}
+          </select>
+          {paidCents !== null ? (
+            <p className="mt-1.5 text-center text-sm text-ink" aria-live="polite">
+              {youPay ? "You pay" : `${shortOther} pays`}{" "}
+              <span className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(paidCents, payCurrency)}</span>
+              {" to clear "}
+              <span className="whitespace-nowrap tabular-nums">{formatMoney(check.ok ? check.cents : 0, currency)}</span>
+              <span className="block text-[13px] text-neutral-500">
+                {formatRateLine(currency, payCurrency, effectiveRateScaled(currency, payCurrency, liveConversion.rates))}
+                {" · "}{liveConversion.source}
+                {liveConversion.date ? `, ${liveConversion.date}` : ""}
+                {liveConversion.live ? " · approximate" : " · live rate unavailable, approximate"}
+              </span>
+            </p>
+          ) : (
+            <p className="mt-1.5 text-center text-[13px] text-neutral-500">
+              Pick another currency to see what to pay in it.
+            </p>
+          )}
+        </div>
+      )}
+
+      <SubmitButton label={buttonLabel} ariaLabel={buttonLabel.replace(shortOther, otherName)} disabled={!check.ok || balanceCents === 0} />
       <p className="text-center text-[13px] leading-5 text-neutral-500">
         This records a payment made outside SplitMojo — cash, bank transfer, or any app.{" "}
-        {otherName} confirms it before balances move.
+        {shortOther} confirms it before balances move.
         {selectedRow && nonzero.length > 1 ? " Other scopes stay exactly as they are." : ""}
       </p>
     </form>

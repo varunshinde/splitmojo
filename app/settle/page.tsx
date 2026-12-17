@@ -10,6 +10,7 @@ import { safeBackPath } from "@/lib/validate";
 import { Avatar } from "@/components/Avatar";
 import { buttonClass, Card } from "@/components/ui/ui";
 import { SettleRitual } from "@/components/SettleRitual";
+import { getRateQuote } from "@/lib/live-rates";
 export const dynamic = "force-dynamic";
 
 // Settle up, scope-aware (#125). Without parameters: one row per
@@ -125,7 +126,7 @@ export default async function SettlePage({
           >
             ← {originGroup ? `Back to ${originGroup.name}` : back ? "Back" : "All balances"}
           </Link>
-          <h1 className="text-2xl font-bold">
+          <h1 className="break-words text-2xl font-bold">
             {originGroup ? `Settle up in ${originGroup.name}` : `Settle up with ${other.name}`}
           </h1>
           {originGroup && originRow && originRow.netCents === 0 && nonzeroRows.length > 0 && (
@@ -134,13 +135,28 @@ export default async function SettlePage({
             </p>
           )}
           {pending.length > 0 && (
-            <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              {pending.length} pending payment{pending.length === 1 ? "" : "s"} with {other.name} (
-              {pending
-                .map((s) => `${formatMoney(s.amountInCents, s.currency)} ${s.groupId ? `in ${s.group?.name ?? "a group"}` : "outside groups"}`)
-                .join(", ")}
-              ) {pending.length === 1 ? "isn't" : "aren't"} counted yet — recording again could double-pay once confirmed.
-            </p>
+            <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <p>
+                {pending.length} pending payment{pending.length === 1 ? "" : "s"} with {other.name}{" "}
+                {pending.length === 1 ? "isn't" : "aren't"} counted in the balance below yet — recording
+                the same payment again could double-pay once confirmed:
+              </p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {pending.map((s) => (
+                  <li key={s.id}>
+                    {s.fromUserId === me.id ? "You paid" : `${other.name} paid you`}{" "}
+                    <span className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(s.amountInCents, s.currency)}</span>
+                    {s.paidCurrency && s.paidAmountInCents !== null ? ` (paid ${formatMoney(s.paidAmountInCents, s.paidCurrency)})` : ""}
+                    {" "}{s.groupId ? `in ${s.group?.name ?? "a group"}` : "outside groups"} — waiting for{" "}
+                    {s.recordedById === me.id ? `${other.name} to confirm` : "you to confirm"} (
+                    <Link href={s.groupId ? `/groups/${s.groupId}?tab=balances` : `/friends/${personId}`} className="font-semibold underline">
+                      view
+                    </Link>
+                    )
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {nonzeroRows.length === 0 ? (
             <Card className="px-5 py-6 text-center">
@@ -180,6 +196,7 @@ export default async function SettlePage({
                 back={back ?? (originGroup ? `/groups/${originGroup.id}?tab=balances` : `/friends/${personId}`)}
                 scopes={rows}
                 defaultScopeKey={defaultScopeKey}
+                liveConversion={me.liveCurrencyConversion ? await getRateQuote() : null}
               />
             </Card>
           )}
@@ -229,6 +246,20 @@ export default async function SettlePage({
     }
   }
   chooserRows.sort((a, b) => Math.abs(b.netCents) - Math.abs(a.netCents));
+  // #127: pending settlements move no balances, so chooser amounts look
+  // untouched after recording. Surface them here too — summary above the
+  // rows, a note on scope-matched rows, and an honest empty state.
+  const pendingAll = settlementsRaw.filter((s) => s.status === "PENDING");
+  const pendingForRow = (row: ChooserRow) =>
+    pendingAll.filter((s) => {
+      const pair =
+        (s.fromUserId === me.id && s.toUserId === row.otherId) ||
+        (s.fromUserId === row.otherId && s.toUserId === me.id);
+      if (!pair) return false;
+      return row.key.startsWith("group:")
+        ? s.groupId === row.key.split(":")[1]
+        : !s.groupId;
+    });
 
   return (
     <div className="mx-auto max-w-[60rem] space-y-6">
@@ -239,8 +270,19 @@ export default async function SettlePage({
           They confirm it before balances move.
         </p>
       </div>
+      {pendingAll.length > 0 && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {pendingAll.length} pending payment{pendingAll.length === 1 ? "" : "s"} awaiting confirmation{" "}
+          {pendingAll.length === 1 ? "isn't" : "aren't"} counted in the amounts below yet — recording the
+          same payment again could double-pay once confirmed.
+        </p>
+      )}
       {chooserRows.length === 0 ? (
-        <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">You&rsquo;re all settled up, in every scope.</p>
+        <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">
+          {pendingAll.length > 0
+            ? "No confirmed balances — the pending payments above still need confirmation before they count."
+            : "You’re all settled up, in every scope."}
+        </p>
       ) : (
         <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
           {chooserRows.map((row) => {
@@ -250,14 +292,22 @@ export default async function SettlePage({
               <Link
                 key={row.key}
                 href={row.href}
-                className="flex min-h-[64px] items-center gap-3 rounded-xl px-2 py-3 transition duration-150 hover:bg-neutral-50 active:scale-[0.99]"
+                aria-label={`Settle with ${u.name}, ${row.netCents > 0 ? "owes you" : "you owe"} ${formatMoney(Math.abs(row.netCents), cur)}, ${row.scopeLabel}`}
+                className="flex min-h-[68px] items-center gap-3 rounded-xl px-2 py-3 transition duration-150 hover:bg-neutral-50 active:scale-[0.99]"
               >
                 <Avatar name={u.name} seed={u.email} size="balance" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-base font-medium text-ink">{u.name}</span>
+                  <span className="block truncate text-base font-medium text-ink" title={u.name}>{u.name}</span>
                   <span className="block truncate text-[13px] text-neutral-500">
-                    {row.netCents > 0 ? `${u.name} owes you` : `You owe ${u.name}`} · {row.scopeLabel}
+                    {row.netCents > 0 ? "Owes you" : "You owe"} · {row.scopeLabel}
                   </span>
+                  {pendingForRow(row).length > 0 && (
+                    <span className="block break-words text-[13px] font-medium leading-snug text-amber-700">
+                      {pendingForRow(row)
+                        .map((s) => `${formatMoney(s.amountInCents, s.currency)} pending — waiting for ${s.recordedById === me.id ? "them" : "you"} to confirm`)
+                        .join("; ")}
+                    </span>
+                  )}
                 </span>
                 <span className={row.netCents > 0 ? "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-brand" : "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-owe"}>
                   {formatMoney(Math.abs(row.netCents), cur)}

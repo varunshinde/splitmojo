@@ -135,7 +135,12 @@ Settlement rows always show their amount, and destructive taps (rejecting a sett
 removing or blocking a friend, voiding an expense, leaving a group) ask for confirmation
 first, naming who and how much; a voided expense can be restored by its payer or by
 whoever voided it, and pending payments are called out as not yet counted wherever a
-settle plan is shown.
+settle plan is shown. Recording a settlement always lands with a notice naming the
+pending-confirmation step, and amounts render with thousands separators everywhere.
+Opt-in live currency conversion (Settings, off by default) adds a pay-in currency
+choice on the settle screen: the equivalent is shown at the day's ECB reference rate
+(via Frankfurter, built-in estimate labeled approximate on fetch failure), both
+amounts are recorded, and the balance still clears exactly in its own currency.
 The friend-page coin legend names confirmed settlements alongside the covered-for
 totals, so its arithmetic always reconciles with the headline balance.
 
@@ -190,7 +195,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/insights` | Your share by lens (7D/30D/month/6M/All + Spent with): hero vs previous period, categorical category coin with tap-to-filter legend, story cards, over-time bars, who covered it, spending rhythm, top expenses |
 | `/friends` · `/friends/[id]` | Friends with mini balance coins; per-friend pair coin + balance in plain words, story timeline with signed effect + running balance per entry, settle up |
 | `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live segmented-coin preview; scan-first receipt capture prefills it |
-| `/settle` | Settle up by scope: chooser rows are labeled per scope; preselected via `?person=` (incl. group context) with a scope selector (this group / outside groups / everything with allocation preview) — editable amount, exact/partial/overpay copy, counterparty confirms each recorded payment |
+| `/settle` | Settle up by scope: chooser rows are labeled per scope with pending-payment notes; preselected via `?person=` (incl. group context) with a scope selector (this group / outside groups / everything with allocation preview) — editable amount, exact/partial/overpay copy, optional pay-in currency conversion, counterparty confirms each recorded payment |
 | `/activity` | Your expense + settlement feed |
 | `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (group coin, everyone's mini coins, Settle this group) · Expenses (list, add form, group spending below) · Members · Activity |
 | `/search` | Redirects to `/dashboard` — search is the header pill / ⌘K overlay over every page (friends, groups, expenses, actions; scoped to your own data) |

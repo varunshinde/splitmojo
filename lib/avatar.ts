@@ -48,3 +48,24 @@ export function initialsFor(name: string): string {
   }
   return (initialOf[0].letter + initialOf[initialOf.length - 1].letter).toUpperCase();
 }
+
+/**
+ * Short display name for tight money surfaces (#130): full name when it
+ * fits, otherwise first name + last initial ("Alexandria W."). Display
+ * only — stored names and aria-labels keep the full name so the payee
+ * stays unambiguous. Same parsing rules as initialsFor.
+ */
+export function shortNameFor(name: string, maxLength = 24): string {
+  let text = (name ?? "").trim();
+  if (!text) return text;
+  if (!/\s/.test(text) && text.includes("@")) {
+    text = text.slice(0, text.indexOf("@")).replace(/[._-]+/g, " ");
+  }
+  text = text.replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
+  if (text.length <= maxLength) return text;
+  const words = text.split(" ").filter(Boolean);
+  if (words.length === 1) return text; // one long word: wrap, never mangle
+  const lastLetter = firstLetter(words[words.length - 1]);
+  const short = lastLetter ? `${words[0]} ${lastLetter.toUpperCase()}.` : words[0];
+  return short.length < text.length ? short : text;
+}
