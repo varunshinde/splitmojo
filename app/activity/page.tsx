@@ -55,58 +55,85 @@ export default async function ActivityPage() {
         <div className="flex items-center gap-4 rounded-2xl bg-white px-4 py-4">
           <CoinDisc fraction={null} size={46} ariaLabel="Settled coin: no activity yet." />
           <p className="text-sm text-neutral-500">
-            No activity yet. <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link> to start your first coin.
+            No activity yet. <Link href="/expenses/new" className="whitespace-nowrap font-semibold text-brand hover:underline">Add an expense</Link> to start your first coin.
           </p>
         </div>
       ) : (
         <Card className="divide-y divide-neutral-100 p-2">
           {feed.map((item) => item.kind === "expense" ? (
-            <div key={item.key} className="flex min-h-[52px] items-center gap-x-3 px-2 py-2.5 md:min-h-12">
+            <div key={item.key} className="flex min-h-[52px] items-start gap-x-3 px-2 py-2.5 md:min-h-12">
               <Avatar name={item.expense.paidBy.name} seed={item.expense.paidBy.email} size="balance" />
+              {/* #167: Activity is history — titles and subtitles wrap
+                  instead of truncating the description and split
+                  partners away on a phone. */}
               <div className="min-w-0 flex-1">
-                <div className="truncate text-base font-medium">
+                <div className="break-words text-base font-medium">
                   {item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”
-                  {item.expense.group && <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark">{item.expense.group.name}</span>}
+                  {item.expense.group && <span className="ml-2 inline-block rounded bg-brand-light px-1.5 py-0.5 align-middle text-xs font-medium text-brand-dark">{item.expense.group.name}</span>}
                 </div>
-                <div className={item.expense.voidedAt ? "break-words text-[13px] text-neutral-500" : "truncate text-[13px] text-neutral-500"}>{item.expense.date.toISOString().slice(0, 10)}{item.expense.voidedAt ? " · voided — doesn't count" : ` · split with ${item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")}`}</div>
-                {/* Actions under the subtitle, like the friend ledger
-                    (#97): the amount stays the last element so every
-                    row shares one flush-right column (#107). */}
+                <div className="break-words text-[13px] text-neutral-500">{item.expense.date.toISOString().slice(0, 10)}{item.expense.voidedAt ? " · voided — doesn't count" : ` · split with ${item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")}`}</div>
+              </div>
+              {/* Amount stays flush-right in one column (#107); the
+                  edit/receipt actions sit under it (#167) instead of
+                  on their own line under the subtitle. */}
+              <div className="flex shrink-0 flex-col items-end">
+                <span data-activity-amount className={item.expense.voidedAt ? "whitespace-nowrap text-base font-semibold tabular-nums text-neutral-400 line-through" : "whitespace-nowrap text-base font-semibold tabular-nums"}>{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
                 {(!item.expense.voidedAt || item.expense.receiptId) && (
-                  <div className="-ml-2 mt-0.5 flex items-center gap-1">
-                    {!item.expense.voidedAt && <EditExpenseLink expenseId={item.expense.id} />}
+                  <div className="-mr-2 flex items-center">
                     {item.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
+                    {!item.expense.voidedAt && <EditExpenseLink expenseId={item.expense.id} />}
                   </div>
                 )}
               </div>
-              <span data-activity-amount className={item.expense.voidedAt ? "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-neutral-400 line-through" : "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums"}>{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
             </div>
           ) : item.kind === "decline" ? (
             <div key={item.key} className="flex min-h-[52px] items-center gap-x-3 px-2 py-2.5 md:min-h-12">
               <Avatar name={nameOf.get(item.decline.otherId ?? "")?.name ?? "Former user"} seed={nameOf.get(item.decline.otherId ?? "")?.email} size="balance" />
               <div className="min-w-0 flex-1">
-                <div className="truncate text-base font-medium">
+                <div className="break-words text-base font-medium">
                   {item.decline.iAmRequester
                     ? <>{nameOf.get(item.decline.otherId ?? "")?.name ?? "A user"} declined your friend request</>
                     : <>You declined a friend request from {nameOf.get(item.decline.otherId ?? "")?.name ?? "a user"}</>}
                 </div>
-                <div className="truncate text-[13px] text-neutral-500">
+                <div className="break-words text-[13px] text-neutral-500">
                   {item.decline.createdAt.toISOString().slice(0, 10)} · friend request
                   {item.decline.iAmRequester && " · expenses you already split together are unchanged"}
                 </div>
               </div>
             </div>
           ) : (
-            <div key={item.key} className="flex min-h-[52px] items-center gap-x-3 px-2 py-2.5 md:min-h-12">
+            <div key={item.key} className="flex min-h-[52px] items-start gap-x-3 px-2 py-2.5 md:min-h-12">
               <Avatar name={item.settlement.fromUser.name} seed={item.settlement.fromUser.email} size="balance" />
               <div className="min-w-0 flex-1">
-                <div className="truncate text-base font-medium">
+                <div className="break-words text-base font-medium">
                   {item.settlement.fromUserId === me.id ? "You" : item.settlement.fromUser.name} paid {item.settlement.toUserId === me.id ? "you" : item.settlement.toUser.name}
-                  {item.settlement.group && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-600">{item.settlement.group.name}</span>}
+                  {item.settlement.group && <span className="ml-2 inline-block rounded bg-neutral-100 px-1.5 py-0.5 align-middle text-xs font-medium text-neutral-600">{item.settlement.group.name}</span>}
+                  {/* #166: same status badges as the friend/group
+                      ledgers — pending/voided must never read as
+                      confirmed money movement. */}
+                  {item.settlement.status === "PENDING" && <span className="ml-2 inline-block whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 align-middle text-xs font-semibold text-amber-800">Pending confirmation</span>}
+                  {item.settlement.status === "VOIDED" && <span className="ml-2 inline-block whitespace-nowrap rounded bg-neutral-100 px-1.5 py-0.5 align-middle text-xs font-semibold text-neutral-500">Voided</span>}
+                  {item.settlement.status === "VOID_REQUESTED" && <span className="ml-2 inline-block whitespace-nowrap rounded bg-red-50 px-1.5 py-0.5 align-middle text-xs font-semibold text-red-700">Void requested</span>}
                 </div>
-                <div className="truncate text-[13px] text-neutral-500">{item.settlement.createdAt.toISOString().slice(0, 10)} · settlement</div>
+                <div className="break-words text-[13px] text-neutral-500">
+                  {item.settlement.createdAt.toISOString().slice(0, 10)} · settlement
+                  {item.settlement.status === "PENDING" && " · doesn't count until confirmed"}
+                  {item.settlement.status === "VOIDED" && " · voided — doesn't count"}
+                  {item.settlement.status === "VOID_REQUESTED" && " · still counts until the other person agrees to void it"}
+                  {item.settlement.status === "PENDING" && item.settlement.recordedById !== me.id && (
+                    <>
+                      {" · "}
+                      <Link
+                        className="whitespace-nowrap font-semibold text-brand hover:underline"
+                        href={item.settlement.groupId ? `/groups/${item.settlement.groupId}?tab=balances` : `/friends/${item.settlement.fromUserId === me.id ? item.settlement.toUserId : item.settlement.fromUserId}`}
+                      >
+                        Confirm or reject
+                      </Link>
+                    </>
+                  )}
+                </div>
               </div>
-              <span data-activity-amount className="shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-neutral-600">{formatMoney(item.settlement.amountInCents, item.settlement.currency)}</span>
+              <span data-activity-amount className={item.settlement.status === "VOIDED" ? "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-neutral-400 line-through" : "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-neutral-600"}>{formatMoney(item.settlement.amountInCents, item.settlement.currency)}</span>
             </div>
           ))}
         </Card>
