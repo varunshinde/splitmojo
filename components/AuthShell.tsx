@@ -84,10 +84,10 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
       <div className="grid overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-xl lg:grid-cols-[1.02fr_1fr]">
         <BrandPanel />
         <div className="p-6 sm:p-10">
-          <div className="mb-6 flex items-center gap-2 text-lg font-bold tracking-tight text-ink lg:hidden">
+          <Link href="/" aria-label="SplitMojo home" className="mb-6 flex min-h-11 items-center gap-2 text-lg font-bold tracking-tight text-ink lg:hidden">
             <img src="/logo-mark.svg" alt="" className="h-8 w-8" />
             SplitMojo
-          </div>
+          </Link>
           <h1 className="mb-1 text-2xl font-bold tracking-tight sm:text-[1.7rem]">{title}</h1>
           <p className="mb-6 text-sm leading-relaxed text-neutral-500">{subtitle}</p>
           {children}
