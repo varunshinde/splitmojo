@@ -1,8 +1,8 @@
--- #157 performance: hot-path indexes proven by PK shape.
--- ExpenseSplit PK is (expenseId, userId); "expenses I participate in"
--- filters splits by userId on every hot page. GroupMember PK is
--- (userId, groupId); members-of-group lookups filter by groupId.
--- Additive only; no data change. Production application required
--- before/at merge (Dec 16 migration gate).
-CREATE INDEX IF NOT EXISTS "ExpenseSplit_userId_idx" ON "ExpenseSplit"("userId");
-CREATE INDEX IF NOT EXISTS "GroupMember_groupId_idx" ON "GroupMember"("groupId");
+-- #157: intentionally no DDL in this migration.
+-- The planned indexes (ExpenseSplit(userId), GroupMember(groupId))
+-- cannot be created by the app/CI database users (42501: must be
+-- owner of table; tables are owned by neondb_owner). They are split
+-- out as an owner-run follow-up on issue #157 with exact SQL for
+-- production and test databases. This file exists so the migration
+-- history stays linear after the first CI attempt recorded it.
+SELECT 1;
