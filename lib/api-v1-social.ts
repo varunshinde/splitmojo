@@ -259,6 +259,11 @@ export async function friendDetail(me: User, friendId: string, url: URL): Promis
         toUserId: x.toUserId,
         groupId: x.groupId,
         status: x.status,
+        // Who recorded it and who asked to void decide which lifecycle
+        // actions the app may offer (confirm/reject vs cancel, agree vs
+        // withdraw) without a second round trip per row.
+        recordedById: x.recordedById,
+        voidRequestedById: x.voidRequestedById,
       },
     })),
   ]);
@@ -494,6 +499,23 @@ export async function groupDetail(me: User, groupId: string, url: URL): Promise<
       toUserId: d.to,
       toName: nameOf(d.to),
       amountCents: d.amountInCents,
+    })),
+    // Recorded payments, newest first, mirroring the web group page so
+    // the app can offer confirm/reject/void in group context too. A void
+    // request still counts until the other party agrees.
+    settlements: group.settlements.slice(0, 100).map((x) => ({
+      id: x.id,
+      fromUserId: x.fromUserId,
+      fromName: x.fromUser.name,
+      toUserId: x.toUserId,
+      toName: x.toUser.name,
+      amountCents: x.amountInCents,
+      currency: x.currency,
+      status: x.status,
+      countsTowardBalances: x.status === "CONFIRMED" || x.status === "VOID_REQUESTED",
+      recordedById: x.recordedById,
+      voidRequestedById: x.voidRequestedById,
+      createdAt: x.createdAt.toISOString(),
     })),
     pendingInvitations: memberRows
       .filter((m) => m.status === "INVITED")

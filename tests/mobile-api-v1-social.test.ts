@@ -163,7 +163,7 @@ run("mobile api v1 social flow (DB, mail mocked)", () => {
     await prisma.settlement.create({
       data: {
         fromUserId: users.friend.id, toUserId: users.me.id, amountInCents: 500,
-        currency: "USD", status: "CONFIRMED", createdAt: new Date("2026-12-04T00:00:00Z"),
+        currency: "USD", status: "CONFIRMED", recordedById: users.friend.id, createdAt: new Date("2026-12-04T00:00:00Z"),
       },
     });
   }, 60000);
@@ -270,6 +270,10 @@ run("mobile api v1 social flow (DB, mail mocked)", () => {
     // voided expense carries zero effect.
     expect(body.timeline[0].balanceAfterCents).toBe(2500);
     expect(body.timeline.find((t: { description?: string }) => t.description === "Voided").deltaCents).toBe(0);
+    // Settlement rows carry who recorded them so the app can offer the
+    // right lifecycle actions without a second round trip.
+    const settlementRow = body.timeline.find((t: { kind: string }) => t.kind === "settlement");
+    expect(settlementRow).toMatchObject({ status: "CONFIRMED", recordedById: users.friend.id, voidRequestedById: null });
 
     const page1 = await (await friendRoute.GET(
       req(`/api/v1/friends/${users.friend.id}?limit=2`, { token: tokens.me }), params(users.friend.id),
@@ -370,6 +374,7 @@ run("mobile api v1 social flow (DB, mail mocked)", () => {
     expect(invited.membershipStatus).toBe("INVITED");
     expect(invited.members).toBeUndefined();
     expect(invited.expenses).toBeUndefined();
+    expect(invited.settlements).toBeUndefined();
     expect((await groupRoute.GET(req(`/api/v1/groups/${group.id}`, { token: tokens.stranger }), params(group.id))).status).toBe(404);
     const addMembersDenied = await membersRoute.POST(
       post(`/api/v1/groups/${group.id}/members`, tokens.stranger, { email: users.other.email }), params(group.id),
@@ -390,6 +395,12 @@ run("mobile api v1 social flow (DB, mail mocked)", () => {
         splits: { create: [{ userId: users.me.id, amountOwedInCents: 3000 }, { userId: users.friend.id, amountOwedInCents: 3000 }] },
       },
     });
+    await prisma.settlement.create({
+      data: {
+        fromUserId: users.friend.id, toUserId: users.me.id, amountInCents: 1200,
+        currency: "USD", status: "PENDING", recordedById: users.friend.id, groupId: group.id,
+      },
+    });
     const detail = await (await groupRoute.GET(req(`/api/v1/groups/${group.id}`, { token: tokens.me }), params(group.id))).json();
     expect(detail.group).toMatchObject({ memberCount: 2, netCents: 3000 });
     expect(detail.members.find((m: { id: string }) => m.id === users.friend.id).netCents).toBe(-3000);
@@ -398,6 +409,14 @@ run("mobile api v1 social flow (DB, mail mocked)", () => {
     ]);
     expect(detail.expenses).toHaveLength(1);
     expect(detail.pendingInvitations).toHaveLength(1);
+    // Recorded payments ride along for in-group confirm/reject/void; a
+    // pending one does not count toward balances yet.
+    expect(detail.settlements).toEqual([
+      expect.objectContaining({
+        fromUserId: users.friend.id, toUserId: users.me.id, amountCents: 1200,
+        status: "PENDING", countsTowardBalances: false, recordedById: users.friend.id,
+      }),
+    ]);
 
     // Invite other by user id; other declines; re-invite is refused.
     const added = await membersRoute.POST(
