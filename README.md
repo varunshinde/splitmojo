@@ -202,7 +202,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `GET /api/v1/me` · `GET /api/v1/bootstrap` | Mobile profile · one-round-trip launch payload (totals, friends, groups, pending, needs-attention) |
 | `GET/POST /api/v1/friends` · `GET /api/v1/friends/:id` | Friend list with nets · add by email (non-revealing response) · friend story timeline with running balance (cursor-paginated) |
 | `POST /api/v1/friends/:id/accept` · `decline` · `cancel` · `remove` · `block` | Friend-request and friendship actions, same guards as web; expenses and balances always stand |
-| `GET/POST /api/v1/groups` · `GET /api/v1/groups/:id` | Group list with nets · create with invites · group detail (member nets, settle plan, pending invitations, expense ledger) |
+| `GET/POST /api/v1/groups` · `GET /api/v1/groups/:id` | Group list with nets · create with invites · group detail (member nets, settle plan, recorded payments, pending invitations, expense ledger) |
 | `POST /api/v1/groups/:id/members` · `accept-invite` · `decline-invite` · `leave` | Invite by email or user id · accept/decline invitations (declines are remembered) · leave at any balance, history preserved |
 | `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` | Mobile expense create (all split modes) · detail · edit · void/restore · items + itemization · receipt upload |
 | `POST /api/v1/settlements` · `GET /api/v1/settlements/[id]` · `…/confirm · reject · void · confirm-void · reject-void` | Mobile settlements with the same pending-confirmation lifecycle as web |
