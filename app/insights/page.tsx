@@ -325,7 +325,14 @@ export default async function InsightsPage({
       <div className="min-w-0">
         <h1 className="text-2xl font-bold">Insights</h1>
         <p className="mt-1 text-sm text-neutral-500">
-          Your share of shared expenses, in {currency}. Settlements don&rsquo;t count as spending.
+          Your share of shared expenses, in {currency}.{" "}
+          {summary.convertedFromCurrencies.length > 0 && (
+            <>
+              Includes {summary.convertedFromCurrencies.join(" and ")} expenses converted at
+              approximate built-in rates, so totals may differ from settle-up amounts.{" "}
+            </>
+          )}
+          Settlements don&rsquo;t count as spending.
         </p>
       </div>
 

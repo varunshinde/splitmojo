@@ -217,3 +217,31 @@ describe("category palette (#124)", () => {
     expect(categoryColor("Boat stuff")).toBe(categoryColor("Boat stuff"));
   });
 });
+
+describe("converted-currency disclosure (#146 item 10)", () => {
+  const dec = { kind: "month", month: "2026-12" } as const;
+  it("names source currencies converted in the current window", () => {
+    const s = summarizeInsightsRange(entries, dec, { type: "everyone" }, "me", now);
+    expect(s.convertedFromCurrencies).toEqual(["EUR"]);
+  });
+  it("native-only lens reports no conversion (no disclosure noise)", () => {
+    const s = summarizeInsightsRange(entries, dec, { type: "person", id: "sam" }, "me", now);
+    expect(s.convertedFromCurrencies).toEqual([]);
+  });
+  it("conversion only in the previous window still counts (delta is converted)", () => {
+    const prevOnly = myShareEntries(
+      [exp("dec-usd", "2026-12-10", "Groceries", 1000), exp("nov-eur", "2026-11-10", "Groceries", 1000, { currency: "EUR" })],
+      "me",
+      "USD",
+    );
+    expect(summarizeInsightsRange(prevOnly, dec, { type: "everyone" }, "me", now).convertedFromCurrencies).toEqual(["EUR"]);
+  });
+  it("conversion outside both windows does not count", () => {
+    const outside = myShareEntries(
+      [exp("dec-usd", "2026-12-10", "Groceries", 1000), exp("jun-eur", "2026-06-10", "Groceries", 1000, { currency: "EUR" })],
+      "me",
+      "USD",
+    );
+    expect(summarizeInsightsRange(outside, dec, { type: "everyone" }, "me", now).convertedFromCurrencies).toEqual([]);
+  });
+});
