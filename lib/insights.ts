@@ -36,6 +36,8 @@ export interface MyShareEntry {
   participants: { id: string; name: string }[];
   /** Others' shares on an expense I paid, converted (0 otherwise). */
   frontedForOthersCents: number;
+  /** Source currency when cents was converted at built-in rates, else null (#146). */
+  convertedFrom: string | null;
 }
 
 export interface RankedAmount {
@@ -97,6 +99,7 @@ export function myShareEntries(
       paidById,
       paidByName: expense.paidBy?.name ?? null,
       participants: [...participants.entries()].map(([id, name]) => ({ id, name })),
+      convertedFrom: expense.currency === currency ? null : expense.currency,
       frontedForOthersCents:
         paidById === meId
           ? expense.splits
@@ -507,6 +510,10 @@ export interface InsightsRangeSummary {
   /** Entries in range, newest first (expense list source). */
   entries: MyShareEntry[];
   topExpenses: MyShareEntry[];
+  /** Source currencies converted into the display currency in the
+   *  current or previous window, sorted (#146). Empty when every
+   *  figure on the page is native-currency exact. */
+  convertedFromCurrencies: string[];
 }
 
 function bucketize(
@@ -746,5 +753,12 @@ export function summarizeInsightsRange(
     })(),
     entries: sortedEntries,
     topExpenses: [...current].sort((a, b) => b.cents - a.cents || b.date.getTime() - a.date.getTime()).slice(0, 5),
+    convertedFromCurrencies: [
+      ...new Set(
+        [...current, ...previous]
+          .map((entry) => entry.convertedFrom)
+          .filter((code): code is string => code !== null),
+      ),
+    ].sort(),
   };
 }
