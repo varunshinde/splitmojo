@@ -63,7 +63,7 @@ function HeroMock() {
         <div className="mb-3 flex items-center justify-between">
           <div>
             <div className="font-bold">Lisbon long weekend</div>
-            <div className="text-xs text-neutral-500">4 friends · 12 expenses</div>
+            <div className="text-xs text-neutral-500">4 friends · 3 expenses</div>
           </div>
           <span className="rounded-full bg-brand-light px-2.5 py-1 text-xs font-semibold text-brand-dark">Group</span>
         </div>
@@ -86,9 +86,9 @@ function HeroMock() {
         <div className="mt-4 border-t border-neutral-100 pt-3">
           <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-400">Simplified balances</div>
           <div className="space-y-1.5 text-sm">
-            <div className="flex items-center justify-between"><span>Leo pays Priya</span><span className="font-semibold text-owe">$41.20</span></div>
-            <div className="flex items-center justify-between"><span>You pay Priya</span><span className="font-semibold text-owe">$18.65</span></div>
-            <div className="flex items-center justify-between"><span>Maya pays Leo</span><span className="font-semibold text-owe">$9.10</span></div>
+            <div className="flex items-center justify-between"><span>You pay Priya</span><span className="font-semibold text-owe">$86.10</span></div>
+            <div className="flex items-center justify-between"><span>Leo pays Priya</span><span className="font-semibold text-owe">$47.70</span></div>
+            <div className="flex items-center justify-between"><span>Priya pays Maya</span><span className="font-semibold text-owe">$9.90</span></div>
           </div>
           <div className="mt-3 rounded-lg bg-brand py-2 text-center text-sm font-semibold text-white">Settle up — 3 payments and everyone&apos;s even</div>
         </div>
@@ -197,7 +197,7 @@ export default async function Home() {
           </div>
           <div className="space-y-2 rounded-xl bg-white/5 p-5 text-sm">
             <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-400">Before</div>
-            {["Leo → Maya $12", "Maya → You $30", "You → Leo $22", "Priya → Maya $9", "Leo → Priya $17", "You → Priya $14"].map((t) => (
+            {["Leo → Maya $30", "Maya → Priya $18", "Priya → You $9", "You → Leo $21", "Leo → Priya $18", "You → Maya $12"].map((t) => (
               <div key={t} className="flex justify-between rounded-lg bg-white/5 px-3 py-1.5 text-neutral-300"><span>{t.split(" $")[0]}</span><span>${t.split(" $")[1]}</span></div>
             ))}
             <div className="mb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-brand">After — simplified</div>
