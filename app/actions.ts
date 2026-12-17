@@ -1368,22 +1368,52 @@ export async function grantTripPassForm(formData: FormData) {
 export async function setDefaultSplitForm(formData: FormData) {
   const me = await requireUser();
   const percentage = parseInt(String(formData.get("percentage") ?? ""), 10);
-  if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) throw new Error("percentage must be an integer 0-100");
   const groupId = String(formData.get("groupId") ?? "") || null;
   const otherUserId = String(formData.get("otherUserId") ?? "") || null;
+  // #169: one scope per default. Group+friend together used to store
+  // both ids while the list rendered only the group — the friend half
+  // silently vanished. Reject it with a literal flash instead.
+  if (groupId && otherUserId) redirect(flashUrl("/settings", "error", "default_split_scope"));
+  if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) {
+    redirect(flashUrl("/settings", "error", "default_split_invalid"));
+  }
   if (groupId) {
     const m = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } } });
-    if (!m || m.status !== "MEMBER") throw new Error("not your group");
+    if (!m || m.status !== "MEMBER") redirect(flashUrl("/settings", "error", "default_split_invalid"));
   }
-  if (otherUserId && !(await areFriends(me.id, otherUserId))) throw new Error("not your friend");
-  await prisma.defaultSplit.create({ data: { userId: me.id, percentage, groupId, otherUserId } });
+  if (otherUserId && !(await areFriends(me.id, otherUserId))) {
+    redirect(flashUrl("/settings", "error", "default_split_invalid"));
+  }
+  // #169: one default per scope — re-saving replaces instead of
+  // appending a duplicate/conflicting row. App-level replace (no
+  // unique constraint: the nullable scope columns defeat one).
+  await prisma.$transaction([
+    prisma.defaultSplit.deleteMany({ where: { userId: me.id, groupId, otherUserId } }),
+    prisma.defaultSplit.create({ data: { userId: me.id, percentage, groupId, otherUserId } }),
+  ]);
   revalidatePath("/settings");
-  redirect("/settings");
+  redirect(flashUrl("/settings", "notice", "default_split_saved"));
+}
+
+/** #169: remove one saved default split (owner-scoped). */
+export async function removeDefaultSplitForm(formData: FormData) {
+  const me = await requireUser();
+  const id = String(formData.get("defaultSplitId") ?? "");
+  if (id) await prisma.defaultSplit.deleteMany({ where: { id, userId: me.id } });
+  revalidatePath("/settings");
+  redirect(flashUrl("/settings", "notice", "default_split_removed"));
 }
 
 export async function updateProfileForm(formData: FormData) {
   const me = await requireUser();
-  const name = requireString(formData.get("name"), MAX_NAME_LEN, "name");
+  // #165: a blank/whitespace (or over-length) name is a form mistake,
+  // not a server error. Validate first and flash back to Settings —
+  // the save is all-or-nothing, so currency/live-conversion are not
+  // half-applied when the name is rejected.
+  const rawName = String(formData.get("name") ?? "").trim();
+  if (!rawName) redirect(flashUrl("/settings", "error", "name_required"));
+  if (rawName.length > MAX_NAME_LEN) redirect(flashUrl("/settings", "error", "name_too_long"));
+  const name = rawName;
   const defaultCurrency = parseCurrencyForm(formData.get("defaultCurrency"), "/settings");
   const liveCurrencyConversion = formData.get("liveCurrencyConversion") === "on";
   await prisma.user.update({ where: { id: me.id }, data: { name, defaultCurrency, liveCurrencyConversion } });

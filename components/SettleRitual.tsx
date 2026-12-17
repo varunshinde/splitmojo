@@ -132,7 +132,7 @@ export function SettleRitual({
       : `${buttonBase} — ${scopePhrase}`;
 
   return (
-    <form action={recordSettlementForm} className="space-y-5" noValidate>
+    <form action={recordSettlementForm} className="min-w-0 space-y-5" noValidate>
       <input type="hidden" name="fromUserId" value={youPay ? meId : otherId} />
       <input type="hidden" name="toUserId" value={youPay ? otherId : meId} />
       <input type="hidden" name="scope" value={selected} />
@@ -149,7 +149,7 @@ export function SettleRitual({
         </span>
         <svg
           viewBox="0 0 96 24"
-          className={clsx("mt-6 h-6 w-24 shrink-0", directionClass)}
+          className={clsx("mt-6 h-6 w-24 min-w-8 max-w-24 flex-1", directionClass)}
           fill="none"
           stroke="currentColor"
           strokeWidth="2.5"
@@ -172,7 +172,10 @@ export function SettleRitual({
       </div>
 
       {showSelector && (
-        <fieldset>
+        // min-w-0 (#170): a fieldset defaults to min-inline-size:
+        // min-content, so long scope labels plus the nowrap amount
+        // forced the card wider than a phone viewport.
+        <fieldset className="min-w-0">
           <legend className="mb-2 text-sm font-semibold text-ink">What does this payment settle?</legend>
           <div className="space-y-2" role="radiogroup" aria-label="Settlement scope">
             {nonzero.map((row) => (
@@ -192,7 +195,7 @@ export function SettleRitual({
                   className="h-5 w-5 shrink-0 accent-[#1CC29F]"
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-ink">
+                  <span className="block break-words text-sm font-semibold text-ink">
                     {row.key === "outside" ? "Outside groups only" : `${row.label} only`}
                   </span>
                   <span className="block text-xs text-neutral-500">
@@ -224,7 +227,7 @@ export function SettleRitual({
                 className="h-5 w-5 shrink-0 accent-[#1CC29F]"
               />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-ink">Everything with {otherName}</span>
+                <span className="block break-words text-sm font-semibold text-ink">Everything with {otherName}</span>
                 <span className="block text-xs text-neutral-500">
                   {totalCents === 0
                     ? "Scopes offset each other — settle each scope on its own."
