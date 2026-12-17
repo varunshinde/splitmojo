@@ -18,6 +18,7 @@ export const FLASH_MESSAGES = {
   // the user's credentials.
   service_unavailable: "Sign-in hit a problem on our side, so your password wasn't checked. Please try again in a few minutes.",
   name_required: "Please enter your name.",
+  name_too_long: "That name is too long (maximum 100 characters).",
   invalid_email: "Please enter a valid email address.",
   disposable_email: "That email provider is a temporary/disposable service, so it can't be used to sign up. Please use a regular email address.",
   feedback_empty: "Please write a few words before sending your feedback.",

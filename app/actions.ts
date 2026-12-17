@@ -1383,7 +1383,14 @@ export async function setDefaultSplitForm(formData: FormData) {
 
 export async function updateProfileForm(formData: FormData) {
   const me = await requireUser();
-  const name = requireString(formData.get("name"), MAX_NAME_LEN, "name");
+  // #165: a blank/whitespace (or over-length) name is a form mistake,
+  // not a server error. Validate first and flash back to Settings —
+  // the save is all-or-nothing, so currency/live-conversion are not
+  // half-applied when the name is rejected.
+  const rawName = String(formData.get("name") ?? "").trim();
+  if (!rawName) redirect(flashUrl("/settings", "error", "name_required"));
+  if (rawName.length > MAX_NAME_LEN) redirect(flashUrl("/settings", "error", "name_too_long"));
+  const name = rawName;
   const defaultCurrency = parseCurrencyForm(formData.get("defaultCurrency"), "/settings");
   const liveCurrencyConversion = formData.get("liveCurrencyConversion") === "on";
   await prisma.user.update({ where: { id: me.id }, data: { name, defaultCurrency, liveCurrencyConversion } });
