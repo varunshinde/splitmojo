@@ -33,7 +33,7 @@ export function userLabel(u: LabelUser | undefined | null, viewerId: string): st
   // Tombstoned accounts are placeholders too, but their display name IS
   // "Deleted user" and their address is synthetic — never show either
   // the raw name lookup or the deleted address.
-  if (u.name === "Deleted user" || u.email.endsWith("@deleted.splittab.invalid")) return "Deleted user";
+  if (u.name === "Deleted user" || (u.email.includes("@deleted.") && u.email.endsWith(".invalid"))) return "Deleted user";
   return u.isPlaceholder ? u.email : u.name;
 }
 

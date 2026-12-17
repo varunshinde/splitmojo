@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  largestRemainderPercents,
   myShareEntries,
   parseInsightsSelection,
   summarizeInsightsRange,
@@ -105,7 +106,9 @@ describe("insights redesign core (#124)", () => {
     const dining = s.categories.find((c) => c.name === "Dining out");
     expect(dining?.changeCents).toBe(500);
     expect(dining?.isNew).toBe(false);
-    expect(s.biggestJump?.name).toBe("Travel");
+    // #146 dedupe: Travel is both top category and biggest jump, so
+    // the jump card is suppressed instead of repeating the category.
+    expect(s.biggestJump).toBeNull();
   });
 
   it("All has no previous period and no delta", () => {
@@ -155,6 +158,49 @@ describe("insights redesign core (#124)", () => {
     expect(feb.range.previousLabel).toBe("Jan 2024");
     const jan = parseInsightsSelection("last-month", undefined, new Date(Date.UTC(2027, 0, 10)));
     expect(jan).toEqual({ kind: "month", month: "2026-12" });
+  });
+});
+
+describe("honest comparisons + percents (#146/#149)", () => {
+  it("partial current month compares vs same elapsed days previous month", () => {
+    const withLateNov = myShareEntries(
+      [
+        exp("dec-a", "2026-12-10", "Dining out", 3000),
+        exp("nov-early", "2026-11-10", "Dining out", 1000),
+        exp("nov-late", "2026-11-20", "Dining out", 9000),
+      ],
+      "me",
+      "USD",
+    );
+    const s = summarizeInsightsRange(withLateNov, { kind: "month", month: "2026-12" }, { type: "everyone" }, "me", now);
+    expect(s.range.previousLabel).toBe("Nov 1-16 so far");
+    expect(s.previousTotalCents).toBe(1000); // Nov 20 is past the elapsed window
+    expect(s.deltaCents).toBe(2000);
+    expect(s.buckets.reduce((a, b) => a + b.previousCents, 0)).toBe(1000);
+  });
+
+  it("past month still compares against the full previous month", () => {
+    const s = summarizeInsightsRange(entries, { kind: "month", month: "2026-11" }, { type: "everyone" }, "me", now);
+    expect(s.range.previousLabel).toBe("Oct 2026");
+    expect(s.previousTotalCents).toBe(9000);
+  });
+
+  it("displayed percents sum to exactly 100 (largest remainder)", () => {
+    expect(largestRemainderPercents([1, 1, 1])).toEqual([34, 33, 33]);
+    expect(largestRemainderPercents([333, 333, 334]).reduce((a, b) => a + b, 0)).toBe(100);
+    expect(largestRemainderPercents([0, 0])).toEqual([0, 0]);
+    const s = summarizeInsightsRange(entries, { kind: "month", month: "2026-12" }, { type: "everyone" }, "me", now);
+    expect(s.categories.reduce((a, c) => a + c.percent, 0)).toBe(100);
+  });
+
+  it("future buckets and heatmap days are flagged; today is marked", () => {
+    const s = summarizeInsightsRange(entries, { kind: "month", month: "2026-12" }, { type: "everyone" }, "me", now);
+    expect(s.buckets.some((b) => b.isFuture)).toBe(true);
+    expect(s.buckets.filter((b) => b.isFuture).every((b) => b.cents === 0)).toBe(true);
+    const future = s.heatmap.filter((d) => d.isFuture);
+    expect(future.map((d) => d.key)).toContain("2026-12-25");
+    expect(s.heatmap.find((d) => d.key === "2026-12-16")?.isToday).toBe(true);
+    expect(future.every((d) => !d.isToday)).toBe(true);
   });
 });
 

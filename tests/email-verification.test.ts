@@ -209,6 +209,8 @@ run("email verification + password reset flow (DB, mail mocked)", () => {
       .rejects.toThrow(/NEXT_REDIRECT \/login\?notice=/);
     const user = await prisma.user.findUnique({ where: { email } });
     await expect(authUtils.verifyPassword(newPassword, user.passwordHash)).resolves.toBe(true);
+    // Critical flow: the OLD password is rejected after a reset.
+    await expect(authUtils.verifyPassword(password, user.passwordHash)).resolves.toBe(false);
     const sessions = await prisma.session.count({ where: { userId } });
     expect(sessions).toBe(0); // every session revoked
     // Token is single-use.

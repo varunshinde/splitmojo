@@ -132,13 +132,36 @@ function periodRange(period: InsightsPeriod, currentMonth: number): { start: num
   return { start: currentMonth, end: currentMonth, previousStart: currentMonth - 1, previousEnd: currentMonth - 1 };
 }
 
+/**
+ * Whole percents that always sum to exactly 100 (#146): floor each
+ * share, then hand the leftover points to the largest remainders
+ * (ties: larger amount first, then earlier index). Plain rounding
+ * could display 99 or 101 next to a coin that visibly sums to all
+ * of the money. All-zero input stays all-zero.
+ */
+export function largestRemainderPercents(centsList: number[]): number[] {
+  const total = centsList.reduce((sum, cents) => sum + Math.max(0, cents), 0);
+  if (total <= 0) return centsList.map(() => 0);
+  const exact = centsList.map((cents) => (Math.max(0, cents) / total) * 100);
+  const percents = exact.map((value) => Math.floor(value));
+  let leftover = 100 - percents.reduce((sum, value) => sum + value, 0);
+  const order = exact
+    .map((value, index) => ({ index, remainder: value - Math.floor(value), cents: centsList[index] }))
+    .sort((a, b) => b.remainder - a.remainder || b.cents - a.cents || a.index - b.index);
+  for (const { index } of order) {
+    if (leftover <= 0) break;
+    percents[index] += 1;
+    leftover -= 1;
+  }
+  return percents;
+}
+
 function rankedCategories(entries: MyShareEntry[]): RankedAmount[] {
   const totals = new Map<string, number>();
   for (const entry of entries) totals.set(entry.category, (totals.get(entry.category) ?? 0) + entry.cents);
-  const total = [...totals.values()].reduce((sum, cents) => sum + cents, 0);
-  return [...totals.entries()]
-    .map(([name, cents]) => ({ name, cents, percent: total > 0 ? Math.round((cents / total) * 100) : 0 }))
-    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+  const sorted = [...totals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const percents = largestRemainderPercents(sorted.map(([, cents]) => cents));
+  return sorted.map(([name, cents], index) => ({ name, cents, percent: percents[index] }));
 }
 
 export function summarizeInsights(
@@ -192,6 +215,8 @@ export interface CategoryCoinPart {
   isOther: boolean;
   /** How many categories the Other aggregate combines (0 for named). */
   otherCount: number;
+  /** Category names this part covers (itself, or the Other tail). */
+  constituents: string[];
 }
 
 /**
@@ -210,6 +235,7 @@ export function categoryCoinParts(categories: RankedAmount[], maxSlices = 4): Ca
       cents: category.cents,
       isOther: false,
       otherCount: 0,
+      constituents: [category.name],
     }));
   }
   const head = positive.slice(0, maxSlices - 1);
@@ -221,6 +247,7 @@ export function categoryCoinParts(categories: RankedAmount[], maxSlices = 4): Ca
       cents: category.cents,
       isOther: false,
       otherCount: 0,
+      constituents: [category.name],
     })),
     {
       id: "__other__",
@@ -228,6 +255,7 @@ export function categoryCoinParts(categories: RankedAmount[], maxSlices = 4): Ca
       cents: tail.reduce((sum, category) => sum + category.cents, 0),
       isOther: true,
       otherCount: tail.length,
+      constituents: tail.map((category) => category.name),
     },
   ];
   return parts.sort(
@@ -364,11 +392,20 @@ export function resolveInsightsRange(
     const prevKey = shiftMonthKey(key, -1);
     const [py, pm] = prevKey.split("-").map(Number);
     const isCurrent = key === currentMonthKey(now);
+    const previousStart = Date.UTC(py, pm - 1, 1);
+    // #146 honest comparison: a partial current month compares against
+    // the SAME elapsed days of the previous month (Dec 1-16 vs
+    // Nov 1-16), never against the whole previous month.
+    const elapsedDays = now.getUTCDate();
     return {
       selection, start, end: Math.min(nextMonth, tomorrow),
-      previousStart: Date.UTC(py, pm - 1, 1), previousEnd: start,
-      label: monthKeyLabel(key), previousLabel: monthKeyLabel(prevKey),
-      dayCount: isCurrent ? now.getUTCDate() : Math.round((nextMonth - start) / DAY_MS),
+      previousStart,
+      previousEnd: isCurrent ? Math.min(start, previousStart + elapsedDays * DAY_MS) : start,
+      label: monthKeyLabel(key),
+      previousLabel: isCurrent
+        ? `${MONTH_NAMES[pm - 1]} 1-${elapsedDays} so far`
+        : monthKeyLabel(prevKey),
+      dayCount: isCurrent ? elapsedDays : Math.round((nextMonth - start) / DAY_MS),
       isPartial: isCurrent,
     };
   }
@@ -380,8 +417,11 @@ export function resolveInsightsRange(
     const previousStart = Date.UTC(Math.floor(prevIndex / 12), prevIndex % 12, 1);
     return {
       selection, start, end: tomorrow,
-      previousStart, previousEnd: start,
-      label: "Last 6 months", previousLabel: "the 6 months before",
+      // Same elapsed stretch, six months earlier (#146): the current
+      // window ends today, so the previous one ends the same number
+      // of days after its start instead of running a full 6 months.
+      previousStart, previousEnd: previousStart + (tomorrow - start),
+      label: "Last 6 months", previousLabel: "the same stretch 6 months earlier so far",
       dayCount: Math.max(1, Math.round((tomorrow - start) / DAY_MS)),
       isPartial: true,
     };
@@ -424,6 +464,8 @@ export interface InsightsBucket {
   previousCents: number;
   /** The bucket containing today / the viewed month. */
   isViewed: boolean;
+  /** Entirely after today (#149): dimmed, no previous outline. */
+  isFuture: boolean;
 }
 
 export interface WhoCoveredRow {
@@ -439,6 +481,9 @@ export interface HeatmapDay {
   label: string;
   cents: number;
   inRange: boolean;
+  /** After today (#149): shown dimmed, never tappable. */
+  isFuture: boolean;
+  isToday: boolean;
 }
 
 export interface InsightsRangeSummary {
@@ -490,6 +535,7 @@ function bucketize(
         cents: sumIn(current, start, start + DAY_MS),
         previousCents: range.previousStart === null ? 0 : sumIn(previous, range.previousStart + i * DAY_MS, range.previousStart + (i + 1) * DAY_MS),
         isViewed: start === today,
+        isFuture: start > today,
       });
     }
     return buckets;
@@ -515,6 +561,7 @@ function bucketize(
           ? 0
           : sumIn(previous, range.previousStart + i * 7 * DAY_MS, Math.min(range.previousStart + (i + 1) * 7 * DAY_MS, range.previousEnd ?? 0)),
         isViewed: today >= start && today < end,
+        isFuture: start > today,
       });
     }
     return buckets;
@@ -538,8 +585,11 @@ function bucketize(
       label: step === 3 ? `Q${Math.floor((index % 12) / 3) + 1} ${Math.floor(index / 12)}` : labels.label,
       shortLabel: labels.shortLabel,
       cents: sumIn(current, Math.max(start, range.start), Math.min(end, range.end)),
-      previousCents: range.previousStart === null ? 0 : sumIn(previous, prevStart, prevEnd),
+      previousCents: range.previousStart === null
+        ? 0
+        : sumIn(previous, Math.max(prevStart, range.previousStart), Math.min(prevEnd, range.previousEnd ?? prevEnd)),
       isViewed: kind === "6m" ? index === endIndex : today >= start && today < end,
+      isFuture: start > today,
     });
   }
   return buckets;
@@ -582,6 +632,8 @@ function heatmapDays(
       label: `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`,
       cents: byDay.get(t) ?? 0,
       inRange: t >= range.start && t < range.end,
+      isFuture: t > today,
+      isToday: t === today,
     });
   }
   return { days, label };
@@ -621,18 +673,19 @@ export function summarizeInsightsRange(
     row.previousCents += entry.cents;
     categoryMap.set(entry.category, row);
   }
-  const categories: InsightsCategoryRow[] = [...categoryMap.entries()]
+  const categoryEntries = [...categoryMap.entries()]
     .filter(([, row]) => row.cents > 0)
-    .map(([name, row]) => ({
-      name,
-      cents: row.cents,
-      percent: totalCents > 0 ? Math.round((row.cents / totalCents) * 100) : 0,
-      count: row.count,
-      previousCents: row.previousCents,
-      changeCents: row.cents - row.previousCents,
-      isNew: row.previousCents === 0 && previousTotalCents !== null,
-    }))
-    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+    .sort((a, b) => b[1].cents - a[1].cents || a[0].localeCompare(b[0]));
+  const categoryPercents = largestRemainderPercents(categoryEntries.map(([, row]) => row.cents));
+  const categories: InsightsCategoryRow[] = categoryEntries.map(([name, row], index) => ({
+    name,
+    cents: row.cents,
+    percent: categoryPercents[index],
+    count: row.count,
+    previousCents: row.previousCents,
+    changeCents: row.cents - row.previousCents,
+    isNew: row.previousCents === 0 && previousTotalCents !== null,
+  }));
 
   const coveredMap = new Map<string, WhoCoveredRow>();
   for (const entry of current) {
@@ -682,10 +735,15 @@ export function summarizeInsightsRange(
     biggestDay,
     topCategory: categories[0] ?? null,
     sharedMost,
-    // No previous period (All): a "jump" would compare against nothing.
-    biggestJump: range.previousLabel === null
-      ? null
-      : categories.filter((row) => row.changeCents > 0).sort((a, b) => b.changeCents - a.changeCents)[0] ?? null,
+    // No previous period (All): a "jump" would compare against
+    // nothing. Dedupe (#146): when the biggest jump IS the top
+    // category, the top-category story already tells it — suppress
+    // rather than repeat the same category in two cards.
+    biggestJump: (() => {
+      if (range.previousLabel === null) return null;
+      const jump = categories.filter((row) => row.changeCents > 0).sort((a, b) => b.changeCents - a.changeCents)[0] ?? null;
+      return jump && categories[0] && jump.name === categories[0].name ? null : jump;
+    })(),
     entries: sortedEntries,
     topExpenses: [...current].sort((a, b) => b.cents - a.cents || b.date.getTime() - a.date.getTime()).slice(0, 5),
   };

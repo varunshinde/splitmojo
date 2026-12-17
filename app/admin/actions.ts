@@ -129,7 +129,7 @@ export async function deleteUserAction(formData: FormData) {
     where: { id: target.id },
     data: {
       name: "Deleted user",
-      email: `deleted-${target.id}@deleted.splittab.invalid`,
+      email: `deleted-${target.id}@deleted.splitmojo.invalid`,
       passwordHash: null,
       emailVerifiedAt: null,
       isPlaceholder: true,

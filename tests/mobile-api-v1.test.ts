@@ -291,7 +291,8 @@ run("mobile api v1 flow (DB, mail mocked)", () => {
       expect(res.status).toBe(401);
     }
     const locked = await login(req("/api/v1/auth/login", { method: "POST", ip, body: { email, password } }));
-    expect(locked.status).toBe(401);
-    expect((await locked.json()).error.code).toBe("invalid_credentials");
+    // #143: throttling is a distinct 429, not masked as bad credentials.
+    expect(locked.status).toBe(429);
+    expect((await locked.json()).error.code).toBe("too_many_attempts");
   }, 60000);
 });

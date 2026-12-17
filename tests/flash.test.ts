@@ -8,6 +8,13 @@ describe("flash messages (F8)", () => {
     // ux-audit #72: a rejection is not a void — it never counted.
     expect(flashText("settlement_rejected", "notice")).toBe("Settlement rejected — it never counted toward your balances, so nothing changed.");
   });
+  it("#143: throttle and infrastructure failures are truthful, distinct codes", () => {
+    expect(flashText("login_too_many_attempts", "error")).toContain("Too many sign-in attempts");
+    expect(flashText("login_too_many_attempts", "error")).toContain("wasn't checked");
+    expect(flashText("login_too_many_attempts", "error")).not.toMatch(/locked/i);
+    expect(flashText("service_unavailable", "error")).toContain("problem on our side");
+    expect(flashText("service_unavailable", "error")).not.toContain("Invalid");
+  });
   it("attacker-supplied text is NEVER rendered — generic fallback instead", () => {
     const evil = "Session expired, call 1-800-EVIL to restore access";
     expect(flashText(evil, "error")).toBe("Something went wrong. Please try again.");
