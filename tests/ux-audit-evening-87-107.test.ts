@@ -13,18 +13,22 @@ const balanceViz = read("components/BalanceViz.tsx");
 const settleRow = balanceViz.slice(balanceViz.indexOf("export function SettleRow"));
 
 describe("activity amounts form one flush-right column (#107)", () => {
-  it("amount is the last element on expense rows; Edit/Receipt sit under the subtitle", () => {
-    const actionRow = activity.indexOf("-ml-2 mt-0.5 flex items-center gap-1");
+  it("amount leads the flush-right column; Edit/Receipt sit under it (#167)", () => {
+    // #167 moved Edit/Receipt from their own line under the subtitle
+    // into the right column under the amount. The #107 invariant is
+    // unchanged: the amount is the first, flush-right element of that
+    // column on every money row, never trailing after actions.
+    const column = activity.indexOf("flex shrink-0 flex-col items-end");
     const amount = activity.indexOf("data-activity-amount");
-    expect(actionRow).toBeGreaterThan(-1);
-    expect(amount).toBeGreaterThan(actionRow);
-    // The old trailing placement after the amount is gone.
+    expect(column).toBeGreaterThan(-1);
+    expect(amount).toBeGreaterThan(column);
+    expect(activity.indexOf("<EditExpenseLink")).toBeGreaterThan(amount);
+    expect(activity).not.toContain("-ml-2 mt-0.5 flex items-center gap-1");
     expect(activity).not.toContain("min-h-11 shrink-0 items-center px-1");
-    expect(activity.indexOf("<EditExpenseLink")).toBeLessThan(amount);
   });
   it("every money row carries the measured amount hook, tabular and unbreakable", () => {
     expect(activity.match(/data-activity-amount/g)).toHaveLength(2);
-    expect(activity).toContain("shrink-0 whitespace-nowrap text-base font-semibold tabular-nums");
+    expect(activity).toContain("whitespace-nowrap text-base font-semibold tabular-nums");
   });
   it("voided expenses are labeled and struck through, never silently normal", () => {
     expect(activity).toContain("voided — doesn't count");

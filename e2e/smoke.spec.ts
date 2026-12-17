@@ -365,6 +365,22 @@ test("ux-audit regressions: no mobile horizontal overflow, compact settle rows",
   // #63: Block inviter never renders in disabled-looking neutral-400.
   if (dash.blockClass) expect(dash.blockClass).not.toContain("text-neutral-400");
 
+  // #170: settle chooser and per-person ritual (scope selector when
+  // multi-scope) must not overflow a 390px viewport; amounts stay
+  // inside it.
+  for (const path of ["/settle", `/settle?person=${state.userBId}`]) {
+    await page.goto(path);
+    const settle = await page.evaluate(() => {
+      const de = document.documentElement;
+      const amountRights = [...document.querySelectorAll("span")]
+        .filter((el) => /^(USD|EUR|INR) [\d,]+\.\d{2}$/.test(el.textContent?.trim() || ""))
+        .map((el) => Math.round(el.getBoundingClientRect().right));
+      return { clientW: de.clientWidth, scrollW: de.scrollWidth, amountRights };
+    });
+    expect(settle.scrollW, path).toBeLessThanOrEqual(settle.clientW + 1);
+    for (const right of settle.amountRights) expect(right, path).toBeLessThanOrEqual(settle.clientW + 1);
+  }
+
   await context.close();
 });
 

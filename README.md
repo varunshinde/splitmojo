@@ -206,7 +206,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/activity` | Your expense + settlement feed |
 | `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (group coin, everyone's mini coins, Settle this group) · Expenses (list, add form, group spending below) · Members · Activity |
 | `/search` | Redirects to `/dashboard` — search is the header pill / ⌘K overlay over every page (friends, groups, expenses, actions; scoped to your own data) |
-| `/settings` | Profile, change password, trusted devices, storage, JSON export, delete account |
+| `/settings` | Profile, change password, trusted devices, default split (one per scope, removable), storage, JSON export, delete account |
 | `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |
 | `/api/export` | Download your data as JSON (session only, password hashes stripped) |
 | `POST /api/v1/auth/login` · `POST /api/v1/auth/logout` | Mobile sign-in/out (bearer token; same lockout, verification, and device-code rules as web login) |
