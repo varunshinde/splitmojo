@@ -88,7 +88,7 @@ d("F12 account deletion (tombstone)", () => {
     const u = await prisma.user.findUnique({ where: { id: userId } });
     expect(u).not.toBeNull(); // row survives for other people's ledgers
     expect(u.name).toBe("Deleted user");
-    expect(u.email).toContain("@deleted.splittab.invalid");
+    expect(u.email).toContain("@deleted.splitmojo.invalid");
     expect(u.passwordHash).toBeNull();
     expect(u.emailVerifiedAt).toBeNull();
     expect(await prisma.session.count({ where: { userId } })).toBe(0);

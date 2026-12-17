@@ -74,7 +74,7 @@ run("F4 residual: lockout is per (email, IP) pair (DB, mail mocked)", () => {
   }, 60000);
 
   afterAll(async () => {
-    await prisma.loginAttempt.deleteMany({ where: { email } }).catch(() => {});
+    await prisma.loginAttempt.deleteMany({ where: { email: { in: [email, `f4-ghost-${suffix}@example.com`] } } }).catch(() => {});
     if (userId) await prisma.user.delete({ where: { id: userId } }).catch(() => {});
     await prisma.$disconnect();
   }, 60000);
@@ -86,10 +86,22 @@ run("F4 residual: lockout is per (email, IP) pair (DB, mail mocked)", () => {
         .rejects.toThrow(/NEXT_REDIRECT \/login\?error=invalid_credentials/);
     }
     jar.clear();
+    // #143: lockout is truthful and distinct from a wrong password.
     await expect(authActions.loginAction(form({ email, password })))
-      .rejects.toThrow(/NEXT_REDIRECT \/login\?error=invalid_credentials/);
+      .rejects.toThrow(/NEXT_REDIRECT \/login\?error=login_too_many_attempts/);
     expect(jar.get("session")).toBeUndefined();
     expect(jar.get("device_challenge")).toBeUndefined();
+  }, 60000);
+
+  it("#143: an UNKNOWN email locks out identically — same throttle response, no existence oracle", async () => {
+    const ghost = `f4-ghost-${suffix}@example.com`;
+    setIp("203.0.113.201");
+    for (let i = 0; i < 5; i++) {
+      await expect(authActions.loginAction(form({ email: ghost, password: "wrong-guess" })))
+        .rejects.toThrow(/NEXT_REDIRECT \/login\?error=invalid_credentials/);
+    }
+    await expect(authActions.loginAction(form({ email: ghost, password: "wrong-guess" })))
+      .rejects.toThrow(/NEXT_REDIRECT \/login\?error=login_too_many_attempts/);
   }, 60000);
 
   it("the victim from a different IP is NOT locked out: correct password reaches the device-code step", async () => {

@@ -86,8 +86,9 @@ run("R4: per-email backstop across rotating IPs (DB, mail mocked)", () => {
     }
     setIp("198.51.100.200"); // a fresh IP the attacker has never used
     jar.clear();
+    // #143: the backstop answers with the same truthful throttle code.
     await expect(authActions.loginAction(form({ email, password })))
-      .rejects.toThrow(/NEXT_REDIRECT \/login\?error=invalid_credentials/);
+      .rejects.toThrow(/NEXT_REDIRECT \/login\?error=login_too_many_attempts/);
     expect(jar.get("session")).toBeUndefined();
     expect(jar.get("device_challenge")).toBeUndefined();
   }, 120000);

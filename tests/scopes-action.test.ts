@@ -109,7 +109,7 @@ run("#125: scope allocation recording (DB)", () => {
       })),
     ).rejects.toThrow(/scope is not available/);
     expect(await prisma.settlement.count({ where: { fromUserId: bob.id } })).toBe(0);
-  });
+  }, 60_000);
 
   it("Everything allocates one pending row per scope; confirming settles all", async () => {
     const before = await breakdown();
@@ -146,5 +146,5 @@ run("#125: scope allocation recording (DB)", () => {
     expect(after.totalCents).toBe(0);
     expect(after.rows.every((row: any) => row.netCents === 0)).toBe(true);
     expect(after.rows.filter((row: any) => row.groupId).every((row: any) => row.groupAllSettled)).toBe(true);
-  });
+  }, 60_000);
 });

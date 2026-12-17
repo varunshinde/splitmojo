@@ -7,7 +7,7 @@ import { renderActivity, userLabel, type LabelUser } from "../lib/activity-rende
 const users: Record<string, LabelUser> = {
   alice: { id: "alice", name: "Alice A", email: "alice@example.com", isPlaceholder: false },
   bob: { id: "bob", name: "Bob B", email: "bob@example.com", isPlaceholder: false },
-  ghost: { id: "ghost", name: "Deleted user", email: "deleted-x@deleted.splittab.invalid", isPlaceholder: true },
+  ghost: { id: "ghost", name: "Deleted user", email: "deleted-x@deleted.splitmojo.invalid", isPlaceholder: true },
   newbie: { id: "newbie", name: "carol", email: "carol@example.com", isPlaceholder: true },
 };
 const labelOf = (viewer: string) => (id: string | null) => userLabel(id ? users[id] : undefined, viewer);

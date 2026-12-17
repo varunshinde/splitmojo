@@ -27,7 +27,7 @@ No ads, no daily limits, no premium paywall on the basics.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
 - **Settle up you can trust** — one clear screen per person and scope (who pays whom, exact amount, what a partial payment leaves). Group settlement is its own scope: a group can reach "All settled" without touching outside-group balances, the settle screen offers this-group-only vs outside-groups vs everything (with the split across scopes spelled out before recording), and a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.
 - **Receipt scanning built in** — the Scan / Add action pair sits right under the coin on the dashboard, group, and friend pages (scan lands in the form with that group or friend preselected), and Add → Scan receipt works from anywhere — the camera opens straight away; free, on-device OCR reads the total, merchant, date, and line items and prefills the expense with the photo attached (the photo never leaves the browser for scanning). Each line lands as an editable item row — assign it to whoever had it and the split follows the items; tax/tip splits automatically.
-- **Insights, not just totals** — a calm dashboard (the Split Coin hero — the logo split teal/orange in proportion to what you're owed vs what you owe, net in the center — a short settle list, plain balance rows) and a dedicated Insights page with one lens (7D / 30D / month stepper / 6M / All, plus a searchable Spent-with filter for a person or group) driving every figure: your-share hero with previous-period delta and daily average, a rich categorical-color category coin (color follows the category, teal/orange keep their owed/owe meaning on balance surfaces) whose legend taps filter the expense list, gradient story cards, over-time bars with the previous period as dashed outlines, who covered your share, and a daily spending-rhythm heatmap. Every section reconciles to the same filtered total. The coin theme runs through every page — mini coins on the friends list and group members, a pair coin on each friend page, and the add-expense amount splitting into participant slices live. Group spending sits below the group expense list.
+- **Insights, not just totals** — a calm dashboard (the Split Coin hero — the logo split teal/orange in proportion to what you're owed vs what you owe, net in the center — a short settle list, plain balance rows) and a dedicated Insights page with one lens (7D / 30D / month stepper / 6M / All, plus a searchable Spent-with filter for a person or group) driving every figure: your-share hero with previous-period delta and daily average, a rich categorical-color category coin (color follows the category, teal/orange keep their owed/owe meaning on balance surfaces) whose slices and legend rows (including an expandable Other) filter the expense list in place, gradient story cards, over-time bars with the previous period as dashed outlines, who covered your share, and a daily spending-rhythm heatmap whose days also filter in place. A partial current month compares against the same elapsed days of the previous month, and displayed category percents always sum to 100. Every section reconciles to the same filtered total. The coin theme runs through every page — mini coins on the friends list and group members, a pair coin on each friend page, and the add-expense amount splitting into participant slices live. Group spending sits below the group expense list.
 - **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so insights actually mean something.
 - **Try before you sign up** — the homepage has a fully interactive demo (seeded group, working expenses, balances, settle-up, charts, and receipt splitting). Demo data never leaves the tab.
 - **Search, activity & export** — global search from anywhere (header pill or ⌘K/Ctrl+K) across your friends, groups, and expenses, with grouped results and contextual actions; multi-word queries match every word in any order, and capped sections say "showing first N" instead of silently dropping matches. A full activity feed; and a complete JSON export of your data, any time.
@@ -192,7 +192,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/forgot-password` · `/reset-password?token=…` | Password reset via emailed single-use link |
 | `/logged-out` | Branded sign-out confirmation |
 | `/dashboard` | Split Coin balance hero (teal/orange proportion, net pill), needs-attention settle rows, clean balance and group rows, slim mobile-only Insights doorway (sidebar links Insights on desktop) |
-| `/insights` | Your share by lens (7D/30D/month/6M/All + Spent with): hero vs previous period, categorical category coin with tap-to-filter legend, story cards, over-time bars, who covered it, spending rhythm, top expenses |
+| `/insights` | Your share by lens (month stepper + 7D/30D/6M/All + Spent with): hero vs previous period (elapsed-day comparison for a partial month), interactive category coin + legend filtering the expense list in place, story cards, over-time bars, spending rhythm, who covered it |
 | `/friends` · `/friends/[id]` | Friends with mini balance coins; per-friend pair coin + balance in plain words, story timeline with signed effect + running balance per entry, settle up |
 | `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live segmented-coin preview; scan-first receipt capture prefills it |
 | `/settle` | Settle up by scope: chooser rows are labeled per scope with pending-payment notes; preselected via `?person=` (incl. group context) with a scope selector (this group / outside groups / everything with allocation preview) — editable amount, exact/partial/overpay copy, optional pay-in currency conversion, counterparty confirms each recorded payment |
@@ -285,6 +285,17 @@ GitHub CI runs the full suite against the test database on every push and
 nightly. Schema changes ship as versioned Prisma migrations in
 `prisma/migrations/` (baseline: `20261205174500_baseline`); nobody applies
 DDL to production by hand.
+
+**Migration deploy gate:** a pull request that contains a Prisma
+migration must not merge until the production migration has been
+applied (via `prisma migrate deploy` against production) before or at
+merge time, and the PR must state that requirement explicitly. After
+deploying, smoke-test a production user lookup (sign-in) before
+calling the change done. A merged-but-unapplied migration once broke
+production sign-in while the failure masqueraded as invalid
+credentials; auth errors are now truthful (throttling and
+infrastructure failures say so), but the gate is what prevents the
+outage in the first place.
 
 ### End-to-end smoke tests
 

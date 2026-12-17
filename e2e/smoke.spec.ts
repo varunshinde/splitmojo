@@ -283,9 +283,11 @@ test("split coin theme: friends mini coins, insights coins, split preview coin",
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("img", { name: new RegExp(`Settled up with ${state.nameB}`) })).toBeVisible();
 
-  // Insights (#124): category coin and over-time bars announce numbers.
+  // Insights (#124/#146): interactive category coin slices are
+  // buttons announcing their amounts; over-time bars announce numbers.
   await page.goto("/insights");
-  await expect(page.getByRole("img", { name: /Spending by category:/ })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Spending by category coin" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /General: USD 30\.00, 100%/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /Spending over time:/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Where it went" })).toBeVisible();
 
@@ -603,7 +605,7 @@ test("ux-audit regressions 6: insights empty period keeps controls, categorical 
     });
     expect(top.dates.length).toBeGreaterThanOrEqual(1);
     for (const date of top.dates) {
-      expect(date.text).toMatch(/· \d{4}-\d{2}-\d{2}$/);
+      expect(date.text).toMatch(/· (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/);
       expect(date.scrollW).toBeLessThanOrEqual(date.clientW + 1);
     }
     expect(top.sliceFills.length).toBeGreaterThanOrEqual(1);
@@ -687,6 +689,12 @@ test("ux-audit regressions 8: insights lens + scope settle labels (#124/#125)", 
     await expect(page.getByRole("link", { name: "All", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Who covered it" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Spending rhythm" })).toBeVisible();
+    // #146: tapping a legend row filters the list in place (no URL change).
+    await page.getByRole("button", { name: /General \d+ expense/ }).click();
+    await expect(page.getByRole("heading", { name: "General expenses" })).toBeVisible();
+    expect(page.url()).not.toContain("category=");
+    await page.getByRole("button", { name: "Clear filter" }).click();
+    await expect(page.getByRole("heading", { name: "Top expenses" })).toBeVisible();
     await page.getByRole("link", { name: "7D", exact: true }).click();
     await page.waitForURL(/period=7d/);
     await expect(page.getByText(/Your share · Last 7 days/)).toBeVisible();

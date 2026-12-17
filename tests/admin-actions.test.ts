@@ -150,7 +150,7 @@ run("admin actions (DB, mail mocked)", () => {
     await redirectOf(actions.deleteUserAction(form({ userId: target.id, confirmEmail: target.email })));
     const tomb = await prisma.user.findUnique({ where: { id: target.id } });
     expect(tomb.name).toBe("Deleted user");
-    expect(tomb.email).toBe(`deleted-${target.id}@deleted.splittab.invalid`);
+    expect(tomb.email).toBe(`deleted-${target.id}@deleted.splitmojo.invalid`);
     expect(tomb.passwordHash).toBeNull();
     const audit = await prisma.adminAuditLog.findFirst({ where: { adminId: admin.id, action: "user.delete", targetId: target.id } });
     expect(audit).toBeTruthy();
