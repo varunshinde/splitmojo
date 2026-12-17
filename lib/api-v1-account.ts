@@ -22,6 +22,7 @@ import { searchForUser } from "./search-data";
 import { areFriends } from "./data";
 import { FEEDBACK_CATEGORIES, FEEDBACK_DAILY_LIMIT, FEEDBACK_MAX_CHARS } from "./feedback";
 import { apiError, apiJson, publicProfile, requireBearerUser } from "./api-v1";
+import { reportAuthFailure } from "./report-error";
 
 // Mobile API v1 account surface (chunk 1d): insights, search, push
 // registration, profile/settings, feedback, export, and the auth
@@ -45,12 +46,21 @@ const invalidBody = (what: string) => apiError(400, "invalid_request", `Send a J
 /** Run after the response when possible so timing cannot reveal
  *  whether mail was dispatched (mirrors the web actions). Outside a
  *  request scope (tests) this falls back to running inline. */
-async function inBackground(task: () => Promise<unknown>) {
+async function inBackground(task: () => Promise<unknown>, flow = "background") {
+  // #143: internal failures are reported (flow tag only), never
+  // swallowed silently and never surfaced to the caller.
+  const guarded = async () => {
+    try {
+      await task();
+    } catch (error) {
+      reportAuthFailure(flow, error);
+    }
+  };
   try {
     const { after } = await import("next/server");
-    after(task);
+    after(guarded);
   } catch {
-    await task().catch(() => {});
+    await guarded();
   }
 }
 
@@ -454,11 +464,16 @@ export async function forgotPasswordResponse(request: Request): Promise<Response
     !(await checkEmailSendThrottle("password_reset", email)) &&
     !(await checkEmailSendIpThrottle("password_reset", ip))
   ) {
-    const user = await prisma.user.findUnique({ where: { email } }).catch(() => null);
-    if (user && !user.isPlaceholder) {
-      await recordAttempt("password_reset", email, ip, true);
-      await inBackground(() => sendReset(user.id, email));
-    }
+    // Lookup + send in the background (#143): outward response and
+    // timing never depend on account existence; failures reported.
+    await inBackground(async () => {
+      const user = await prisma.user.findUnique({ where: { email } });
+      if (user && !user.isPlaceholder) {
+        await recordAttempt("password_reset", email, ip, true);
+        const sent = await sendReset(user.id, email);
+        if (!sent.ok) throw new Error("password reset email failed");
+      }
+    }, "forgot_password");
   }
   return apiJson({ status: "check_email" });
 }

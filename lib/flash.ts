@@ -9,6 +9,14 @@ export const FLASH_MESSAGES = {
   invalid_credentials: "Invalid email or password.",
   account_suspended: "This account has been suspended. If you believe this is a mistake, please contact the site administrator.",
   too_many_attempts: "Too many attempts. Please wait a while and try again.",
+  // #143: login throttling is truthful and distinct from a wrong
+  // password. One code for IP throttle, pair lockout, and the email
+  // backstop, so it never reveals which limit tripped or whether the
+  // account exists; no countdown, never "account locked".
+  login_too_many_attempts: "Too many sign-in attempts. Please wait a while and try again. Your password wasn't checked.",
+  // #143: infrastructure failure during sign-in is our problem, not
+  // the user's credentials.
+  service_unavailable: "Sign-in hit a problem on our side, so your password wasn't checked. Please try again in a few minutes.",
   name_required: "Please enter your name.",
   invalid_email: "Please enter a valid email address.",
   disposable_email: "That email provider is a temporary/disposable service, so it can't be used to sign up. Please use a regular email address.",

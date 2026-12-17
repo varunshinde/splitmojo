@@ -16,6 +16,7 @@ import { flashUrl, passwordFlashCode, type FlashCode } from "@/lib/flash";
 import { RESET_TTL_MS, tokenExpiry, tokenState, VERIFICATION_TTL_MS } from "@/lib/tokens";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { capString, MAX_NAME_LEN } from "@/lib/validate";
+import { reportAuthFailure } from "@/lib/report-error";
 
 function backTo(path: string, code: FlashCode): never {
   redirect(flashUrl(path, "error", code));
@@ -53,12 +54,22 @@ function writeDeviceCookie(
  *  timing doesn't reveal whether an email was actually dispatched (F3).
  *  Outside a request scope (unit tests) `after` throws — fall back to
  *  running inline so behavior stays testable and deterministic there. */
-async function inBackground(task: () => Promise<unknown>) {
+async function inBackground(task: () => Promise<unknown>, flow = "background") {
+  // #143: failures inside the background task are reported (flow tag
+  // only), never swallowed silently and never surfaced to the caller —
+  // the outward response stays generic either way.
+  const guarded = async () => {
+    try {
+      await task();
+    } catch (error) {
+      reportAuthFailure(flow, error);
+    }
+  };
   try {
     const { after } = await import("next/server");
-    after(task);
+    after(guarded);
   } catch {
-    await task().catch(() => {});
+    await guarded();
   }
 }
 
@@ -227,22 +238,34 @@ export async function loginAction(formData: FormData) {
   const password = String(formData.get("password") ?? "");
 
   // Per-IP throttle first (stops password spraying across accounts), then
-  // the per-(email, IP) lockout. Both answer with the same generic error.
+  // the per-(email, IP) lockout. #143: all three limits answer with ONE
+  // distinct too-many-attempts message — truthful (the password was not
+  // checked) without revealing which limit tripped or whether the
+  // account exists (unknown emails accumulate attempts the same way).
+  // Throttled attempts are NOT recorded: recording them would keep
+  // refreshing the very window that is blocking the user.
   if (await checkLoginIpThrottle(ip)) {
-    await recordAttempt("login", email, ip, false);
-    backTo("/login", "invalid_credentials");
+    backTo("/login", "login_too_many_attempts");
   }
-  // Lockout check BEFORE credential verification; the error stays generic so
-  // the caller can't tell lockout apart from a wrong password.
+  // Lockout check BEFORE credential verification.
   if (await checkLoginLockout(email, ip)) {
-    backTo("/login", "invalid_credentials");
+    backTo("/login", "login_too_many_attempts");
   }
   // R4: IP-independent backstop — rotating or spoofed IPs cannot walk
   // around this one.
   if (await checkLoginEmailBackstop(email)) {
-    backTo("/login", "invalid_credentials");
+    backTo("/login", "login_too_many_attempts");
   }
-  const user = await prisma.user.findUnique({ where: { email } }).catch(() => null);
+  // #143: a lookup failure is an infrastructure problem, never a wrong
+  // password. Report it (flow tag only) and say so; do not record an
+  // attempt against the user for our outage.
+  let user;
+  try {
+    user = await prisma.user.findUnique({ where: { email } });
+  } catch (error) {
+    reportAuthFailure("login_lookup", error);
+    backTo("/login", "service_unavailable");
+  }
   // Placeholder accounts have no password and cannot log in until claimed.
   // Unknown / passwordless accounts still run a bcrypt compare against a
   // dummy hash, so login timing doesn't reveal whether the email exists (F3).
@@ -452,11 +475,17 @@ export async function resendVerificationAction(formData: FormData) {
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   const generic = flashUrl("/login", "notice", "resend_generic");
   if (isValidEmail(email) && !(await checkEmailSendThrottle("verify_resend", email)) && !(await checkEmailSendIpThrottle("verify_resend", ip))) {
-    const user = await prisma.user.findUnique({ where: { email } }).catch(() => null);
-    if (user && !user.emailVerifiedAt && !user.isPlaceholder) {
-      await recordAttempt("verify_resend", email, ip, true);
-      await inBackground(() => sendVerificationEmail(user.id, email));
-    }
+    // Lookup + send run in the background (#143): the outward generic
+    // response and its timing never depend on whether the account
+    // exists, and internal failures are reported, not masked.
+    await inBackground(async () => {
+      const user = await prisma.user.findUnique({ where: { email } });
+      if (user && !user.emailVerifiedAt && !user.isPlaceholder) {
+        await recordAttempt("verify_resend", email, ip, true);
+        const sent = await sendVerificationEmail(user.id, email);
+        if (!sent.ok) throw new Error("verification resend email failed");
+      }
+    }, "resend_verification");
   }
   redirect(generic);
 }
@@ -468,11 +497,17 @@ export async function forgotPasswordAction(formData: FormData) {
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   const generic = flashUrl("/forgot-password", "notice", "reset_generic");
   if (isValidEmail(email) && !(await checkEmailSendThrottle("password_reset", email)) && !(await checkEmailSendIpThrottle("password_reset", ip))) {
-    const user = await prisma.user.findUnique({ where: { email } }).catch(() => null);
-    if (user && !user.isPlaceholder) {
-      await recordAttempt("password_reset", email, ip, true);
-      await inBackground(() => sendResetEmail(user.id, email));
-    }
+    // Lookup + send run in the background (#143): the outward generic
+    // response and its timing never depend on whether the account
+    // exists, and internal failures are reported, not masked.
+    await inBackground(async () => {
+      const user = await prisma.user.findUnique({ where: { email } });
+      if (user && !user.isPlaceholder) {
+        await recordAttempt("password_reset", email, ip, true);
+        const sent = await sendResetEmail(user.id, email);
+        if (!sent.ok) throw new Error("password reset email failed");
+      }
+    }, "forgot_password");
   }
   redirect(generic);
 }
@@ -613,7 +648,7 @@ export async function deleteAccountAction(formData: FormData) {
     where: { id: user.id },
     data: {
       name: "Deleted user",
-      email: `deleted-${user.id}@deleted.splittab.invalid`,
+      email: `deleted-${user.id}@deleted.splitmojo.invalid`,
       passwordHash: null,
       emailVerifiedAt: null,
       isPlaceholder: true,

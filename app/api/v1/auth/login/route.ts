@@ -24,6 +24,7 @@ import {
 } from "@/lib/device";
 import { deviceCodeEmailHtml, newSigninAlertEmailHtml, sendEmail, type SigninContext } from "@/lib/mail";
 import { apiError, apiJson, loginBodySchema, publicProfile } from "@/lib/api-v1";
+import { reportAuthFailure } from "@/lib/report-error";
 
 export const dynamic = "force-dynamic";
 
@@ -32,8 +33,11 @@ export const dynamic = "force-dynamic";
  * identical semantics in identical order:
  *
  * 1. Per-IP throttle, per-(email, IP) lockout, per-email backstop —
- *    all answered with the same generic invalid_credentials error so
- *    lockout is indistinguishable from a wrong password.
+ *    all answered with one distinct 429 too_many_attempts error
+ *    (#143): truthful that the password was not checked, without
+ *    revealing which limit tripped or whether the account exists.
+ *    A user-lookup infrastructure failure is a 503
+ *    service_unavailable, never masked as invalid credentials.
  * 2. Password verification (dummy-hash compare for unknown or
  *    placeholder accounts, so timing reveals nothing).
  * 3. Unverified / suspended revealed only after the password verifies.
@@ -57,14 +61,21 @@ export async function POST(request: Request) {
   const ip = clientIp(request.headers);
   const invalid = () => apiError(401, "invalid_credentials", "Email or password is incorrect.");
 
-  if (await checkLoginIpThrottle(ip)) {
-    await recordAttempt("login", email, ip, false);
-    return invalid();
-  }
-  if (await checkLoginLockout(email, ip)) return invalid();
-  if (await checkLoginEmailBackstop(email)) return invalid();
+  const throttled = () =>
+    apiError(429, "too_many_attempts", "Too many sign-in attempts. Please wait a while and try again. Your password wasn't checked.");
+  // Throttled attempts are not recorded, so they cannot keep
+  // refreshing the window that is blocking the user (#143).
+  if (await checkLoginIpThrottle(ip)) return throttled();
+  if (await checkLoginLockout(email, ip)) return throttled();
+  if (await checkLoginEmailBackstop(email)) return throttled();
 
-  const user = await prisma.user.findUnique({ where: { email } }).catch(() => null);
+  let user;
+  try {
+    user = await prisma.user.findUnique({ where: { email } });
+  } catch (error) {
+    reportAuthFailure("login_lookup", error);
+    return apiError(503, "service_unavailable", "Sign-in hit a problem on our side, so your password wasn't checked. Please try again in a few minutes.");
+  }
   const ok = user && !user.isPlaceholder && user.passwordHash
     ? await verifyPassword(password, user.passwordHash)
     : await verifyPassword(password, DUMMY_PASSWORD_HASH).then(() => false);
