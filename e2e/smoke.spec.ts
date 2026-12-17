@@ -707,3 +707,44 @@ test("ux-audit regressions 8: insights lens + scope settle labels (#124/#125)", 
     await context.close();
   }
 });
+
+test("ux-audit regression: dashboard Insights doorway is mobile-only (#137)", async ({ browser }) => {
+  // Mobile: slim whole-row doorway, >=44px, navigates to Insights.
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await mobile.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+  const mPage = await mobile.newPage();
+  await mPage.goto("/dashboard");
+  await mPage.waitForLoadState("networkidle");
+  const doorway = mPage.getByRole("link", { name: /Insights: your share this month/ });
+  await expect(doorway).toBeVisible();
+  const box = await doorway.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await expect(mPage.getByRole("heading", { name: "Your spending" })).toHaveCount(0);
+  const overflow = await mPage.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+  // Subline wraps, never truncates: top category stays readable.
+  const sublineFits = await doorway.evaluate((el) => {
+    const sub = el.querySelectorAll("span")[2];
+    return sub ? sub.scrollWidth <= sub.clientWidth + 1 : false;
+  });
+  expect(sublineFits).toBe(true);
+  await doorway.click();
+  await mPage.waitForURL(/\/insights/);
+  await mobile.close();
+
+  // Desktop + tablet boundary: no doorway/card; sidebar Insights shows.
+  for (const width of [768, 1440]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+    const page = await context.newPage();
+    await page.goto("/dashboard");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("link", { name: /Insights: your share this month/ })).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Your spending" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Insights", exact: true }).first()).toBeVisible();
+    await context.close();
+  }
+});

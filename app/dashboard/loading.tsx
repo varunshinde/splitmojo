@@ -42,10 +42,13 @@ export default function DashboardLoading() {
               <RowSkeleton />
             </CardSkeleton>
           </div>
-          <CardSkeleton className="px-5 py-5">
-            <HeadingSkeleton className="w-32" />
-            <Block className="mt-3 h-9 w-36" />
-            <Block className="mt-2 h-4 w-72 max-w-full" />
+          {/* #137: slim mobile-only Insights doorway skeleton. */}
+          <CardSkeleton className="flex min-h-[52px] items-center gap-3 px-4 py-3 md:hidden">
+            <div className="min-w-0 flex-1">
+              <Block className="h-4 w-20" />
+              <Block className="mt-2 h-3 w-44 max-w-full" />
+            </div>
+            <Block className="h-4 w-16 shrink-0" />
           </CardSkeleton>
         </div>
       </div>
