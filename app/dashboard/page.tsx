@@ -185,7 +185,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   <Avatar name={requester.name} seed={requester.email} size="balance" />
                   <span className="min-w-0">
                     <strong className="block truncate">{requester.name}</strong>
-                    <span className="block truncate text-[13px] text-neutral-500">{requester.email}</span>
+                    <span className="block break-words text-[13px] text-neutral-500">{requester.email}</span>
                   </span>
                 </span>
                 <form action={acceptFriendForm}>
@@ -205,7 +205,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       )}
 
       {/* Split Coin hero + settle queue in a left rail on desktop;
-          balances, groups and insights in the right column. On phones
+          balances and groups in the right column. On phones
           the columns stack in the same reading order. */}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
         <div className="min-w-0 space-y-8">
@@ -337,25 +337,30 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       </section>
 
 
+      {/* #137: Insights doorway is mobile-only — at md+ the sidebar
+          already links Insights, so a spending card there is an
+          orphan competing with the coin. On phones (no Insights tab)
+          one slim whole-row link: name, literal subline, ink amount
+          (teal/orange mean owed/owe, never spending). */}
       {!isNewUser && (
-        <section aria-label="Your spending" className="rounded-2xl bg-white px-5 py-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold">Your spending</h2>
-              <p className="mt-2 text-[32px] font-semibold leading-tight tracking-tight tabular-nums">
-                {formatMoney(insights.thisMonthTotalCents, cur)}
-              </p>
-              <p className="mt-1 text-sm text-neutral-500">
-                {insights.thisMonthTopCategory
-                  ? `${insights.thisMonthTopCategory.name} is your top category this month, ${formatMoney(insights.thisMonthTopCategory.cents, cur)}.`
-                  : "No shared spending yet this month."}
-              </p>
-            </div>
-            <Link href="/insights" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline md:min-h-0">
-              See insights
-            </Link>
-          </div>
-        </section>
+        <Link
+          href="/insights"
+          aria-label={`Insights: your share this month ${formatMoney(insights.thisMonthTotalCents, cur)}`}
+          className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-white px-4 py-3 transition hover:bg-neutral-50 md:hidden"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-base font-semibold">Insights</span>
+            <span className="block break-words text-[13px] text-neutral-500">
+              {insights.thisMonthTopCategory
+                ? `Your share this month · Top: ${insights.thisMonthTopCategory.name} ${formatMoney(insights.thisMonthTopCategory.cents, cur)}`
+                : "No shared spending yet this month"}
+            </span>
+          </span>
+          <span className="shrink-0 text-base font-semibold tabular-nums">
+            {formatMoney(insights.thisMonthTotalCents, cur)}
+          </span>
+          <span aria-hidden="true" className="text-neutral-300">›</span>
+        </Link>
       )}
         </div>
       </div>

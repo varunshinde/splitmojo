@@ -191,7 +191,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/verify-email?token=…` | Consumes a setup/verification token |
 | `/forgot-password` · `/reset-password?token=…` | Password reset via emailed single-use link |
 | `/logged-out` | Branded sign-out confirmation |
-| `/dashboard` | Split Coin balance hero (teal/orange proportion, net pill), needs-attention settle rows, clean balance and group rows, spending preview |
+| `/dashboard` | Split Coin balance hero (teal/orange proportion, net pill), needs-attention settle rows, clean balance and group rows, slim mobile-only Insights doorway (sidebar links Insights on desktop) |
 | `/insights` | Your share by lens (7D/30D/month/6M/All + Spent with): hero vs previous period, categorical category coin with tap-to-filter legend, story cards, over-time bars, who covered it, spending rhythm, top expenses |
 | `/friends` · `/friends/[id]` | Friends with mini balance coins; per-friend pair coin + balance in plain words, story timeline with signed effect + running balance per entry, settle up |
 | `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live segmented-coin preview; scan-first receipt capture prefills it |
