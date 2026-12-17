@@ -1,17 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { formatMoney } from "@/lib/format";
 import { largestRemainderPercents, type CategoryCoinPart, type HeatmapDay, type InsightsCategoryRow } from "@/lib/insights";
-import { categoryColor, coinSlices, OTHER_CATEGORY_COLOR, slicePath } from "@/lib/split-coin";
+import { categoryColor, coinSlices, donutSlicePath, OTHER_CATEGORY_COLOR } from "@/lib/split-coin";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { Card } from "@/components/ui/ui";
 
-// Interactive Insights explorer (#146): the category coin, its legend,
-// the expense list beneath it, and the spending-rhythm heatmap share
-// one client state, so tapping a slice / legend row / day filters the
-// list in place — no navigation, scroll preserved. All money figures
+// Interactive Insights explorer (#146, #153): the category coin and
+// its legend filter the expense list directly beneath them; the
+// spending-rhythm heatmap shows a tapped day's expenses in a panel
+// beside it on desktop and directly beneath it on mobile. The two
+// selections are decoupled and nothing ever scrolls the page, so a
+// tap's result always appears next to the control that was tapped.
+// All money figures
 // arrive precomputed from the server summary; this component only
 // filters already-computed entries for list display, it never
 // re-aggregates spending. Category colors are identity only; the
@@ -34,6 +37,62 @@ function shortDate(iso: string): string {
 }
 
 const HEAT_SHADES = ["#EDE9FE", "#C4B5FD", "#8B5CF6", "#6D28D9", "#4C1D95"];
+
+function ExpenseRows({
+  entries,
+  currency,
+  markDates = false,
+}: {
+  entries: ExplorerEntry[];
+  currency: string;
+  markDates?: boolean;
+}) {
+  return (
+    <>
+      <div className="divide-y divide-neutral-100">
+        {entries.slice(0, 20).map((expense) => (
+          <div key={expense.id} className="flex min-h-[52px] items-center gap-1 py-2 md:min-h-12">
+            <Link
+              href={expense.href}
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 transition hover:bg-neutral-50"
+            >
+              <span
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 rounded"
+                style={{ backgroundColor: categoryColor(expense.category) }}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-base font-medium">{expense.description}</span>
+                <span
+                  className="flex min-w-0 text-[13px] text-neutral-500"
+                  title={`${expense.category} · ${expense.where}`}
+                >
+                  <span className="min-w-0 truncate">
+                    <span className="hidden sm:inline">{expense.category} · </span>
+                    {expense.where}
+                  </span>
+                  <span {...(markDates ? { "data-top-expense-date": true } : {})} className="shrink-0 whitespace-nowrap">
+                    {" "}· {shortDate(expense.date)}
+                  </span>
+                </span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className="block whitespace-nowrap text-base font-semibold tabular-nums">
+                  {formatMoney(expense.cents, currency)}
+                </span>
+                <span className="block text-[13px] text-neutral-400">your share</span>
+              </span>
+            </Link>
+            <EditExpenseLink expenseId={expense.id} />
+          </div>
+        ))}
+      </div>
+      {entries.length > 20 && (
+        <p className="mt-2 text-[13px] text-neutral-500">Showing the latest 20 of {entries.length}.</p>
+      )}
+    </>
+  );
+}
 
 export function InsightsExplorer({
   currency,
@@ -71,11 +130,11 @@ export function InsightsExplorer({
   whoCovered: ReactNode;
 }) {
   // Selection is a coin-part id, a constituent category name (when
-  // Other is expanded), or null. A day selection is separate and
-  // mutually exclusive with a category selection.
+  // Other is expanded), or null. A day selection is independent: its
+  // panel lives beside the heatmap, so neither selection clears or
+  // moves the other (#153).
   const [selected, setSelected] = useState<string | null>(initialCategory);
   const [day, setDay] = useState<string | null>(initialDay);
-  const listRef = useRef<HTMLElement>(null);
 
   const partPercents = useMemo(() => largestRemainderPercents(parts.map((part) => part.cents)), [parts]);
   // Fixed amount column sized to the widest amount on show, so the
@@ -98,21 +157,27 @@ export function InsightsExplorer({
   const otherExpanded = selected === "__other__" || selectedConstituent !== null;
 
   const togglePart = (partId: string) => {
-    setDay(null);
     setSelected((current) => (current === partId ? null : partId));
   };
   const toggleConstituent = (name: string) => {
-    setDay(null);
     setSelected((current) => (current === name ? "__other__" : name));
   };
-  const clear = () => {
-    setSelected(null);
-    setDay(null);
-  };
+  const clearCategory = () => setSelected(null);
   const toggleDay = (key: string) => {
-    setSelected(null);
     setDay((current) => (current === key ? null : key));
-    listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const closeDay = () => {
+    const key = day;
+    setDay(null);
+    // The close button unmounts with the panel; return focus to the
+    // day cell without scrolling (#153).
+    if (key) {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`[data-rhythm-day="${key}"]`)
+          ?.focus({ preventScroll: true });
+      });
+    }
   };
 
   const partStats = (part: CategoryCoinPart) => {
@@ -144,20 +209,18 @@ export function InsightsExplorer({
     : selectedConstituent
       ? [selectedConstituent]
       : null;
-  const listEntries = day
-    ? entries.filter((entry) => entry.date === day)
-    : selectedNames
-      ? entries.filter((entry) => selectedNames.includes(entry.category))
-      : entries.filter((entry) => topEntryIds.includes(entry.id))
-          .sort((a, b) => topEntryIds.indexOf(a.id) - topEntryIds.indexOf(b.id));
+  const listEntries = selectedNames
+    ? entries.filter((entry) => selectedNames.includes(entry.category))
+    : entries.filter((entry) => topEntryIds.includes(entry.id))
+        .sort((a, b) => topEntryIds.indexOf(a.id) - topEntryIds.indexOf(b.id));
+  const dayEntries = day ? entries.filter((entry) => entry.date === day) : [];
   const dayLabel = day ? heatmap.find((d) => d.key === day)?.label : null;
-  const listTitle = day
-    ? `Expenses on ${dayLabel}`
-    : selectedPart
-      ? `${selectedPart.label} expenses`
-      : selectedConstituent
-        ? `${selectedConstituent} expenses`
-        : "Top expenses";
+  const dayTotal = dayEntries.reduce((sum, entry) => sum + entry.cents, 0);
+  const listTitle = selectedPart
+    ? `${selectedPart.label} expenses`
+    : selectedConstituent
+      ? `${selectedConstituent} expenses`
+      : "Top expenses";
   const listTotal = selectedPart
     ? selectedPart.cents
     : selectedConstituent
@@ -181,11 +244,11 @@ export function InsightsExplorer({
       <section aria-label="Where it went" className="min-w-0">
         <h2 className="mb-1 text-lg font-semibold">Where it went</h2>
         <p className="mb-3 text-sm text-neutral-500">
-          Tap a slice or a category to filter the expense list below. Tap again to clear.
+          Tap a slice or a category to see its expenses in the list below. Tap again to clear.
         </p>
         <Card className="px-5 py-5">
           <div className="flex min-w-0 flex-col items-center gap-5 sm:flex-row sm:items-start sm:gap-8">
-            <div className="relative shrink-0" style={{ width: 168, height: 168 }}>
+            <div className="relative shrink-0" style={{ width: 192, height: 192 }} data-category-donut>
               <svg viewBox="0 0 64 64" className="h-full w-full" role="group" aria-label="Spending by category coin">
                 {slices.map((slice, index) => {
                   const part = parts[index];
@@ -193,19 +256,20 @@ export function InsightsExplorer({
                     selected === part.id || (part.isOther && selectedConstituent !== null);
                   const dimmed = selected !== null && !isSelected;
                   const mid = ((slice.start + slice.end) / 2) * Math.PI * 2 - Math.PI / 2;
-                  const pop = isSelected && selected === part.id ? 1.6 : 0;
+                  const pop = isSelected && slices.length > 1 ? 2.2 : 0;
                   return (
                     <path
                       key={part.id}
-                      d={slicePath(slice.start, slice.end)}
+                      d={donutSlicePath(slice.start, slice.end)}
+                      fillRule="evenodd"
                       fill={part.isOther ? OTHER_CATEGORY_COLOR : categoryColor(part.label)}
-                      fillOpacity={dimmed ? 0.3 : 1}
+                      fillOpacity={dimmed ? 0.28 : 1}
                       stroke="#FFFFFF"
-                      strokeWidth={slices.length > 1 ? 1.6 : 0}
+                      strokeWidth={slices.length > 1 ? 1.5 : 0}
                       transform={`translate(${Math.cos(mid) * pop} ${Math.sin(mid) * pop})`}
                       role="button"
                       tabIndex={0}
-                      aria-pressed={selected === part.id}
+                      aria-pressed={isSelected}
                       aria-label={`${part.label}: ${formatMoney(part.cents, currency)}, ${partPercents[index]}%. ${selected === part.id ? "Tap to clear the filter." : "Tap to filter the expense list."}`}
                       className="cursor-pointer transition-opacity focus:outline-none focus-visible:stroke-neutral-800"
                       onClick={() => togglePart(part.id)}
@@ -223,26 +287,34 @@ export function InsightsExplorer({
                 {centerLabel ? (
                   <button
                     type="button"
-                    onClick={clear}
+                    onClick={clearCategory}
                     aria-label={`Clear the ${centerLabel.name} filter`}
-                    className="pointer-events-auto max-w-[7.75rem] rounded-full border border-neutral-200 bg-white px-2.5 py-1.5 text-center shadow-md transition hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+                    className="pointer-events-auto flex h-24 w-24 flex-col items-center justify-center rounded-full px-1 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
                   >
-                    <span className="block truncate text-[11px] font-bold uppercase tracking-wide text-neutral-500">
+                    <span className="block max-w-full truncate text-[11px] font-bold uppercase tracking-wide text-neutral-500">
                       {centerLabel.name}
                     </span>
-                    <span className="block whitespace-nowrap text-sm font-bold leading-tight tabular-nums text-ink">
+                    <span
+                      className={`block whitespace-nowrap font-semibold leading-tight tracking-tight tabular-nums text-ink ${
+                        formatMoney(centerLabel.cents, currency).length > 12 ? "text-[13px]" : "text-[15px]"
+                      }`}
+                    >
                       {formatMoney(centerLabel.cents, currency)}
                     </span>
-                    <span className="block whitespace-nowrap text-[10px] font-semibold tabular-nums text-neutral-400">
-                      {centerLabel.percent}% · tap to clear
+                    <span className="block whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-400">
+                      {centerLabel.percent}%
                     </span>
                   </button>
                 ) : (
-                  <div className="max-w-[6.5rem] rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-center shadow-md">
-                    <div className="truncate text-[11px] font-bold uppercase tracking-wide text-neutral-500">
+                  <div className="flex h-24 w-24 flex-col items-center justify-center px-1 text-center">
+                    <div className="max-w-full truncate text-[11px] font-bold uppercase tracking-wide text-neutral-500">
                       {periodLabel}
                     </div>
-                    <div className="whitespace-nowrap text-sm font-bold leading-tight tabular-nums text-ink">
+                    <div
+                      className={`whitespace-nowrap font-semibold leading-tight tracking-tight tabular-nums text-ink ${
+                        formatMoney(totalCents, currency).length > 12 ? "text-[13px]" : "text-[15px]"
+                      }`}
+                    >
                       {formatMoney(totalCents, currency)}
                     </div>
                   </div>
@@ -262,8 +334,12 @@ export function InsightsExplorer({
                         onClick={() => togglePart(part.id)}
                         aria-pressed={isSelected}
                         style={legendGrid}
-                        className={`grid min-h-11 w-full items-start gap-2 rounded-lg px-1.5 py-2 text-left transition hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 ${
-                          isSelected ? "bg-violet-50 ring-1 ring-violet-200" : ""
+                        className={`grid min-h-11 w-full items-start gap-2 rounded-lg px-1.5 py-2 text-left transition hover:bg-neutral-50 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 ${
+                          isSelected
+                            ? "bg-violet-50 ring-1 ring-violet-200"
+                            : selected !== null && !(part.isOther && selectedConstituent !== null)
+                              ? "opacity-55"
+                              : ""
                         }`}
                       >
                         <span
@@ -308,8 +384,12 @@ export function InsightsExplorer({
                                 onClick={() => toggleConstituent(name)}
                                 aria-pressed={isConstituentSelected}
                                 style={legendGrid}
-                                className={`grid min-h-11 w-full items-start gap-2 rounded-lg px-1.5 py-2 text-left transition hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 ${
-                                  isConstituentSelected ? "bg-violet-50 ring-1 ring-violet-200" : ""
+                                className={`grid min-h-11 w-full items-start gap-2 rounded-lg px-1.5 py-2 text-left transition hover:bg-neutral-50 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 ${
+                                  isConstituentSelected
+                                    ? "bg-violet-50 ring-1 ring-violet-200"
+                                    : selectedConstituent !== null
+                                      ? "opacity-55"
+                                      : ""
                                 }`}
                               >
                                 <span
@@ -343,17 +423,17 @@ export function InsightsExplorer({
         </Card>
       </section>
 
-      <section aria-label={selected || day ? "Filtered expenses" : "Top expenses"} className="min-w-0 scroll-mt-4" ref={listRef}>
+      <section aria-label={selected ? "Filtered expenses" : "Top expenses"} className="min-w-0">
         <div className="mb-1 flex flex-wrap items-center gap-2">
           <h2 className="min-w-0 truncate text-lg font-semibold">{listTitle}</h2>
-          {(selected || day) && (
+          {selected && (
             <>
               <span className="rounded-full bg-violet-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-violet-900">
                 {listEntries.length} expense{listEntries.length === 1 ? "" : "s"} · {formatMoney(listTotal, currency)} your share
               </span>
               <button
                 type="button"
-                onClick={clear}
+                onClick={clearCategory}
                 className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
               >
                 Clear filter
@@ -366,48 +446,7 @@ export function InsightsExplorer({
             No expenses match this filter in {periodLabel}.
           </p>
         ) : (
-          <div className="divide-y divide-neutral-100">
-            {listEntries.slice(0, 20).map((expense) => (
-              <div key={expense.id} className="flex min-h-[52px] items-center gap-1 py-2 md:min-h-12">
-                <Link
-                  href={expense.href}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 transition hover:bg-neutral-50"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="h-3.5 w-3.5 shrink-0 rounded"
-                    style={{ backgroundColor: categoryColor(expense.category) }}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-base font-medium">{expense.description}</span>
-                    <span
-                      className="flex min-w-0 text-[13px] text-neutral-500"
-                      title={`${expense.category} · ${expense.where}`}
-                    >
-                      <span className="min-w-0 truncate">
-                        {/* Phone: where/group leads and category drops
-                            (swatch + filter context carry it) so the
-                            group name is not truncated away (#150). */}
-                        <span className="hidden sm:inline">{expense.category} · </span>
-                        {expense.where}
-                      </span>
-                      <span data-top-expense-date className="shrink-0 whitespace-nowrap"> · {shortDate(expense.date)}</span>
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-right">
-                    <span className="block whitespace-nowrap text-base font-semibold tabular-nums">
-                      {formatMoney(expense.cents, currency)}
-                    </span>
-                    <span className="block text-[13px] text-neutral-400">your share</span>
-                  </span>
-                </Link>
-                <EditExpenseLink expenseId={expense.id} />
-              </div>
-            ))}
-          </div>
-        )}
-        {listEntries.length > 20 && (
-          <p className="mt-2 text-[13px] text-neutral-500">Showing the latest 20 of {listEntries.length}.</p>
+          <ExpenseRows entries={listEntries} currency={currency} markDates />
         )}
       </section>
 
@@ -415,10 +454,10 @@ export function InsightsExplorer({
       {overTime}
 
       <div className="grid min-w-0 gap-8 lg:grid-cols-2">
-        <section aria-label="Spending rhythm" className="min-w-0">
+        <section aria-label="Spending rhythm" className={`min-w-0 ${day ? "lg:col-span-2" : ""}`}>
           <h2 className="mb-1 text-lg font-semibold">Spending rhythm</h2>
-          <p className="mb-3 text-sm text-neutral-500">
-            Your share each day in {heatmapLabel}. Tap a day to see its expenses; the dotted day is
+          <p className="mb-3 max-w-[26rem] text-sm text-neutral-500">
+            Your share each day in {heatmapLabel}. Tap a day to see its expenses right here; tap again to clear. The dotted day is
             today and faded days are still ahead.
             {biggestDay && (
               <>
@@ -431,7 +470,8 @@ export function InsightsExplorer({
             )}
           </p>
           <Card className="px-5 py-4">
-            <div className="grid max-w-md grid-cols-7 gap-1.5" role="group" aria-label={`Daily spending in ${heatmapLabel}`}>
+           <div className={day ? "grid min-w-0 gap-x-6 gap-y-3 lg:grid-cols-[23.375rem_minmax(0,1fr)]" : ""}>
+            <div className="order-1 grid w-full max-w-[23.375rem] grid-cols-7 gap-1.5" role="group" aria-label={`Daily spending in ${heatmapLabel}`}>
               {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
                 <div key={d} aria-hidden="true" className="pb-0.5 text-center text-[11px] font-semibold text-neutral-400">
                   {d}
@@ -449,7 +489,7 @@ export function InsightsExplorer({
                 const isBiggest = biggestDayKey === d.key;
                 const cellClass = `relative flex aspect-square min-h-11 flex-col items-center justify-center rounded-lg text-[11px] font-semibold tabular-nums ${
                   isBiggest && day !== d.key ? "ring-2 ring-ink" : ""
-                } ${day === d.key ? "ring-2 ring-violet-600" : ""}`;
+                } ${day === d.key ? "ring-2 ring-violet-600 ring-offset-2 ring-offset-white" : ""}`;
                 const inner = (
                   <>
                     <span>{Number(d.key.slice(8, 10))}</span>
@@ -476,6 +516,7 @@ export function InsightsExplorer({
                   <button
                     key={d.key}
                     type="button"
+                    data-rhythm-day={d.key}
                     onClick={() => toggleDay(d.key)}
                     aria-label={`${d.label}: ${formatMoney(d.cents, currency)}${d.isToday ? " (today)" : ""}${isBiggest ? " (biggest day)" : ""}`}
                     aria-pressed={day === d.key}
@@ -490,16 +531,48 @@ export function InsightsExplorer({
                 );
               })}
             </div>
-            <div className="mt-3 flex items-center gap-1.5 text-xs text-neutral-500">
+          {day && (
+            <section
+              aria-label={`Expenses on ${dayLabel}`}
+              data-rhythm-day-panel
+              className="order-2 min-w-0 border-t border-neutral-100 pt-3 lg:row-span-2 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"
+            >
+              <div aria-live="polite">
+               <div className="flex items-center gap-2">
+                <h3 className="min-w-0 flex-1 truncate text-base font-semibold">Expenses on {dayLabel}</h3>
+                <button
+                  type="button"
+                  onClick={closeDay}
+                  aria-label={`Close expenses on ${dayLabel}`}
+                  className="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+                >
+                  Close
+                </button>
+               </div>
+               <span className="mt-1 inline-block rounded-full bg-violet-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-violet-900">
+                 {dayEntries.length} expense{dayEntries.length === 1 ? "" : "s"} · {formatMoney(dayTotal, currency)} your share
+               </span>
+              </div>
+              {dayEntries.length === 0 ? (
+                <p className="flex min-h-[6rem] items-center text-sm text-neutral-500">
+                  No expenses on {dayLabel} · {formatMoney(0, currency)} your share.
+                </p>
+              ) : (
+                <ExpenseRows entries={dayEntries} currency={currency} />
+              )}
+            </section>
+            )}
+            <div className={`order-3 flex items-center gap-1.5 text-xs text-neutral-500 ${day ? "" : "mt-3"}`}>
               <span>Less</span>
               {["#F5F5F4", ...HEAT_SHADES].map((shade) => (
                 <span key={shade} aria-hidden="true" className="h-3 w-3 rounded" style={{ backgroundColor: shade }} />
               ))}
               <span>More</span>
             </div>
+           </div>
           </Card>
         </section>
-        {whoCovered}
+        <div className={`min-w-0 ${day ? "lg:col-span-2" : ""}`}>{whoCovered}</div>
       </div>
     </>
   );

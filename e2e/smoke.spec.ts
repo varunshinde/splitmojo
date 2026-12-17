@@ -756,3 +756,91 @@ test("ux-audit regression: dashboard Insights doorway is mobile-only (#137)", as
     await context.close();
   }
 });
+
+test("ux-audit regression 9: rhythm day panel stays beside heatmap, donut coin (#153)", async ({ browser }) => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    const context = await browser.newContext({
+      viewport,
+      isMobile: viewport.width < 500,
+      hasTouch: viewport.width < 500,
+    });
+    await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+    const page = await context.newPage();
+    await page.goto("/insights");
+    await page.waitForLoadState("networkidle");
+
+    // Donut: annulus path with a real hole, small bare center.
+    const donut = await page.evaluate(() => {
+      const root = document.querySelector("[data-category-donut]");
+      const path = root?.querySelector("svg path");
+      const center = root?.querySelector("div");
+      return {
+        d: path?.getAttribute("d") ?? "",
+        fillRule: path?.getAttribute("fill-rule") ?? "",
+        centerText: center?.textContent ?? "",
+      };
+    });
+    expect(donut.d).toContain("A 17.5 17.5");
+    expect(donut.d).not.toContain("M 32 32");
+    expect(donut.fillRule).toBe("evenodd");
+
+    // Category tap: center swaps, results adjacent under the coin.
+    await page.getByRole("button", { name: /General \d+ expense/ }).click();
+    await expect(page.getByRole("button", { name: "Clear the General filter" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "General expenses" })).toBeVisible();
+    await page.getByRole("button", { name: "Clear filter" }).click();
+    await expect(page.getByRole("heading", { name: "Top expenses" })).toBeVisible();
+
+    // Rhythm day tap: no scroll, panel beside (desktop) / beneath (mobile).
+    const spendCell = page.locator('button[data-rhythm-day][aria-label*="USD"]:not([aria-label*="USD 0.00"])').first();
+    // Natural reading position: rhythm section at the top of the
+    // viewport, so the adjacent panel must land in the same viewport.
+    await page.evaluate(() => {
+      const section = document.querySelector('section[aria-label="Spending rhythm"]');
+      const top = (section?.getBoundingClientRect().top ?? 0) + window.scrollY;
+      window.scrollTo(0, top - 80);
+    });
+    const before = await page.evaluate(() => {
+      const cell = document.querySelector('button[data-rhythm-day][aria-label*="USD"]:not([aria-label*="USD 0.00"])');
+      const rect = cell?.getBoundingClientRect();
+      return { scrollY: window.scrollY, cellTop: rect?.top ?? -1, cellRight: rect?.right ?? -1 };
+    });
+    await spendCell.click();
+    const panel = page.locator("[data-rhythm-day-panel]");
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("heading", { name: /Expenses on/ })).toBeVisible();
+    const after = await page.evaluate(() => {
+      const cell = document.querySelector('button[data-rhythm-day][aria-pressed="true"]');
+      const panelEl = document.querySelector("[data-rhythm-day-panel]");
+      const grid = document.querySelector('[aria-label^="Daily spending"]');
+      const c = cell?.getBoundingClientRect();
+      const p = panelEl?.getBoundingClientRect();
+      const g = grid?.getBoundingClientRect();
+      return {
+        scrollY: window.scrollY,
+        cellTop: c?.top ?? -1,
+        panelLeft: p?.left ?? -1,
+        panelTop: p?.top ?? -1,
+        gridRight: g?.right ?? -1,
+        gridBottom: g?.bottom ?? -1,
+        innerHeight: window.innerHeight,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    expect(Math.abs(after.scrollY - before.scrollY)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.cellTop - before.cellTop)).toBeLessThanOrEqual(1);
+    expect(after.overflow).toBeLessThanOrEqual(1);
+    if (viewport.width >= 1024) {
+      expect(after.panelLeft).toBeGreaterThanOrEqual(after.gridRight);
+    } else {
+      expect(after.panelTop).toBeGreaterThanOrEqual(after.gridBottom);
+      expect(after.panelTop).toBeLessThan(after.innerHeight);
+    }
+    // Tap again clears; panel unmounts without scrolling.
+    await spendCell.click();
+    await expect(panel).toHaveCount(0);
+    const clearedScroll = await page.evaluate(() => window.scrollY);
+    expect(Math.abs(clearedScroll - before.scrollY)).toBeLessThanOrEqual(1);
+    await context.close();
+  }
+});
