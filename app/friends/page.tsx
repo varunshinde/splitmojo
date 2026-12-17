@@ -157,7 +157,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                   </span>
                 </Link>
                 <span className="shrink-0 text-right">
-                  <span className={net > 0 ? "block text-base font-semibold tabular-nums text-brand" : net < 0 ? "block text-base font-semibold tabular-nums text-owe" : "block text-base font-semibold text-neutral-400"}>
+                  <span className={net > 0 ? "block whitespace-nowrap text-base font-semibold tabular-nums text-brand" : net < 0 ? "block whitespace-nowrap text-base font-semibold tabular-nums text-owe" : "block whitespace-nowrap text-base font-semibold text-neutral-400"}>
                     {net === 0 ? "settled up" : formatMoney(Math.abs(net), cur)}
                   </span>
                   {net !== 0 && <span className="block text-[13px] text-neutral-500">{net > 0 ? "owes you" : "you owe"}</span>}

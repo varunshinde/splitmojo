@@ -146,7 +146,7 @@ export function BalanceRow({
       </span>
       <span
         className={clsx(
-          "shrink-0 text-right text-base font-semibold tabular-nums",
+          "shrink-0 whitespace-nowrap text-right text-base font-semibold tabular-nums",
           tone === "owed" ? "text-brand" : tone === "owe" ? "text-owe" : "text-neutral-400",
         )}
       >

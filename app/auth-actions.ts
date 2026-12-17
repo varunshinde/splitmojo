@@ -13,12 +13,35 @@ import {
   locationLabel, loginCodeMatches, parseDeviceTokens, parseGeo, removeDeviceToken, serializeDeviceTokens, upsertDeviceToken, DEVICE_CHALLENGE_COOKIE, DEVICE_TOKEN_COOKIE, DEVICE_TOKEN_MAX_AGE_S, LOGIN_CODE_MAX_ATTEMPTS, LOGIN_CODE_TTL_MS,
 } from "@/lib/device";
 import { flashUrl, passwordFlashCode, type FlashCode } from "@/lib/flash";
+import { AUTH_FORM_ECHO_COOKIE, AUTH_FORM_ECHO_MAX_AGE_S, serializeAuthFormEcho, type AuthFormEcho } from "@/lib/auth-form-echo";
 import { RESET_TTL_MS, tokenExpiry, tokenState, VERIFICATION_TTL_MS } from "@/lib/tokens";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { capString, MAX_NAME_LEN } from "@/lib/validate";
 import { reportAuthFailure } from "@/lib/report-error";
 
-function backTo(path: string, code: FlashCode): never {
+/**
+ * Error redirect for the login/signup forms (#178): the typed name/email
+ * ride back in a short-lived httpOnly cookie so the form redisplays them
+ * instead of wiping the fields — never in the URL (history/logs), and
+ * the password is never echoed. Identical on every error path
+ * (invalid credentials, lockout, throttle, validation), so it reveals
+ * nothing about whether an account exists. Best-effort: a cookie
+ * failure must never change the auth outcome or message.
+ */
+async function backTo(path: string, code: FlashCode, echo?: Partial<AuthFormEcho>): Promise<never> {
+  if (echo) {
+    try {
+      (await cookies()).set(AUTH_FORM_ECHO_COOKIE, serializeAuthFormEcho(echo), {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: AUTH_FORM_ECHO_MAX_AGE_S,
+      });
+    } catch {
+      // Echo is a convenience; the error redirect stands without it.
+    }
+  }
   redirect(flashUrl(path, "error", code));
 }
 
@@ -104,16 +127,16 @@ export async function signupAction(formData: FormData) {
   // Per-IP signup throttle (10/hour). Generic message — no details leaked.
   if (await checkSignupThrottle(ip)) {
     await recordAttempt("signup", email, ip, false);
-    backTo("/signup", "too_many_attempts");
+    await backTo("/signup", "too_many_attempts", { name, email });
   }
-  if (!name) backTo("/signup", "name_required");
-  if (!isValidEmail(email)) backTo("/signup", "invalid_email");
+  if (!name) await backTo("/signup", "name_required", { name, email });
+  if (!isValidEmail(email)) await backTo("/signup", "invalid_email", { name, email });
   // Disposable temp-mail domains: a top source of bogus signups. This
   // reveals nothing about any account — only that the domain itself is
   // a throwaway provider — so a specific message is safe here.
   if (isDisposableEmail(email)) {
     await recordAttempt("signup", email, ip, false);
-    backTo("/signup", "disposable_email");
+    await backTo("/signup", "disposable_email", { name, email });
   }
 
   // F2: NO password is collected at signup. A password set before the email
@@ -167,7 +190,7 @@ export async function signupAction(formData: FormData) {
   }
   const sent = await sendVerificationEmail(userId, email);
   if (!sent.ok) {
-    backTo("/signup", "signup_send_failed");
+    await backTo("/signup", "signup_send_failed", { name, email });
   }
   await recordAttempt("verify_signup", email, ip, true);
   redirect(done);
@@ -245,26 +268,27 @@ export async function loginAction(formData: FormData) {
   // Throttled attempts are NOT recorded: recording them would keep
   // refreshing the very window that is blocking the user.
   if (await checkLoginIpThrottle(ip)) {
-    backTo("/login", "login_too_many_attempts");
+    await backTo("/login", "login_too_many_attempts", { email });
   }
   // Lockout check BEFORE credential verification.
   if (await checkLoginLockout(email, ip)) {
-    backTo("/login", "login_too_many_attempts");
+    await backTo("/login", "login_too_many_attempts", { email });
   }
   // R4: IP-independent backstop — rotating or spoofed IPs cannot walk
   // around this one.
   if (await checkLoginEmailBackstop(email)) {
-    backTo("/login", "login_too_many_attempts");
+    await backTo("/login", "login_too_many_attempts", { email });
   }
   // #143: a lookup failure is an infrastructure problem, never a wrong
   // password. Report it (flow tag only) and say so; do not record an
   // attempt against the user for our outage.
-  let user;
+  let user: Awaited<ReturnType<typeof prisma.user.findUnique>> = null;
   try {
     user = await prisma.user.findUnique({ where: { email } });
   } catch (error) {
     reportAuthFailure("login_lookup", error);
-    backTo("/login", "service_unavailable");
+    await backTo("/login", "service_unavailable", { email });
+    throw error; // unreachable: backTo redirects (throws)
   }
   // Placeholder accounts have no password and cannot log in until claimed.
   // Unknown / passwordless accounts still run a bcrypt compare against a
@@ -274,11 +298,24 @@ export async function loginAction(formData: FormData) {
     : await verifyPassword(password, DUMMY_PASSWORD_HASH).then(() => false);
   if (!user || !ok) {
     await recordAttempt("login", email, ip, false);
-    backTo("/login", "invalid_credentials");
+    await backTo("/login", "invalid_credentials", { email });
+    throw new Error("unreachable: backTo redirects");
   }
+  if (!user) throw new Error("unreachable: checked above");
   // Password is correct at this point — only NOW may we reveal that the
   // account is unverified (revealing it earlier would be an oracle).
   if (!user.emailVerifiedAt) {
+    try {
+      (await cookies()).set(AUTH_FORM_ECHO_COOKIE, serializeAuthFormEcho({ email }), {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: AUTH_FORM_ECHO_MAX_AGE_S,
+      });
+    } catch {
+      // Best-effort echo, as in backTo.
+    }
     redirect(flashUrl("/login", "error", "unverified", "&unverified=1"));
   }
   // Suspension is revealed only after the password verifies (same oracle
@@ -286,7 +323,7 @@ export async function loginAction(formData: FormData) {
   // a suspended account must not clear its failure counters or reach the
   // device gate.
   if (user.isSuspended) {
-    backTo("/login", "account_suspended");
+    await backTo("/login", "account_suspended", { email });
   }
   await recordAttempt("login", email, ip, true); // success clears the failure counter
   // --- Device gate (N1) -----------------------------------------------------
@@ -348,7 +385,7 @@ export async function loginAction(formData: FormData) {
   // code-send cap — e.g. after a domain change made a known browser look
   // like a new device and burned the day's codes.
   if ((await checkEmailSendThrottle("device_code", email)) || (await checkEmailSendIpThrottle("device_code", ip))) {
-    backTo("/login", "code_throttled");
+    await backTo("/login", "code_throttled", { email });
   }
   await prisma.loginChallenge.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
   const code = generateLoginCode();
@@ -366,7 +403,7 @@ export async function loginAction(formData: FormData) {
     html: deviceCodeEmailHtml(code, signinContext(ua, geo, ip)),
   });
   if (!sent.ok) {
-    backTo("/login", "code_send_failed");
+    await backTo("/login", "code_send_failed", { email });
   }
   await recordAttempt("device_code", email, ip, true);
   (await cookies()).set(DEVICE_CHALLENGE_COOKIE, challenge.id, {

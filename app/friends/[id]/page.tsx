@@ -13,7 +13,7 @@ import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { convertCurrency } from "@/lib/currency";
 import { Button, buttonClass, Card } from "@/components/ui/ui";
 import { ConfirmButton } from "@/components/ConfirmButton";
-import { CoinDisc } from "@/components/Coins";
+import { CoinCenterPill, CoinDisc } from "@/components/Coins";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
 import { pairCoinFraction } from "@/lib/split-coin";
 import { ledgerDotKind, withRunningBalance } from "@/lib/balance-viz";
@@ -240,23 +240,19 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   : `You owe ${friend.name} ${formatMoney(-net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you. ${legendSettlementText}`
             }
           >
-            <div className="rounded-full border border-neutral-200 bg-white px-3.5 py-1 shadow-md">
-              {net === 0 ? (
-                <span className="text-[15px] font-bold text-ink">All settled</span>
-              ) : (
-                <>
-                  {/* Direction only (ux-audit #74): a long name truncated
-                      here and cut off "owes you" entirely. The full name
-                      is in the headline and the coin aria-label. */}
-                  <span className="block whitespace-nowrap text-[10px] font-bold uppercase tracking-widest text-neutral-400">
-                    {net > 0 ? "Owes you" : "You owe"}
-                  </span>
-                  <span className={`block text-[15px] font-bold leading-tight tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>
-                    {net > 0 ? "+" : "−"}{formatMoney(Math.abs(net), cur)}
-                  </span>
-                </>
-              )}
-            </div>
+            {/* Direction only (ux-audit #74): a long name truncated here
+                and cut off "owes you" entirely. The full name is in the
+                headline and the coin aria-label. */}
+            {net === 0 ? (
+              <CoinCenterPill amount="All settled" coinSize={144} />
+            ) : (
+              <CoinCenterPill
+                label={net > 0 ? "Owes you" : "You owe"}
+                amount={`${net > 0 ? "+" : "−"}${formatMoney(Math.abs(net), cur)}`}
+                coinSize={144}
+                toneClass={net > 0 ? "text-brand" : "text-owe"}
+              />
+            )}
           </CoinDisc>
           <div className="min-w-0 flex-1">
             {net === 0 ? (

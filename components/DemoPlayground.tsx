@@ -163,7 +163,7 @@ export function DemoPlayground() {
   }
 
   const tabBtn = (t: Tab) =>
-    `rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${tab === t ? "bg-brand text-white" : "bg-app text-neutral-600 hover:bg-brand-light hover:text-brand-dark"}`;
+    `inline-flex min-h-11 items-center rounded-full px-3.5 py-1.5 text-sm font-semibold transition md:min-h-0 ${tab === t ? "bg-brand text-white" : "bg-app text-neutral-600 hover:bg-brand-light hover:text-brand-dark"}`;
 
   return (
     <div className="overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-xl">
@@ -181,13 +181,13 @@ export function DemoPlayground() {
           </div>
         </div>
         <span className="rounded-full bg-owe/10 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-owe">Live demo</span>
-        <button type="button" onClick={resetDemo} className="ml-auto text-sm font-medium text-neutral-600 hover:text-brand">Reset demo</button>
+        <button type="button" onClick={resetDemo} className="ml-auto inline-flex min-h-11 items-center px-2 text-sm font-medium text-neutral-600 hover:text-brand md:min-h-0">Reset demo</button>
       </div>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 px-5 pt-4 sm:px-7">
         {TABS.map((t) => (
-          <button key={t} type="button" className={tabBtn(t)} onClick={() => setTab(t)}>
+          <button key={t} type="button" aria-pressed={tab === t} className={tabBtn(t)} onClick={() => setTab(t)}>
             {t}
             {t === "Settle up" && suggestions.length > 0 && (
               <span className="ml-1.5 rounded-full bg-owe px-1.5 py-0.5 text-[0.65rem] font-bold text-white">{suggestions.length}</span>
@@ -202,26 +202,26 @@ export function DemoPlayground() {
             <form onSubmit={addExpense} className="space-y-3 rounded-2xl bg-app p-4">
               <div className="text-sm font-semibold">Add an expense — try it</div>
               <div className="grid gap-2 sm:grid-cols-[1fr_110px]">
-                <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="e.g. Taxi to the airport" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand" />
-                <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="$ 0.00" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand" />
+                <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="e.g. Taxi to the airport" aria-label="Expense description" className="min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base outline-none focus:border-brand md:min-h-0 md:text-sm" />
+                <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="$ 0.00" aria-label="Expense amount in dollars" className="min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base outline-none focus:border-brand md:min-h-0 md:text-sm" />
               </div>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="text-neutral-500">Paid by</span>
-                <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} className="rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm">
+                <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} aria-label="Paid by" className="min-h-11 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm md:min-h-0">
                   {PEOPLE.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
-                <select value={category} onChange={(e) => setCategory(e.target.value as Category)} className="rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm">
+                <select value={category} onChange={(e) => setCategory(e.target.value as Category)} aria-label="Category" className="min-h-11 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm md:min-h-0">
                   {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
                 <span className="text-neutral-500">Split between</span>
                 <span className="flex flex-wrap gap-1.5">
                   {PEOPLE.map((p) => (
-                    <button key={p.id} type="button" onClick={() => toggleAmong(p.id)} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${among.includes(p.id) ? "bg-brand text-white" : "bg-white text-neutral-500 ring-1 ring-neutral-300"}`}>
+                    <button key={p.id} type="button" aria-pressed={among.includes(p.id)} onClick={() => toggleAmong(p.id)} className={`inline-flex min-h-11 items-center rounded-full px-3 py-1 text-xs font-semibold md:min-h-0 md:px-2.5 ${among.includes(p.id) ? "bg-brand text-white" : "bg-white text-neutral-500 ring-1 ring-neutral-300"}`}>
                       {p.name}
                     </button>
                   ))}
                 </span>
-                <button type="submit" className="ml-auto rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Add expense</button>
+                <button type="submit" className="ml-auto inline-flex min-h-11 items-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark md:min-h-0">Add expense</button>
               </div>
               {formError && <p className="text-sm text-red-600">{formError}</p>}
             </form>
@@ -231,14 +231,14 @@ export function DemoPlayground() {
                 <li key={e.id} className="flex items-center gap-3 py-2.5">
                   <Avatar name={nameOf(e.paidBy)} seed={e.paidBy} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium">{e.desc}</div>
+                    <div className="break-words text-sm font-medium">{e.desc}</div>
                     <div className="text-xs text-neutral-500">
-                      {nameOf(e.paidBy)} paid · split {e.among.length === PEOPLE.length ? "4 ways" : `between ${e.among.map(nameOf).join(", ")}`}
+                      {nameOf(e.paidBy)} paid · <span className="sm:hidden">{e.category} · </span>split {e.among.length === PEOPLE.length ? "4 ways" : `between ${e.among.map(nameOf).join(", ")}`}
                     </div>
                   </div>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${CATEGORY_STYLES[e.category]}`}>{e.category}</span>
-                  <span className="w-20 text-right text-sm font-semibold">{fmt(e.cents)}</span>
-                  <button type="button" title="Remove expense" onClick={() => setExpenses((prev) => prev.filter((x) => x.id !== e.id))} className="text-neutral-300 hover:text-red-500">✕</button>
+                  <span className={`hidden shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold sm:inline-flex ${CATEGORY_STYLES[e.category]}`}>{e.category}</span>
+                  <span className="shrink-0 whitespace-nowrap text-right text-sm font-semibold tabular-nums">{fmt(e.cents)}</span>
+                  <button type="button" aria-label={`Remove ${e.desc}`} title="Remove expense" onClick={() => setExpenses((prev) => prev.filter((x) => x.id !== e.id))} className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition hover:text-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand md:min-h-9 md:min-w-9">✕</button>
                 </li>
               ))}
             </ul>
@@ -258,7 +258,7 @@ export function DemoPlayground() {
                   <div className="h-3 flex-1 overflow-hidden rounded-full bg-app">
                     <div className={`h-full rounded-full ${net >= 0 ? "bg-brand" : "bg-owe"}`} style={{ width: `${Math.max(4, (Math.abs(net) / max) * 100)}%` }} />
                   </div>
-                  <span className={`w-32 text-right text-sm font-semibold ${net > 0 ? "text-brand" : net < 0 ? "text-owe" : "text-neutral-400"}`}>
+                  <span className={`shrink-0 whitespace-nowrap text-right text-sm font-semibold tabular-nums ${net > 0 ? "text-brand" : net < 0 ? "text-owe" : "text-neutral-400"}`}>
                     {net > 0 ? `is owed ${fmt(net)}` : net < 0 ? `owes ${fmt(net)}` : "settled up"}
                   </span>
                 </div>
@@ -275,8 +275,8 @@ export function DemoPlayground() {
                 <div className="text-sm font-semibold">{nameOf(pending.from)} recorded a payment of {fmt(pending.cents)} to {nameOf(pending.to)}</div>
                 <p className="mt-0.5 text-sm text-neutral-600">In SplitMojo a settlement only counts once the other side confirms it — nobody can rewrite the ledger alone. Confirm it as {nameOf(pending.to)}:</p>
                 <div className="mt-3 flex gap-2">
-                  <button type="button" onClick={() => { setConfirmed((prev) => [...prev, pending]); setPending(null); }} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Confirm as {nameOf(pending.to)}</button>
-                  <button type="button" onClick={() => setPending(null)} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-neutral-600 ring-1 ring-neutral-300 hover:bg-app">Reject</button>
+                  <button type="button" onClick={() => { setConfirmed((prev) => [...prev, pending]); setPending(null); }} className="inline-flex min-h-11 items-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark md:min-h-0">Confirm as {nameOf(pending.to)}</button>
+                  <button type="button" onClick={() => setPending(null)} className="inline-flex min-h-11 items-center rounded-lg bg-white px-4 py-2 text-sm font-semibold text-neutral-600 ring-1 ring-neutral-300 hover:bg-app md:min-h-0">Reject</button>
                 </div>
               </div>
             )}
@@ -284,7 +284,7 @@ export function DemoPlayground() {
               <div key={`${s.from}-${s.to}-${s.cents}`} className="flex flex-wrap items-center gap-3 rounded-2xl bg-app px-4 py-3">
                 <span className="flex items-center gap-2 text-sm"><Avatar name={nameOf(s.from)} seed={s.from} /> <strong>{nameOf(s.from)}</strong> pays <strong>{nameOf(s.to)}</strong></span>
                 <span className="text-sm font-bold text-owe">{fmt(s.cents)}</span>
-                <button type="button" disabled={!!pending} onClick={() => setPending(s)} className="ml-auto rounded-lg bg-owe px-4 py-2 text-sm font-semibold text-white hover:bg-owe-dark disabled:cursor-not-allowed disabled:opacity-40">
+                <button type="button" disabled={!!pending} onClick={() => setPending(s)} className="ml-auto inline-flex min-h-11 items-center rounded-lg bg-owe px-4 py-2 text-sm font-semibold text-white hover:bg-owe-dark disabled:cursor-not-allowed disabled:opacity-40 md:min-h-0">
                   Record payment
                 </button>
               </div>
@@ -314,7 +314,7 @@ export function DemoPlayground() {
                     <div key={p.id} className="flex items-center gap-2 text-sm">
                       <span className="w-12">{p.name}</span>
                       <div className="h-3 flex-1 overflow-hidden rounded-full bg-app"><div className="h-full rounded-full bg-brand" style={{ width: `${Math.max(3, (v / max) * 100)}%` }} /></div>
-                      <span className="w-16 text-right font-medium">{fmt(v)}</span>
+                      <span className="min-w-16 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{fmt(v)}</span>
                     </div>
                   );
                 })}
@@ -330,7 +330,7 @@ export function DemoPlayground() {
                     <div key={c} className="flex items-center gap-2 text-sm">
                       <span className="w-20"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${CATEGORY_STYLES[c]}`}>{c}</span></span>
                       <div className="h-3 flex-1 overflow-hidden rounded-full bg-app"><div className="h-full rounded-full bg-owe" style={{ width: `${Math.max(3, (v / max) * 100)}%` }} /></div>
-                      <span className="w-16 text-right font-medium">{fmt(v)}</span>
+                      <span className="min-w-16 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{fmt(v)}</span>
                     </div>
                   );
                 })}
@@ -350,12 +350,12 @@ export function DemoPlayground() {
               <ul className="divide-y divide-neutral-200/70">
                 {receipt.map((item) => (
                   <li key={item.id} className="flex items-center gap-3 py-2 text-sm">
-                    <span className="flex-1">{item.name}</span>
-                    <span className="font-medium">{fmt(item.cents)}</span>
+                    <span className="min-w-0 flex-1 break-words">{item.name}</span>
+                    <span className="shrink-0 whitespace-nowrap font-medium tabular-nums">{fmt(item.cents)}</span>
                     <select
                       value={item.assign}
                       onChange={(e) => setReceipt((prev) => prev.map((x) => (x.id === item.id ? { ...x, assign: e.target.value } : x)))}
-                      className="rounded-lg border border-neutral-300 bg-white px-2 py-1 text-xs"
+                      className="min-h-11 shrink-0 rounded-lg border border-neutral-300 bg-white px-2 py-1 text-xs md:min-h-0"
                       aria-label={`Assign ${item.name}`}
                     >
                       <option value="all">Everyone</option>

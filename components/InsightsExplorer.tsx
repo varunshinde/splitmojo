@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { formatMoney } from "@/lib/format";
+import { coinPillFontSize } from "@/lib/coin-pill"; // donut center: 109px budget = 96px hole at the helper's 88% share (#181)
 import { largestRemainderPercents, type CategoryCoinPart, type HeatmapDay, type InsightsCategoryRow } from "@/lib/insights";
 import { categoryColor, coinSlices, donutSlicePath, OTHER_CATEGORY_COLOR } from "@/lib/split-coin";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
@@ -331,9 +332,8 @@ export function InsightsExplorer({
                       {centerLabel.name}
                     </span>
                     <span
-                      className={`block whitespace-nowrap font-semibold leading-tight tracking-tight tabular-nums text-ink ${
-                        formatMoney(centerLabel.cents, currency).length > 12 ? "text-[13px]" : "text-[15px]"
-                      }`}
+                      className="block whitespace-nowrap font-semibold leading-tight tracking-tight tabular-nums text-ink"
+                      style={{ fontSize: coinPillFontSize(formatMoney(centerLabel.cents, currency), 109, 15, 0) }}
                     >
                       {formatMoney(centerLabel.cents, currency)}
                     </span>
@@ -347,9 +347,8 @@ export function InsightsExplorer({
                       {periodLabel}
                     </div>
                     <div
-                      className={`whitespace-nowrap font-semibold leading-tight tracking-tight tabular-nums text-ink ${
-                        formatMoney(totalCents, currency).length > 12 ? "text-[13px]" : "text-[15px]"
-                      }`}
+                      className="whitespace-nowrap font-semibold leading-tight tracking-tight tabular-nums text-ink"
+                      style={{ fontSize: coinPillFontSize(formatMoney(totalCents, currency), 109, 15, 0) }}
                     >
                       {formatMoney(totalCents, currency)}
                     </div>

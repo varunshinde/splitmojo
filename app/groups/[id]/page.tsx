@@ -19,7 +19,7 @@ import { Avatar } from "@/components/Avatar";
 import { Button, buttonClass, Card } from "@/components/ui/ui";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
-import { CoinDisc, MiniCoin } from "@/components/Coins";
+import { CoinCenterPill, CoinDisc, MiniCoin } from "@/components/Coins";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
 import { coinFraction } from "@/lib/split-coin";
 import { groupCoinSubline } from "@/lib/group-subline";
@@ -325,15 +325,15 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       : `You owe ${formatMoney(-myBalance, group.baseCurrency)} in ${group.name}.`
                 }
               >
-                <div className="rounded-full border border-neutral-200 bg-white px-3 py-1 shadow-md">
-                  {myBalance === 0 ? (
-                    <span className="text-[13px] font-bold text-ink">All settled</span>
-                  ) : (
-                    <span className={`text-[15px] font-bold tabular-nums ${myBalance > 0 ? "text-brand" : "text-owe"}`}>
-                      {myBalance > 0 ? "+" : "−"}{formatMoney(Math.abs(myBalance), group.baseCurrency)}
-                    </span>
-                  )}
-                </div>
+                {myBalance === 0 ? (
+                  <CoinCenterPill amount="All settled" coinSize={128} maxFontPx={13} />
+                ) : (
+                  <CoinCenterPill
+                    amount={`${myBalance > 0 ? "+" : "−"}${formatMoney(Math.abs(myBalance), group.baseCurrency)}`}
+                    coinSize={128}
+                    toneClass={myBalance > 0 ? "text-brand" : "text-owe"}
+                  />
+                )}
               </CoinDisc>
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-bold uppercase tracking-widest text-neutral-400">Your share of {group.name}</div>

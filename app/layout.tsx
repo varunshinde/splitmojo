@@ -21,7 +21,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 
 function Logo({ href }: { href: string }) {
   return (
-    <Link href={href} className="flex items-center gap-2 text-lg font-bold tracking-tight text-ink">
+    <Link href={href} aria-label="SplitMojo home" className="flex min-h-11 min-w-11 items-center gap-2 text-lg font-bold tracking-tight text-ink md:min-h-0 md:min-w-0">
       <img src="/logo-mark.svg" alt="" className="h-8 w-8 shrink-0" />
       <span className="hidden min-[480px]:inline">SplitMojo</span>
     </Link>
@@ -39,7 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <div className="mx-auto flex max-w-6xl items-center justify-between p-3">
                 <Logo href="/" />
                 <div className="flex items-center gap-2">
-                  <Link href="/login" className="rounded-lg px-3 py-2 text-sm font-semibold text-brand hover:bg-brand-light">Log in</Link>
+                  <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-semibold text-brand hover:bg-brand-light md:min-h-0">Log in</Link>
                   <Link href="/signup" className={buttonClass()}>Sign up free</Link>
                 </div>
               </div>

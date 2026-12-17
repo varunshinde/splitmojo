@@ -1,6 +1,6 @@
 "use client";
 
-import { SegmentedCoin, type SegmentedSlice } from "./Coins";
+import { CoinCenterPill, SegmentedCoin, type SegmentedSlice } from "./Coins";
 import { coinSlices, segmentColor } from "@/lib/split-coin";
 import { formatMoney } from "@/lib/format";
 
@@ -48,12 +48,13 @@ export function SplitCoinPreview({
     <div className="rounded-2xl border border-neutral-200 bg-white px-4 py-3">
       <div className="flex items-center gap-4 sm:gap-6">
         <SegmentedCoin slices={slices} size={112} ariaLabel={ariaLabel}>
-          <div className="rounded-full border border-neutral-200 bg-white px-3 py-1 text-center shadow-md">
-            <div className="whitespace-nowrap text-base font-bold leading-tight tabular-nums text-ink">
-              {amountCents !== null && amountCents > 0 ? formatMoney(amountCents, currency) : "—"}
-            </div>
-            <div className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">Total</div>
-          </div>
+          <CoinCenterPill
+            label="Total"
+            labelAfter
+            amount={amountCents !== null && amountCents > 0 ? formatMoney(amountCents, currency) : "—"}
+            coinSize={112}
+            maxFontPx={16}
+          />
         </SegmentedCoin>
         <div className="w-full min-w-0 flex-1">
           <div className="mb-1 text-xs font-bold uppercase tracking-widest text-neutral-400">
