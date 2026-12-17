@@ -38,6 +38,8 @@ function shortDate(iso: string): string {
 
 const HEAT_SHADES = ["#EDE9FE", "#C4B5FD", "#8B5CF6", "#6D28D9", "#4C1D95"];
 
+const ROW_PAGE = 20;
+
 function ExpenseRows({
   entries,
   currency,
@@ -47,10 +49,17 @@ function ExpenseRows({
   currency: string;
   markDates?: boolean;
 }) {
+  // Expand in place 20 at a time (#146 item 13): every entry is
+  // already on the client, but one-tap show-all would bury the rest
+  // of the page under hundreds of rows/tab stops. Callers key this
+  // component by selection/day so expansion never carries across
+  // filters. Append-only, no scroll movement.
+  const [visible, setVisible] = useState(ROW_PAGE);
+  const shown = Math.min(visible, entries.length);
   return (
     <>
       <div className="divide-y divide-neutral-100">
-        {entries.slice(0, 20).map((expense) => (
+        {entries.slice(0, shown).map((expense) => (
           <div key={expense.id} className="flex min-h-[52px] items-center gap-1 py-2 md:min-h-12">
             <Link
               href={expense.href}
@@ -87,8 +96,22 @@ function ExpenseRows({
           </div>
         ))}
       </div>
-      {entries.length > 20 && (
-        <p className="mt-2 text-[13px] text-neutral-500">Showing the latest 20 of {entries.length}.</p>
+      {entries.length > ROW_PAGE && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-3">
+          {shown < entries.length && (
+            <button
+              type="button"
+              onClick={() => setVisible((count) => count + ROW_PAGE)}
+              aria-label={`Show ${Math.min(ROW_PAGE, entries.length - shown)} more expenses, showing ${shown} of ${entries.length}`}
+              className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+            >
+              Show {Math.min(ROW_PAGE, entries.length - shown)} more
+            </button>
+          )}
+          <p aria-live="polite" className="text-[13px] text-neutral-500">
+            {shown < entries.length ? `Showing ${shown} of ${entries.length}.` : `Showing all ${entries.length}.`}
+          </p>
+        </div>
       )}
     </>
   );
@@ -135,6 +158,10 @@ export function InsightsExplorer({
   // moves the other (#153).
   const [selected, setSelected] = useState<string | null>(initialCategory);
   const [day, setDay] = useState<string | null>(initialDay);
+  // Unfiltered list starts as Top expenses; one tap swaps it to the
+  // full period list, newest first (#146 item 13). Selecting a
+  // category always returns to the filtered list.
+  const [showAllPeriod, setShowAllPeriod] = useState(false);
 
   const partPercents = useMemo(() => largestRemainderPercents(parts.map((part) => part.cents)), [parts]);
   // Fixed amount column sized to the widest amount on show, so the
@@ -157,12 +184,17 @@ export function InsightsExplorer({
   const otherExpanded = selected === "__other__" || selectedConstituent !== null;
 
   const togglePart = (partId: string) => {
+    setShowAllPeriod(false);
     setSelected((current) => (current === partId ? null : partId));
   };
   const toggleConstituent = (name: string) => {
+    setShowAllPeriod(false);
     setSelected((current) => (current === name ? "__other__" : name));
   };
-  const clearCategory = () => setSelected(null);
+  const clearCategory = () => {
+    setShowAllPeriod(false);
+    setSelected(null);
+  };
   const toggleDay = (key: string) => {
     setDay((current) => (current === key ? null : key));
   };
@@ -211,8 +243,10 @@ export function InsightsExplorer({
       : null;
   const listEntries = selectedNames
     ? entries.filter((entry) => selectedNames.includes(entry.category))
-    : entries.filter((entry) => topEntryIds.includes(entry.id))
-        .sort((a, b) => topEntryIds.indexOf(a.id) - topEntryIds.indexOf(b.id));
+    : showAllPeriod
+      ? entries
+      : entries.filter((entry) => topEntryIds.includes(entry.id))
+          .sort((a, b) => topEntryIds.indexOf(a.id) - topEntryIds.indexOf(b.id));
   const dayEntries = day ? entries.filter((entry) => entry.date === day) : [];
   const dayLabel = day ? heatmap.find((d) => d.key === day)?.label : null;
   const dayTotal = dayEntries.reduce((sum, entry) => sum + entry.cents, 0);
@@ -220,7 +254,9 @@ export function InsightsExplorer({
     ? `${selectedPart.label} expenses`
     : selectedConstituent
       ? `${selectedConstituent} expenses`
-      : "Top expenses";
+      : showAllPeriod
+        ? "All expenses"
+        : "Top expenses";
   const listTotal = selectedPart
     ? selectedPart.cents
     : selectedConstituent
@@ -423,21 +459,23 @@ export function InsightsExplorer({
         </Card>
       </section>
 
-      <section aria-label={selected ? "Filtered expenses" : "Top expenses"} className="min-w-0">
+      <section aria-label={selected ? "Filtered expenses" : showAllPeriod ? "All expenses" : "Top expenses"} className="min-w-0">
         <div className="mb-1 flex flex-wrap items-center gap-2">
           <h2 className="min-w-0 truncate text-lg font-semibold">{listTitle}</h2>
-          {selected && (
+          {(selected || showAllPeriod) && (
             <>
               <span className="rounded-full bg-violet-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-violet-900">
-                {listEntries.length} expense{listEntries.length === 1 ? "" : "s"} · {formatMoney(listTotal, currency)} your share
+                {listEntries.length} expense{listEntries.length === 1 ? "" : "s"} · {formatMoney(selected ? listTotal : totalCents, currency)} your share
               </span>
-              <button
-                type="button"
-                onClick={clearCategory}
-                className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
-              >
-                Clear filter
-              </button>
+              {selected && (
+                <button
+                  type="button"
+                  onClick={clearCategory}
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+                >
+                  Clear filter
+                </button>
+              )}
             </>
           )}
         </div>
@@ -446,7 +484,26 @@ export function InsightsExplorer({
             No expenses match this filter in {periodLabel}.
           </p>
         ) : (
-          <ExpenseRows entries={listEntries} currency={currency} markDates />
+          <>
+            <ExpenseRows
+              key={`${selected ?? "top"}-${showAllPeriod ? "all" : "ranked"}`}
+              entries={listEntries}
+              currency={currency}
+              markDates
+            />
+            {!selected && entries.length > topEntryIds.length && (
+              <button
+                type="button"
+                onClick={() => setShowAllPeriod((current) => !current)}
+                aria-expanded={showAllPeriod}
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+              >
+                {showAllPeriod
+                  ? "Show top expenses only"
+                  : `Show all ${entries.length} expenses in ${periodLabel}`}
+              </button>
+            )}
+          </>
         )}
       </section>
 
@@ -558,7 +615,7 @@ export function InsightsExplorer({
                   No expenses on {dayLabel} · {formatMoney(0, currency)} your share.
                 </p>
               ) : (
-                <ExpenseRows entries={dayEntries} currency={currency} />
+                <ExpenseRows key={day} entries={dayEntries} currency={currency} />
               )}
             </section>
             )}
