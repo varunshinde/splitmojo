@@ -118,6 +118,7 @@ describe("coinGeometry", () => {
 import {
   coinSlices,
   collapseSlices,
+  donutSlicePath,
   miniCoinFraction,
   monthCoinDiameter,
   pairCoinFraction,
@@ -238,6 +239,30 @@ describe("slicePath", () => {
   it("majority slice uses the large arc", () => {
     expect(slicePath(0, 0.75)).toContain("A 28 28 0 1 1");
     expect(slicePath(0, 0.25)).toContain("A 28 28 0 0 1");
+  });
+});
+
+describe("donutSlicePath (#153)", () => {
+  it("full turn is a true annulus: outer circle plus reversed inner circle", () => {
+    const ring = donutSlicePath(0, 1);
+    expect(ring).toContain("A 28 28 0 1 0");
+    expect(ring).toContain("A 17.5 17.5 0 1 1");
+    expect(ring).not.toContain("M 32 32");
+  });
+
+  it("partial slice arcs out and back along the inner radius, never to center", () => {
+    const quarter = donutSlicePath(0, 0.25);
+    expect(quarter).toContain("M 32 4");
+    expect(quarter).toContain("A 28 28 0 0 1 60 32");
+    expect(quarter).toContain("L 49.5 32");
+    expect(quarter).toContain("A 17.5 17.5 0 0 0 32 14.5");
+    expect(quarter).not.toContain("32 32");
+  });
+
+  it("majority slice uses large arcs on both radii", () => {
+    const majority = donutSlicePath(0, 0.75);
+    expect(majority).toContain("A 28 28 0 1 1");
+    expect(majority).toContain("A 17.5 17.5 0 1 0");
   });
 });
 

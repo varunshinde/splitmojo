@@ -209,6 +209,40 @@ export function slicePath(start: number, end: number, r = 28, cx = 32, cy = 32):
   return `M ${fmt(cx)} ${fmt(cy)} L ${point(start)} A ${r} ${r} 0 ${largeArc} 1 ${point(end)} Z`;
 }
 
+/**
+ * Annulus (donut ring) path for one slice: outer arc clockwise, inner
+ * arc back counterclockwise, so the center stays a real hole (#153).
+ * A full turn is a true ring (outer circle + reversed inner circle);
+ * render with fill-rule evenodd so the hole stays empty.
+ */
+export function donutSlicePath(
+  start: number,
+  end: number,
+  outerR = 28,
+  innerR = 17.5,
+  cx = 32,
+  cy = 32,
+): string {
+  const point = (turn: number, r: number) => {
+    const angle = turn * 2 * Math.PI - Math.PI / 2;
+    return `${fmt(cx + r * Math.cos(angle))} ${fmt(cy + r * Math.sin(angle))}`;
+  };
+  if (end - start >= 1) {
+    return [
+      `M ${fmt(cx - outerR)} ${fmt(cy)} A ${outerR} ${outerR} 0 1 0 ${fmt(cx + outerR)} ${fmt(cy)} A ${outerR} ${outerR} 0 1 0 ${fmt(cx - outerR)} ${fmt(cy)} Z`,
+      `M ${fmt(cx - innerR)} ${fmt(cy)} A ${innerR} ${innerR} 0 1 1 ${fmt(cx + innerR)} ${fmt(cy)} A ${innerR} ${innerR} 0 1 1 ${fmt(cx - innerR)} ${fmt(cy)} Z`,
+    ].join(" ");
+  }
+  const largeArc = end - start > 0.5 ? 1 : 0;
+  return [
+    `M ${point(start, outerR)}`,
+    `A ${outerR} ${outerR} 0 ${largeArc} 1 ${point(end, outerR)}`,
+    `L ${point(end, innerR)}`,
+    `A ${innerR} ${innerR} 0 ${largeArc} 0 ${point(start, innerR)}`,
+    "Z",
+  ].join(" ");
+}
+
 export interface SegmentColor {
   fill: string;
   opacity: number;
