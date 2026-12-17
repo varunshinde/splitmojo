@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { clsx } from "clsx";
 import { coinFraction, coinGeometry } from "@/lib/split-coin";
 import { formatMoney } from "@/lib/format";
+import { CoinCenterPill } from "./Coins";
 
 // Dashboard hero: the Split Coin (the logo) made proportional. Teal
 // share = total owed to you, orange share = total you owe, split by the
@@ -100,24 +101,17 @@ export function SplitCoin({
           )}
         </svg>
         <div className="absolute inset-0 flex items-center justify-center">
-          <div className="rounded-full border border-neutral-200 bg-white px-4 py-1.5 shadow-md">
-            {settled ? (
-              <span className="text-[15px] font-bold text-ink">All settled</span>
-            ) : (
-              <>
-                <span className="block text-[10px] font-bold uppercase tracking-widest text-neutral-400">Net</span>
-                <span
-                  className={clsx(
-                    "block text-lg font-bold leading-tight tabular-nums",
-                    netCents > 0 ? "text-brand" : netCents < 0 ? "text-owe" : "text-ink",
-                  )}
-                >
-                  {netCents > 0 ? "+" : ""}
-                  {formatMoney(netCents, currency)}
-                </span>
-              </>
-            )}
-          </div>
+          {settled ? (
+            <CoinCenterPill amount="All settled" coinSize={220} />
+          ) : (
+            <CoinCenterPill
+              label="Net"
+              amount={`${netCents > 0 ? "+" : ""}${formatMoney(netCents, currency)}`}
+              coinSize={220}
+              maxFontPx={18}
+              toneClass={netCents > 0 ? "text-brand" : netCents < 0 ? "text-owe" : "text-ink"}
+            />
+          )}
         </div>
       </div>
 
@@ -128,13 +122,13 @@ export function SplitCoin({
           <p className="mt-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm">
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-brand" />
-              <span className="font-semibold tabular-nums text-brand">{formatMoney(owedCents, currency)}</span>
+              <span className="whitespace-nowrap font-semibold tabular-nums text-brand">{formatMoney(owedCents, currency)}</span>
               <span className="text-neutral-500">owed to you</span>
             </span>
             <span aria-hidden="true" className="text-neutral-300">·</span>
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-owe" />
-              <span className="font-semibold tabular-nums text-owe">{formatMoney(oweCents, currency)}</span>
+              <span className="whitespace-nowrap font-semibold tabular-nums text-owe">{formatMoney(oweCents, currency)}</span>
               <span className="text-neutral-500">you owe</span>
             </span>
           </p>

@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { coinGeometry, miniCoinFraction, slicePath, type CoinSlice } from "@/lib/split-coin";
+import { coinPillFontSize } from "@/lib/coin-pill";
 
 // Split Coin theme primitives, shared by every page: the S-curve disc
 // (dashboard hero, friend pair coin, mini coins) and the segmented
@@ -146,6 +147,53 @@ export function SegmentedCoin({
         )}
       </svg>
       {children && <div className="absolute inset-0 flex items-center justify-center">{children}</div>}
+    </div>
+  );
+}
+
+/**
+ * Center pill for a coin: optional direction/total label over the exact
+ * amount. One shared component so every coin (dashboard, friend, group,
+ * add-expense preview) sizes the same way (#181): the amount never
+ * wraps, never abbreviates, and the type steps down as the formatted
+ * string grows so the pill stays inside the coin instead of swallowing
+ * it.
+ */
+export function CoinCenterPill({
+  label,
+  amount,
+  coinSize,
+  maxFontPx = 15,
+  toneClass = "text-ink",
+  labelAfter = false,
+}: {
+  label?: string;
+  amount: string;
+  coinSize: number;
+  maxFontPx?: number;
+  toneClass?: string;
+  /** Preview coin reads amount over "Total"; balance coins read label first. */
+  labelAfter?: boolean;
+}) {
+  const fontPx = coinPillFontSize(amount, coinSize, maxFontPx, 20);
+  const labelEl = label ? (
+    <span className="block whitespace-nowrap text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+      {label}
+    </span>
+  ) : null;
+  return (
+    <div
+      data-coin-pill
+className="rounded-full border border-neutral-200 bg-white px-2.5 py-1 text-center shadow-md"
+    >
+      {!labelAfter && labelEl}
+      <span
+        className={clsx("block whitespace-nowrap font-bold leading-tight tabular-nums", toneClass)}
+        style={{ fontSize: fontPx }}
+      >
+        {amount}
+      </span>
+      {labelAfter && labelEl}
     </div>
   );
 }
