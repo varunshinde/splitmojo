@@ -1,4 +1,4 @@
-import { MAX_AMOUNT_CENTS } from "./validate";
+import { hasSubCent, MAX_AMOUNT_CENTS } from "./validate";
 import { formatMoney } from "./format";
 
 // Pure logic for the settle-up ritual surface: amount validation and
@@ -32,6 +32,9 @@ export function checkSettleAmount(raw: string, balanceCents: number): SettleAmou
   if (!trimmed) return { ok: false, error: "Enter an amount." };
   const n = Number(trimmed);
   if (!Number.isFinite(n)) return { ok: false, error: "Enter an amount like 42.50." };
+  if (hasSubCent(trimmed)) {
+    return { ok: false, error: "Enter an amount with at most two decimal places — the smallest amount is 0.01." };
+  }
   const cents = Math.round(n * 100);
   if (cents <= 0) return { ok: false, error: "Amount must be more than zero." };
   if (cents > MAX_AMOUNT_CENTS) {

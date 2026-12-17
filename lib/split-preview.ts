@@ -1,5 +1,11 @@
 import { computeSplit, type SplitShare } from "./splits";
 
+/** Grouped bare amount for exact-split errors (#131). */
+function grouped(cents: number): string {
+  const abs = Math.abs(cents);
+  return `${Math.floor(abs / 100).toLocaleString("en-US")}.${String(abs % 100).padStart(2, "0")}`;
+}
+
 export type SplitMode = "equal" | "exact" | "percentage" | "shares";
 
 export interface SplitPreview {
@@ -52,8 +58,8 @@ export function splitPreview({
         shares,
         error:
           difference > 0
-            ? `${(difference / 100).toFixed(2)} still needs to be assigned.`
-            : `${Math.abs(difference / 100).toFixed(2)} over the total.`,
+            ? `${grouped(difference)} still needs to be assigned.`
+            : `${grouped(Math.abs(difference))} over the total.`,
       };
     }
     return { shares: computeSplit(amountCents, mode, shares), error: null };

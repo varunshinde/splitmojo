@@ -439,7 +439,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   Confirm/Reject/Cancel/void must never be blind. Original
                   currency, like expense rows — the effect column already
                   shows the converted balance impact. */}
-              <div className="text-[13px] leading-5 text-neutral-500">{h.settlement.createdAt.toISOString().slice(0, 10)} · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name} <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(h.settlement.amountInCents, h.settlement.currency)}</span>{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
+              <div className="text-[13px] leading-5 text-neutral-500">{h.settlement.createdAt.toISOString().slice(0, 10)} · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name} <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(h.settlement.amountInCents, h.settlement.currency)}</span>{h.settlement.paidCurrency && h.settlement.paidAmountInCents !== null ? ` · paid ${formatMoney(h.settlement.paidAmountInCents, h.settlement.paidCurrency)}${h.settlement.rateSource ? ` (${h.settlement.rateSource}${h.settlement.rateDate ? `, ${h.settlement.rateDate}` : ""})` : ""}` : ""}{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
               {h.settlement.status === "PENDING" && h.settlement.recordedById !== me.id && (
                 <div className="mt-1.5 flex gap-2">
                   <form action={confirmSettlementForm}>

@@ -37,3 +37,15 @@ describe("formatCompactAmount", () => {
     expect(formatMoney(11697, "EUR")).toBe("EUR 116.97");
   });
 });
+
+describe("formatMoney thousands grouping (#131)", () => {
+  it("groups whole part, keeps sign/code/cents", () => {
+    expect(formatMoney(0)).toBe("USD 0.00");
+    expect(formatMoney(99999)).toBe("USD 999.99");
+    expect(formatMoney(100000)).toBe("USD 1,000.00");
+    expect(formatMoney(1234567)).toBe("USD 12,345.67");
+    expect(formatMoney(100000005)).toBe("USD 1,000,000.05");
+    expect(formatMoney(-123456)).toBe("-USD 1,234.56");
+    expect(formatMoney(1234567, "INR")).toBe("INR 12,345.67");
+  });
+});

@@ -34,6 +34,9 @@ model User {
   receiptStorageUsedBytes  BigInt         @default(0)
   receiptStorageQuotaBytes BigInt         @default(10737418240) // 10 GiB
   defaultCurrency          String         @default("USD")
+  // #126: opt-in live currency conversion at settle time (default off =
+  // static-rate behavior, no pay-in selector).
+  liveCurrencyConversion   Boolean        @default(false)
   // Geo analytics (admin dashboard): where the account signed up and
   // where it last logged in, from the platform's IP-geo headers. Plain
   // strings on the user row — updated in place, no event table growth.
@@ -317,6 +320,15 @@ model Settlement {
   voidRequestedById String? // R6: who asked to void a confirmed settlement
   // Null = friend-level settlement; set = settles within that group.
   groupId       String?
+  // #126: what actually changed hands when paid in another currency.
+  // Metadata only — amountInCents/currency above remain the canonical
+  // ledger amount that clears the balance, so rate movement after
+  // recording can never drift balances. Null = paid in ledger currency.
+  paidCurrency       String?
+  paidAmountInCents  Int?
+  rateScaled         Int? // ledger->paid rate * 1_000_000 at record time
+  rateSource         String? // e.g. "ECB via Frankfurter" / "built-in estimate"
+  rateDate           String? // YYYY-MM-DD reference date, when known
   createdAt     DateTime         @default(now())
   fromUser      User     @relation("SettlementFrom", fields: [fromUserId], references: [id], onDelete: Cascade)
   toUser        User     @relation("SettlementTo", fields: [toUserId], references: [id], onDelete: Cascade)

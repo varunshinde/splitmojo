@@ -9,6 +9,8 @@ import { FormValidationError } from "@/lib/form-errors";
 import { netBetween } from "@/lib/balances";
 import { allocateScopes, scopeBreakdown, type ScopeKey } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
+import { convertCurrency } from "@/lib/currency";
+import { allocatePaidAmounts, effectiveRateScaled, getRateQuote } from "@/lib/live-rates";
 import { assertCanUpload, canGrantTripPass, tripPassExpiry } from "@/lib/pro";
 import { storage } from "@/lib/storage";
 import { ocrReceipt } from "@/lib/ocr";
@@ -1043,6 +1045,33 @@ async function assertPendingSettlementCapacity(recorderId: string, a: string, b:
 }
 
 /** Record a settlement payment. Session user must be one of the two parties. */
+/** #126 paid-currency metadata for a settlement being recorded. The
+ *  client sends only the chosen pay-in currency; the rate and paid
+ *  amount are recomputed here from the server's quote, so a tampered
+ *  rate can never become a tampered balance credit. Returns per-leg
+ *  paid amounts summing exactly to the converted total, or null when
+ *  paying in the ledger currency / feature off. */
+async function paidMetadata(
+  me: { liveCurrencyConversion: boolean },
+  formData: FormData,
+  ledgerCurrency: string,
+  legCents: number[],
+) {
+  const raw = String(formData.get("paidCurrency") ?? "");
+  if (!me.liveCurrencyConversion || !raw || raw === ledgerCurrency) return null;
+  const paidCurrency = parseCurrency(raw);
+  const quote = await getRateQuote();
+  const totalLedger = legCents.reduce((a, b) => a + b, 0);
+  const totalPaid = convertCurrency(totalLedger, ledgerCurrency, paidCurrency, quote.rates);
+  return {
+    paidCurrency,
+    paidAmounts: allocatePaidAmounts(totalPaid, legCents),
+    rateScaled: effectiveRateScaled(ledgerCurrency, paidCurrency, quote.rates),
+    rateSource: quote.source,
+    rateDate: quote.date,
+  };
+}
+
 export async function recordSettlementForm(formData: FormData) {
   const me = await requireUser();
   const fromUserId = String(formData.get("fromUserId") ?? "");
@@ -1134,10 +1163,12 @@ export async function recordSettlementForm(formData: FormData) {
     // One PENDING row per scope, created together. Each is confirmed
     // separately by the counterparty (no batch schema); the settle
     // screen says so before recording.
+    const paid = await paidMetadata(me, formData, currency, legs.map((l) => l.amountCents));
     await prisma.$transaction([
-      ...legs.map((leg) =>
+      ...legs.map((leg, i) =>
         prisma.settlement.create({
-          data: { fromUserId, toUserId, amountInCents: leg.amountCents, groupId: leg.groupId, currency, status: "PENDING", recordedById: me.id },
+          data: { fromUserId, toUserId, amountInCents: leg.amountCents, groupId: leg.groupId, currency, status: "PENDING", recordedById: me.id,
+            ...(paid ? { paidCurrency: paid.paidCurrency, paidAmountInCents: paid.paidAmounts[i], rateScaled: paid.rateScaled, rateSource: paid.rateSource, rateDate: paid.rateDate } : {}) },
         }),
       ),
       ...legs.map((leg) =>
@@ -1147,7 +1178,7 @@ export async function recordSettlementForm(formData: FormData) {
       ),
     ]);
     revalidatePath("/dashboard");
-    redirect(back);
+    redirect(flashUrl(back, "notice", legs.length > 1 ? "settlements_recorded" : "settlement_recorded"));
   }
   if (groupId) {
     const members = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" } });
@@ -1171,14 +1202,17 @@ export async function recordSettlementForm(formData: FormData) {
   // N3: a settlement starts PENDING and moves no balances until the OTHER
   // party confirms it — recording "you paid me" can no longer rewrite
   // someone else's ledger unilaterally.
+  const ledgerCurrency = parseCurrencyForm(formData.get("currency"), back);
+  const paid = await paidMetadata(me, formData, ledgerCurrency, [amountInCents]);
   const settlement = await prisma.settlement.create({
-    data: { fromUserId, toUserId, amountInCents, groupId, currency: parseCurrencyForm(formData.get("currency"), back), status: "PENDING", recordedById: me.id },
+    data: { fromUserId, toUserId, amountInCents, groupId, currency: ledgerCurrency, status: "PENDING", recordedById: me.id,
+      ...(paid ? { paidCurrency: paid.paidCurrency, paidAmountInCents: paid.paidAmounts[0], rateScaled: paid.rateScaled, rateSource: paid.rateSource, rateDate: paid.rateDate } : {}) },
   });
   await prisma.activity.create({
     data: { groupId, userId: me.id, type: "settlement", subjectId: toUserId, message: "A settlement was recorded (pending confirmation)", data: { fromUserId, verb: "recorded" } },
   });
   revalidatePath("/dashboard");
-  redirect(back);
+  redirect(flashUrl(back, "notice", "settlement_recorded"));
 }
 
 /** Load a settlement I am a party to, or throw. */
@@ -1351,7 +1385,8 @@ export async function updateProfileForm(formData: FormData) {
   const me = await requireUser();
   const name = requireString(formData.get("name"), MAX_NAME_LEN, "name");
   const defaultCurrency = parseCurrencyForm(formData.get("defaultCurrency"), "/settings");
-  await prisma.user.update({ where: { id: me.id }, data: { name, defaultCurrency } });
+  const liveCurrencyConversion = formData.get("liveCurrencyConversion") === "on";
+  await prisma.user.update({ where: { id: me.id }, data: { name, defaultCurrency, liveCurrencyConversion } });
   revalidatePath("/settings");
   redirect(flashUrl("/settings", "notice", "profile_updated"));
 }

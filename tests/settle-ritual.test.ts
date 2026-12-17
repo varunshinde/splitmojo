@@ -14,9 +14,15 @@ describe("settle amount validation (pure)", () => {
     }
   });
 
-  it("rounds to cents like the server parser", () => {
-    expect(checkSettleAmount("10.005", 14200)).toMatchObject({ ok: true, cents: 1001 });
+  it("rejects sub-cent amounts instead of silently rounding (#129)", () => {
+    for (const raw of ["12.345", "10.005", "0.001", "0.005"]) {
+      const check = checkSettleAmount(raw, 14200);
+      expect(check.ok, raw).toBe(false);
+      if (!check.ok) expect(check.error).toContain("two decimal places");
+    }
+    expect(checkSettleAmount("12.340", 14200)).toMatchObject({ ok: true, cents: 1234 });
     expect(checkSettleAmount(" 42.5 ", 14200)).toMatchObject({ ok: true, cents: 4250 });
+    expect(checkSettleAmount("19.99", 14200)).toMatchObject({ ok: true, cents: 1999 });
   });
 });
 
@@ -58,5 +64,25 @@ describe("settle copy (pure)", () => {
       "Record Arjun paid you USD 50.00",
     );
     expect(settleButtonLabel("Arjun", true, "USD", checkSettleAmount("", 14200))).toBe("Pay Arjun");
+  });
+});
+
+import { parseAmountCents } from "../lib/validate";
+describe("server amount parser parity (#129)", () => {
+  it("rejects sub-cent and trailing junk, accepts exact cents", () => {
+    for (const raw of ["12.345", "0.001", "12abc", "", "0", "-5"]) {
+      expect(() => parseAmountCents(raw), raw).toThrow();
+    }
+    expect(parseAmountCents("19.99")).toBe(1999);
+    expect(parseAmountCents("0.01")).toBe(1);
+    expect(parseAmountCents("12.340")).toBe(1234);
+  });
+});
+describe("grouped amount input (#131)", () => {
+  it("pasting a displayed amount round-trips", () => {
+    expect(parseAmountCents("1,234.56")).toBe(123456);
+    expect(parseAmountCents("12,345")).toBe(1234500);
+    expect(() => parseAmountCents("1,5")).toThrow();
+    expect(() => parseAmountCents("1,23,456")).toThrow();
   });
 });

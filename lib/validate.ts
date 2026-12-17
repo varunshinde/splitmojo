@@ -23,9 +23,32 @@ export function requireString(value: unknown, max: number, label: string): strin
   return s;
 }
 
-/** Parse a decimal form amount ("12.34") into positive integer cents. */
+/** True when the value carries a fraction of a cent (12.345, 0.001).
+ *  Trailing zeros (12.340) are exact and pass. String-based so float
+ *  noise (19.99 * 100) never false-positives; exponent forms fall back
+ *  to a value check. */
+export function hasSubCent(raw: unknown): boolean {
+  const s = String(raw ?? "").trim();
+  const m = /^-?\d+\.(\d+)$/.exec(s);
+  if (m) return m[1].length > 2 && /[1-9]/.test(m[1].slice(2));
+  const n = Number(s);
+  if (!Number.isFinite(n)) return false;
+  return Math.abs(n * 100 - Math.round(n * 100)) > 1e-6;
+}
+
+/** Parse a decimal form amount ("12.34") into positive integer cents.
+ *  Sub-cent input rejects instead of silently rounding (#129): the
+ *  recorded amount must be the amount the user typed. */
 export function parseAmountCents(raw: unknown): number {
-  const n = parseFloat(String(raw ?? ""));
+  let s = String(raw ?? "").trim();
+  // Accept well-formed grouped input ("1,234.56") so pasting a displayed
+  // amount round-trips instead of silently parsing as 1 (#131). Other
+  // comma forms (1,5 / 1.234,56) still reject below.
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, "");
+  if (!/^-?\d+(\.\d+)?$/.test(s) || hasSubCent(s)) {
+    throw new Error(`amount must be between 0.01 and ${MAX_AMOUNT_CENTS / 100}, with at most two decimal places`);
+  }
+  const n = Number(s);
   const cents = Math.round(n * 100);
   if (!Number.isFinite(n) || !Number.isInteger(cents) || cents <= 0 || cents > MAX_AMOUNT_CENTS) {
     throw new Error(`amount must be between 0.01 and ${MAX_AMOUNT_CENTS / 100}`);

@@ -2,7 +2,11 @@
 export function formatMoney(cents: number, currency = "USD"): string {
   const sign = cents < 0 ? "-" : "";
   const abs = Math.abs(cents);
-  return `${sign}${currency} ${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+  // Thousands grouping (#131), pinned en-US like formatCompactAmount so
+  // server/client render identically; uniform across currencies so
+  // mixed lists align in one grouping system.
+  const whole = Math.floor(abs / 100).toLocaleString("en-US");
+  return `${sign}${currency} ${whole}.${String(abs % 100).padStart(2, "0")}`;
 }
 
 /**

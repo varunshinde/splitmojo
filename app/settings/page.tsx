@@ -41,6 +41,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <form action={updateProfileForm} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
           <div className="w-full min-w-0 flex-1 sm:min-w-52"><Label htmlFor="name">Name</Label><Input id="name" name="name" defaultValue={me.name} required maxLength={100} /></div>
           <div className="w-44"><Label htmlFor="defaultCurrency">Default currency</Label><CurrencySelect id="defaultCurrency" name="defaultCurrency" defaultValue={me.defaultCurrency} /></div>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-ink">
+            <input type="checkbox" name="liveCurrencyConversion" defaultChecked={me.liveCurrencyConversion} className="h-5 w-5 accent-[#1CC29F]" />
+            Live currency conversion at settle time
+          </label>
           <Button type="submit">Save profile</Button>
         </form>
         <div className="mt-3 text-sm text-neutral-500">
@@ -107,7 +111,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <Card>
         <h2 className="text-lg font-semibold">Currency conversion</h2>
-        <p className="text-sm text-neutral-500">Multi-currency expenses are converted to each group&rsquo;s base currency (and to your default currency on the dashboard) with the static rate table in lib/currency.ts. Example: {formatMoney(10000, "USD")} in an EUR group converts at the seeded rates.</p>
+        <p className="text-sm text-neutral-500">Balances convert with the built-in rate table. With live currency conversion on (above), the settle screen also lets you pick the currency you actually pay in: it shows the equivalent at the day&rsquo;s ECB reference rate (via Frankfurter), records both amounts, and still clears the balance exactly in its own currency. If the live rate can&rsquo;t be fetched, the built-in estimate is used and labeled approximate. Example: {formatMoney(10000, "USD")} in an EUR group converts at the seeded rates.</p>
       </Card>
 
       <Card>
