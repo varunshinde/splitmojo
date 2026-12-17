@@ -5,7 +5,7 @@ import { getFriends, getMyGroupSummaries, publicUserSelect } from "@/lib/data";
 import { describeDevice, hashDeviceToken, locationLabel, DEVICE_TOKEN_COOKIE } from "@/lib/device";
 import { formatMoney } from "@/lib/format";
 import { cookies } from "next/headers";
-import { setDefaultSplitForm, updateProfileForm } from "../actions";
+import { removeDefaultSplitForm, setDefaultSplitForm, updateProfileForm } from "../actions";
 import { deleteAccountAction } from "../auth-actions";
 import { changePasswordAction, revokeTrustedDeviceAction } from "../auth-actions";
 import { Avatar } from "@/components/Avatar";
@@ -35,7 +35,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <Avatar name={me.name} seed={me.email} size="lg" />
           <div>
             <div className="text-lg font-semibold">{me.name}{me.isPro ? <span className="ml-2 rounded bg-brand px-1.5 py-0.5 text-xs font-bold text-white">PRO</span> : null}</div>
-            <div className="truncate text-sm text-neutral-500">{me.email}</div>
+            <div className="break-all text-sm text-neutral-500">{me.email}</div>
           </div>
         </div>
         <form action={updateProfileForm} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
@@ -81,11 +81,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                     {describeDevice(d.userAgent)}
                     {d.tokenHash === myTokenHash && <span className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-xs font-semibold text-brand-dark">This device</span>}
                   </div>
-                  <div className="truncate text-[13px] text-neutral-500">
-                    {locationLabel({ city: d.city, region: d.region, country: d.country })} · IP {d.ipAddress} · last seen {d.lastSeenAt.toISOString().slice(0, 10)}
+                  {/* #168: location/IP/last-seen are the evidence for
+                      "is this device mine?" — wrap, never truncate. */}
+                  <div className="break-words text-[13px] text-neutral-500">
+                    {locationLabel({ city: d.city, region: d.region, country: d.country })} · IP <span className="break-all">{d.ipAddress}</span> · last seen {d.lastSeenAt.toISOString().slice(0, 10)}
                   </div>
                 </div>
-                <form action={revokeTrustedDeviceAction}>
+                <form action={revokeTrustedDeviceAction} className="shrink-0">
                   <input type="hidden" name="deviceId" value={d.id} />
                   <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
                 </form>
@@ -97,7 +99,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <Card>
         <h2 className="mb-2 text-lg font-semibold">Default split</h2>
-        <p className="mb-2 text-sm text-neutral-500">Set your default percentage for a group or a friend; it is auto-applied as the starting split for new expenses.</p>
+        <p className="mb-2 text-sm text-neutral-500">Save your usual percentage for one scope: a group, a friend, or leave both blank for a global default. Saving the same scope again replaces the old one.</p>
         <form action={setDefaultSplitForm} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
           <div><Label>Your %</Label><Input name="percentage" type="number" min="0" max="100" required className="w-24" /></div>
           <div className="min-w-0 flex-1"><Label>Group</Label>
@@ -106,7 +108,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <select name="otherUserId" className={`${selectClass} w-full`}><option value="">—</option>{friends.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div>
           <Button type="submit">Save</Button>
         </form>
-        <div className="mt-2 text-sm">{splits.map((s) => <div key={s.id}>{s.percentage}% — {s.group ? `group ${s.group.name}` : s.otherUser ? `with ${s.otherUser.name}` : "global"}</div>)}</div>
+        {splits.length > 0 && (
+          <div className="mt-2 divide-y divide-neutral-100">
+            {splits.map((s) => (
+              <div key={s.id} className="flex min-h-11 items-center gap-3 py-1">
+                <span className="min-w-0 flex-1 break-words text-sm">{s.percentage}% — {s.group ? `group ${s.group.name}` : s.otherUser ? `with ${s.otherUser.name}` : "global"}</span>
+                <form action={removeDefaultSplitForm} className="shrink-0">
+                  <input type="hidden" name="defaultSplitId" value={s.id} />
+                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
+                </form>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <Card>
