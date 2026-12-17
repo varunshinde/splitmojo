@@ -232,8 +232,6 @@ model GroupMember {
   group       Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
   @@id([userId, groupId])
-  // #157: PK leads with userId; members-of-group lookups need groupId.
-  @@index([groupId])
 }
 
 model Expense {
@@ -272,9 +270,6 @@ model ExpenseSplit {
   user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([expenseId, userId])
-  // #157: PK leads with expenseId; every hot page queries splits by
-  // userId ("expenses I participate in"), which was a seq scan.
-  @@index([userId])
 }
 
 model ExpenseItem {

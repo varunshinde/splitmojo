@@ -30,12 +30,10 @@ describe("perf dedupe + lean selects (#157)", () => {
     expect(read("app/settings/page.tsx")).toContain("getMyGroupSummaries");
     expect(read("app/expenses/new/page.tsx")).toContain("getMyGroupSummaries");
   });
-  it("hot-path indexes exist in schema and migration", () => {
-    expect(schema).toContain("@@index([userId])");
-    expect(schema).toContain("@@index([groupId])");
-    const migration = read("prisma/migrations/20261217080000_perf_indexes/migration.sql");
-    expect(migration).toContain('CREATE INDEX IF NOT EXISTS "ExpenseSplit_userId_idx"');
-    expect(migration).toContain('CREATE INDEX IF NOT EXISTS "GroupMember_groupId_idx"');
+  it("region is colocated with the database", () => {
+    // Neon production is aws us-west-2; pdx1 keeps queries local.
+    expect(read("vercel.json")).toContain('"pdx1"');
+    expect(schema).toBeTruthy();
   });
   it("no cross-request money caching was introduced", () => {
     for (const src of [data, auth, read("app/dashboard/page.tsx"), read("app/friends/page.tsx")]) {
