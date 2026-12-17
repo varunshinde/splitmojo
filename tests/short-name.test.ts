@@ -7,7 +7,8 @@ describe("shortNameFor (#130)", () => {
   });
   it("shortens long names to first + last initial", () => {
     expect(shortNameFor("Alexandria Featherstonehaugh-Willoughby")).toBe("Alexandria F.");
-    expect(shortNameFor("Priya Nair (demo) and Friends")).toBe("Priya F.");
+    expect(shortNameFor("Priya Nair (demo) and Friends")).toBe("Priya Nair and Friends");
+    expect(shortNameFor("E2E Bob mxqzsou78248")).toBe("E2E Bob mxqzsou78248");
   });
   it("never mangles a single long word or email placeholder", () => {
     expect(shortNameFor("Featherstonehaughwilloughby")).toBe("Featherstonehaughwilloughby");

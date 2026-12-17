@@ -55,7 +55,7 @@ export function initialsFor(name: string): string {
  * only — stored names and aria-labels keep the full name so the payee
  * stays unambiguous. Same parsing rules as initialsFor.
  */
-export function shortNameFor(name: string, maxLength = 18): string {
+export function shortNameFor(name: string, maxLength = 24): string {
   let text = (name ?? "").trim();
   if (!text) return text;
   if (!/\s/.test(text) && text.includes("@")) {

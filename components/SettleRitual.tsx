@@ -23,11 +23,12 @@ import { shortNameFor } from "@/lib/avatar";
    direction. Recording starts PENDING — the other party confirms
    each recorded payment before balances move. */
 
-function SubmitButton({ label, disabled }: { label: string; disabled: boolean }) {
+function SubmitButton({ label, ariaLabel, disabled }: { label: string; ariaLabel?: string; disabled: boolean }) {
   const { pending } = useFormStatus();
   return (
     <Button
       type="submit"
+      aria-label={ariaLabel}
       disabled={disabled || pending}
       className={clsx("min-h-12 w-full break-words text-center text-base leading-snug md:min-h-12", pending && "animate-pulse")}
     >
@@ -325,7 +326,7 @@ export function SettleRitual({
         </div>
       )}
 
-      <SubmitButton label={buttonLabel} disabled={!check.ok || balanceCents === 0} />
+      <SubmitButton label={buttonLabel} ariaLabel={buttonLabel.replace(shortOther, otherName)} disabled={!check.ok || balanceCents === 0} />
       <p className="text-center text-[13px] leading-5 text-neutral-500">
         This records a payment made outside SplitMojo — cash, bank transfer, or any app.{" "}
         {shortOther} confirms it before balances move.
