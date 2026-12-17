@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { AUTH_FORM_ECHO_COOKIE, parseAuthFormEcho } from "@/lib/auth-form-echo";
 import { flashText } from "@/lib/flash";
 import { redirectIfAuthed, signupAction } from "../auth-actions";
 import { AuthShell } from "@/components/AuthShell";
@@ -15,12 +17,14 @@ const STEPS = [
 export default async function SignupPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   await redirectIfAuthed();
   const { error } = await searchParams;
+  // #178: prefill typed name/email after an error (see login page).
+  const echo = error ? parseAuthFormEcho((await cookies()).get(AUTH_FORM_ECHO_COOKIE)?.value) : { name: "", email: "" };
   return (
     <AuthShell title="Create your account" subtitle="Free forever for splitting with friends and groups. No password needed yet — we'll email you a link to set one, so the address is verified from the start.">
-      {flashText(error, "error") && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(error, "error")}</div>}
+      {flashText(error, "error") && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(error, "error")}</div>}
       <form action={signupAction} className="space-y-4">
-        <div><Label htmlFor="name">Your name</Label><Input id="name" name="name" required autoComplete="name" placeholder="Alex Rivera" className="py-2.5" /></div>
-        <div><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required autoComplete="email" placeholder="you@example.com" className="py-2.5" /></div>
+        <div><Label htmlFor="name">Your name</Label><Input id="name" name="name" required autoComplete="name" placeholder="Alex Rivera" className="py-2.5" defaultValue={echo.name} /></div>
+        <div><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required autoComplete="email" placeholder="you@example.com" className="py-2.5" defaultValue={echo.email} /></div>
         <SubmitButton pendingLabel="Sending your setup link…" className="w-full py-3 text-base">Email me a setup link</SubmitButton>
       </form>
 
