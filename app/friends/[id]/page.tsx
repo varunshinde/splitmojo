@@ -3,7 +3,7 @@ import { flashText } from "@/lib/flash";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { findFriendship, getMyGroups } from "@/lib/data";
+import { findFriendship, getMyGroups, publicUserSelect } from "@/lib/data";
 import { netBetween } from "@/lib/balances";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
 import { formatMoney } from "@/lib/format";
@@ -26,30 +26,23 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   const me = await requireUser();
   const { id: friendId } = await params;
   const { notice } = await searchParams;
-  const friendship = await findFriendship(me.id, friendId).catch(() => null);
-  // R3 (amended Dec 2026): an ACCEPTED friendship opens this page. A
-  // PENDING request opens it ONLY once the pair already shares an
-  // expense — splitting with pending friends is allowed now, and the
-  // expense itself already showed both parties each other's name, so
-  // the page reveals nothing new. A bare pending request (no shared
-  // expense yet) still 404s, so the URL can't be used as a lookup.
-  if (!friendship || friendship.status === "BLOCKED") notFound();
-  if (friendship.status === "PENDING") {
-    const shared = await prisma.expense.findFirst({
+  // Parallel fetch (#157): every query below is scoped to me + this
+  // pair, and the R3 gate is applied before anything renders, so
+  // fetching concurrently leaks nothing on the 404 path. Serially this
+  // page was friendship -> shared-check -> friend -> history -> groups
+  // -> activity: six sequential round trips.
+  const [friendship, shared, friend, expenses, settlements, myGroups, pairActivity] = await Promise.all([
+    findFriendship(me.id, friendId).catch(() => null),
+    prisma.expense.findFirst({
       where: { OR: [
         { paidById: me.id, splits: { some: { userId: friendId } } },
         { paidById: friendId, splits: { some: { userId: me.id } } },
       ] },
       select: { id: true },
-    });
-    if (!shared) notFound();
-  }
-  const friend = await prisma.user.findUnique({ where: { id: friendId } });
-  if (!friend) notFound();
-
-  // History: expenses where one of us paid and both of us are involved,
-  // plus settlements between us (friend-level and group-level alike).
-  const [expenses, settlements] = await Promise.all([
+    }).catch(() => null),
+    prisma.user.findUnique({ where: { id: friendId }, select: publicUserSelect }),
+    // History: expenses where one of us paid and both of us are involved,
+    // plus settlements between us (friend-level and group-level alike).
     prisma.expense.findMany({
       where: {
         OR: [
@@ -59,22 +52,44 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           { splits: { some: { userId: me.id } }, AND: { splits: { some: { userId: friendId } } } },
         ],
       },
-      include: { splits: true, paidBy: true, group: true },
+      include: { splits: true, paidBy: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
       orderBy: { date: "desc" },
     }),
     prisma.settlement.findMany({
       where: { OR: [{ fromUserId: me.id, toUserId: friendId }, { fromUserId: friendId, toUserId: me.id }] },
-      include: { group: true },
+      include: { group: { select: { id: true, name: true, baseCurrency: true } } },
       orderBy: { createdAt: "desc" },
     }),
+    getMyGroups(me.id),
+    // R7: friend-level activity (voids, restores, settlement events).
+    prisma.activity.findMany({
+      where: {
+        groupId: null,
+        OR: [
+          { userId: me.id, subjectId: friendId },
+          { userId: friendId, subjectId: me.id },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }).catch(() => []),
   ]);
+  // R3 (amended Dec 2026): an ACCEPTED friendship opens this page. A
+  // PENDING request opens it ONLY once the pair already shares an
+  // expense — splitting with pending friends is allowed now, and the
+  // expense itself already showed both parties each other's name, so
+  // the page reveals nothing new. A bare pending request (no shared
+  // expense yet) still 404s, so the URL can't be used as a lookup.
+  if (!friendship || friendship.status === "BLOCKED") notFound();
+  if (friendship.status === "PENDING" && !shared) notFound();
+  if (!friend) notFound();
   const cur = me.defaultCurrency;
   // Settlement scopes (#125): the headline is outside-groups pairwise
   // plus each shared group's simplest-plan transfer with this friend.
   // The direct pairwise ledger below is history; group pool positions
   // live in the breakdown card so a settled group leaves no phantom
   // demand in the headline.
-  const sharedGroups = (await getMyGroups(me.id)).filter((g) =>
+  const sharedGroups = myGroups.filter((g) =>
     g.members.some((m) => m.userId === friendId && m.status === "MEMBER"),
   );
   const breakdown = scopeBreakdown(
@@ -91,19 +106,6 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   );
   const net = breakdown.totalCents;
   const hasScopeBalance = breakdown.rows.some((row) => row.netCents !== 0);
-  // R7: friend-level activity (voids, restores, settlement events) was
-  // written but shown nowhere — surface it here for the pair.
-  const pairActivity = await prisma.activity.findMany({
-    where: {
-      groupId: null,
-      OR: [
-        { userId: me.id, subjectId: friendId },
-        { userId: friendId, subjectId: me.id },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-  }).catch(() => []);
   const pairLabelOf = (userId: string | null) =>
     userLabel(userId === me.id ? (me as LabelUser) : userId === friendId ? (friend as LabelUser) : undefined, me.id);
   // Running-balance ledger: each event's effect on my net (positive =

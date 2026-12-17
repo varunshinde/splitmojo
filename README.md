@@ -118,6 +118,13 @@ a browser without un-trusting each other. Sessions are hashed tokens in an `http
 logout deletes the session server-side, and a password change or reset revokes **all**
 sessions and un-trusts every device.
 
+**Performance.** Hot pages dedupe session and friendship lookups per request
+(React `cache()`), select only the public user fields they render (never
+credential or geo columns), fetch pickers from lean group summaries, and bound
+the activity feed to the newest 100 records per source. Money data is never
+cached across requests or users; balances always derive from the full ledger.
+`DATABASE_URL` should be the pooled Neon connection string in production.
+
 **Friends & groups.** Friend requests need the other person's consent — no silent adds.
 Group membership is by invitation: nobody is split into a group (or owes anything in it)
 before they accept. People without accounts exist as placeholders and claim their

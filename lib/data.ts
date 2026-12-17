@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "./db";
 import { normalizePair } from "./friends";
 
@@ -5,13 +6,31 @@ import { normalizePair } from "./friends";
 // returns data that user is entitled to see. Pages/actions must never query
 // by a client-supplied user id for identity.
 
-export async function getFriendships(userId: string) {
+/** Public user shape for hot paths (#157): never drag passwordHash,
+ *  geo stamps, or storage quotas over the wire for every split
+ *  participant, member, and settlement party. */
+export const publicUserSelect = {
+  id: true,
+  name: true,
+  email: true,
+  isPlaceholder: true,
+  isPro: true,
+} as const;
+
+/** Request-scoped cache() (#157): dashboard asks for friendships twice
+ *  (requests + friends) and the friends page three times in one render;
+ *  dedupe to one query per request. Actions never call these helpers,
+ *  so there is no read-after-write staleness inside a mutation. */
+export const getFriendships = cache(async (userId: string) => {
   return prisma.friendship.findMany({
     where: { OR: [{ userAId: userId }, { userBId: userId }] },
-    include: { userA: true, userB: true },
+    include: {
+      userA: { select: publicUserSelect },
+      userB: { select: publicUserSelect },
+    },
     orderBy: { createdAt: "asc" },
   });
-}
+});
 
 /** The other side of each of my friendships. */
 export async function getFriends(userId: string) {
@@ -86,7 +105,7 @@ export async function resolveUserByEmail(email: string) {
 export async function getMyExpenses(userId: string) {
   return prisma.expense.findMany({
     where: { OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
-    include: { splits: { include: { user: true } }, paidBy: true, group: true },
+    include: { splits: { include: { user: { select: publicUserSelect } } }, paidBy: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
     orderBy: { date: "desc" },
   });
 }
@@ -95,7 +114,7 @@ export async function getMyExpenses(userId: string) {
 export async function getMySettlements(userId: string) {
   return prisma.settlement.findMany({
     where: { OR: [{ fromUserId: userId }, { toUserId: userId }] },
-    include: { fromUser: true, toUser: true, group: true },
+    include: { fromUser: { select: publicUserSelect }, toUser: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
     orderBy: { createdAt: "desc" },
   });
 }
@@ -105,9 +124,49 @@ export async function getMyGroups(userId: string) {
     // N2: only groups I have ACCEPTED membership in — invitations are
     // listed separately (getGroupInvitations) and confer no access.
     where: { members: { some: { userId, status: "MEMBER" } } },
-    include: { members: { include: { user: true } }, expenses: { include: { splits: true } }, settlements: true },
+    include: { members: { include: { user: { select: publicUserSelect } } }, expenses: { include: { splits: true } }, settlements: true },
     orderBy: { createdAt: "desc" },
   });
+}
+
+/** Lean group list (#157): id/name/currency + members only, no expense
+ *  or settlement history. For pickers and settings, which never do
+ *  balance math. Balance pages keep getMyGroups: group pool nets need
+ *  expenses I am not a split participant in (#125). */
+export async function getMyGroupSummaries(userId: string) {
+  return prisma.group.findMany({
+    where: { members: { some: { userId, status: "MEMBER" } } },
+    select: {
+      id: true,
+      name: true,
+      type: true,
+      baseCurrency: true,
+      members: { include: { user: { select: publicUserSelect } } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+/** Bounded activity feed records (#157): the feed renders the newest
+ *  100 merged items, so at most 100 of each source can ever appear.
+ *  Ordered by createdAt (the feed sort key), unlike getMyExpenses
+ *  which orders by expense date for balance/history views. */
+export async function getMyRecentActivityRecords(userId: string, take = 100) {
+  const [expenses, settlements] = await Promise.all([
+    prisma.expense.findMany({
+      where: { OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
+      include: { splits: { include: { user: { select: publicUserSelect } } }, paidBy: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
+      orderBy: { createdAt: "desc" },
+      take,
+    }),
+    prisma.settlement.findMany({
+      where: { OR: [{ fromUserId: userId }, { toUserId: userId }] },
+      include: { fromUser: { select: publicUserSelect }, toUser: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
+      orderBy: { createdAt: "desc" },
+      take,
+    }),
+  ]);
+  return { expenses, settlements };
 }
 
 /** Groups I have been invited to but have not accepted yet (N2). */
@@ -115,7 +174,7 @@ export async function getGroupInvitations(userId: string) {
   const rows = await prisma.groupMember.findMany({
     // R11: suppressed invitations (blocked inviter) are never surfaced.
     where: { userId, status: "INVITED", inviteSuppressed: false },
-    include: { group: true },
+    include: { group: { select: { id: true, name: true, type: true, baseCurrency: true } } },
     orderBy: { joinedAt: "desc" },
   });
   const inviterIds = [...new Set(rows.map((r) => r.invitedById).filter(Boolean))] as string[];
@@ -134,9 +193,11 @@ export async function getMyGroup(userId: string, groupId: string) {
     // not exist (which is what declining used to mean).
     where: { id: groupId, members: { some: { userId, OR: [{ status: "MEMBER" }, { status: "INVITED", inviteSuppressed: false }] } } },
     include: {
-      members: { include: { user: true } },
-      expenses: { include: { splits: true, paidBy: true, items: true }, orderBy: { date: "desc" } },
-      settlements: { include: { fromUser: true, toUser: true }, orderBy: { createdAt: "desc" } },
+      members: { include: { user: { select: publicUserSelect } } },
+      // No items include (#157): the group page never renders expense
+      // items; itemization lives on the edit/receipt surfaces.
+      expenses: { include: { splits: true, paidBy: { select: publicUserSelect } }, orderBy: { date: "desc" } },
+      settlements: { include: { fromUser: { select: publicUserSelect }, toUser: { select: publicUserSelect } }, orderBy: { createdAt: "desc" } },
       activities: { orderBy: { createdAt: "desc" }, take: 50 },
       tripPasses: true,
     },
@@ -149,10 +210,10 @@ export async function getMyExpense(userId: string, expenseId: string) {
     where: { id: expenseId, OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
     include: {
       receipt: true,
-      items: { include: { assignedTo: true } },
-      paidBy: true,
-      splits: { include: { user: true } },
-      group: { include: { members: { include: { user: true } } } },
+      items: { include: { assignedTo: { select: publicUserSelect } } },
+      paidBy: { select: publicUserSelect },
+      splits: { include: { user: { select: publicUserSelect } } },
+      group: { include: { members: { include: { user: { select: publicUserSelect } } } } },
     },
   });
 }

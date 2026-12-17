@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CoinDisc } from "@/components/Coins";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getMyExpenses, getMySettlements } from "@/lib/data";
+import { getMyRecentActivityRecords } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
 import { Card } from "@/components/ui/ui";
@@ -14,9 +14,10 @@ export const dynamic = "force-dynamic";
 // never leak anyone else's activity.
 export default async function ActivityPage() {
   const me = await requireUser();
-  const [expenses, settlements, declineRows] = await Promise.all([
-    getMyExpenses(me.id),
-    getMySettlements(me.id),
+  // Bounded (#157): feed shows newest 100 merged; fetch at most 100
+  // of each source instead of all history.
+  const [{ expenses, settlements }, declineRows] = await Promise.all([
+    getMyRecentActivityRecords(me.id, 100),
     prisma.activity.findMany({
       where: { type: "friend_request_declined", OR: [{ subjectId: me.id }, { userId: me.id }] },
       orderBy: { createdAt: "desc" },

@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { flashText } from "@/lib/flash";
 import { requireUser } from "@/lib/auth";
-import { getFriends, getMyGroups } from "@/lib/data";
+import { getFriends, getMyGroupSummaries, publicUserSelect } from "@/lib/data";
 import { describeDevice, hashDeviceToken, locationLabel, DEVICE_TOKEN_COOKIE } from "@/lib/device";
 import { formatMoney } from "@/lib/format";
 import { cookies } from "next/headers";
@@ -18,8 +18,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const [friends, groups, splits, devices] = await Promise.all([
     getFriends(me.id),
-    getMyGroups(me.id),
-    prisma.defaultSplit.findMany({ where: { userId: me.id }, include: { group: true, otherUser: true } }).catch(() => []),
+    getMyGroupSummaries(me.id),
+    prisma.defaultSplit.findMany({ where: { userId: me.id }, include: { group: { select: { id: true, name: true } }, otherUser: { select: publicUserSelect } } }).catch(() => []),
     prisma.trustedDevice.findMany({ where: { userId: me.id }, orderBy: { lastSeenAt: "desc" } }).catch(() => []),
   ]);
   const myToken = (await cookies()).get(DEVICE_TOKEN_COOKIE)?.value;
