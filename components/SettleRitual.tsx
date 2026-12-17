@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { clsx } from "clsx";
 import { Avatar } from "./Avatar";
@@ -8,17 +8,17 @@ import { Button, Input, Label } from "./ui/ui";
 import { recordSettlementForm } from "@/app/actions";
 import { formatMoney } from "@/lib/format";
 import { checkSettleAmount, settleButtonLabel, settleSentence } from "@/lib/settle";
+import { allocateScopes, type ScopeKey, type ScopeRow } from "@/lib/scopes";
 
 /* The settle-up ritual: two large avatars, a dotted arrow from debtor
    to creditor, one plain sentence, an editable amount defaulting to
    the exact balance, and one dominant primary button with a literal
-   label ("Pay Arjun USD 142.00") that updates live. Direction color
-   lives in the amount and arrow only; the primary button is the same
-   teal as every other primary action. There is no payment-method
-   field in the data model, so instead of fake method pills the copy
-   says plainly that this records a payment made outside the app.
-   Recording still starts PENDING — the other party confirms before
-   balances move (unchanged semantics). */
+   label that updates live. With settlement scopes (#125) a selector
+   appears before the amount when more than one scope is nonzero:
+   each scope on its own, or Everything with an explicit allocation
+   preview. Switching scope resets the amount and re-derives the
+   direction. Recording starts PENDING — the other party confirms
+   each recorded payment before balances move. */
 
 function SubmitButton({ label, disabled }: { label: string; disabled: boolean }) {
   const { pending } = useFormStatus();
@@ -40,13 +40,10 @@ export function SettleRitual({
   otherId,
   otherName,
   otherEmail,
-  youPay,
-  balanceCents,
   currency,
-  groupId,
-  groupName,
   back,
-  defaultAmountCents,
+  scopes,
+  defaultScopeKey,
 }: {
   meId: string;
   meName: string;
@@ -54,27 +51,80 @@ export function SettleRitual({
   otherId: string;
   otherName: string;
   otherEmail: string;
-  /** True when the viewer owes and is paying. */
-  youPay: boolean;
-  /** Outstanding balance, absolute cents. */
-  balanceCents: number;
   currency: string;
-  groupId?: string | null;
-  groupName?: string | null;
   back: string;
-  defaultAmountCents?: number;
+  /** Scope breakdown vs this person, in `currency` (#125). */
+  scopes: ScopeRow[];
+  /** Origin scope: the group you came from, or "outside". */
+  defaultScopeKey: ScopeKey;
 }) {
-  const [amount, setAmount] = useState(((defaultAmountCents ?? balanceCents) / 100).toFixed(2));
+  const nonzero = scopes.filter((row) => row.netCents !== 0);
+  const totalCents = scopes.reduce((sum, row) => sum + row.netCents, 0);
+  const showSelector = nonzero.length > 1;
+  const initialScope: ScopeKey | "everything" =
+    nonzero.some((row) => row.key === defaultScopeKey)
+      ? defaultScopeKey
+      : nonzero[0]?.key ?? "outside";
+  const [selected, setSelected] = useState<ScopeKey | "everything">(initialScope);
+  const [amount, setAmount] = useState(() => {
+    const row = scopes.find((r) => r.key === initialScope);
+    return ((row ? Math.abs(row.netCents) : Math.abs(totalCents)) / 100).toFixed(2);
+  });
+
+  const selectedRow = selected === "everything" ? null : scopes.find((row) => row.key === selected) ?? null;
+  const targetCents = selected === "everything" ? totalCents : selectedRow?.netCents ?? 0;
+  const youPay = targetCents < 0;
+  const balanceCents = Math.abs(targetCents);
   const check = checkSettleAmount(amount, balanceCents);
+
+  const allocation = useMemo(() => {
+    if (selected !== "everything" || !check.ok) return null;
+    return allocateScopes(scopes, {
+      amountCents: check.cents,
+      youPay,
+      originKey: defaultScopeKey,
+    });
+  }, [selected, check, scopes, youPay, defaultScopeKey]);
+
+  function chooseScope(next: ScopeKey | "everything") {
+    setSelected(next);
+    const nextTarget = next === "everything" ? totalCents : scopes.find((row) => row.key === next)?.netCents ?? 0;
+    setAmount((Math.abs(nextTarget) / 100).toFixed(2));
+  }
+
   const debtor = youPay ? { name: "You", seed: meEmail } : { name: otherName, seed: otherEmail };
   const creditor = youPay ? { name: otherName, seed: otherEmail } : { name: "You", seed: meEmail };
   const directionClass = youPay ? "text-owe" : "text-brand";
+  const scopePhrase = selectedRow
+    ? selectedRow.key === "outside"
+      ? "outside groups"
+      : selectedRow.label.replace(/^In /, "in ")
+    : null;
+
+  const residualText = allocation
+    ? allocation.residuals
+        .filter((r) => r.remainingCents !== 0)
+        .map((r) =>
+          r.remainingCents > 0
+            ? `${formatMoney(r.remainingCents, currency)} still owed to you ${r.key === "outside" ? "outside groups" : r.label.replace(/^In /, "in ")}`
+            : `${formatMoney(-r.remainingCents, currency)} still owed by you ${r.key === "outside" ? "outside groups" : r.label.replace(/^In /, "in ")}`,
+        )
+        .join("; ")
+    : "";
+
+  const buttonBase = settleButtonLabel(otherName, youPay, currency, check);
+  const buttonLabel = !check.ok
+    ? buttonBase
+    : selected === "everything"
+      ? `${buttonBase} — everything`
+      : `${buttonBase} — ${scopePhrase}`;
 
   return (
     <form action={recordSettlementForm} className="space-y-5" noValidate>
       <input type="hidden" name="fromUserId" value={youPay ? meId : otherId} />
       <input type="hidden" name="toUserId" value={youPay ? otherId : meId} />
-      {groupId && <input type="hidden" name="groupId" value={groupId} />}
+      <input type="hidden" name="scope" value={selected} />
+      <input type="hidden" name="originScope" value={defaultScopeKey} />
       <input type="hidden" name="currency" value={currency} />
       <input type="hidden" name="back" value={back} />
 
@@ -108,8 +158,95 @@ export function SettleRitual({
         </span>
       </div>
 
+      {showSelector && (
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold text-ink">What does this payment settle?</legend>
+          <div className="space-y-2" role="radiogroup" aria-label="Settlement scope">
+            {nonzero.map((row) => (
+              <label
+                key={row.key}
+                className={clsx(
+                  "flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition",
+                  selected === row.key ? "border-brand bg-brand-light/50" : "border-neutral-200 bg-white hover:border-neutral-300",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="scope-choice"
+                  value={row.key}
+                  checked={selected === row.key}
+                  onChange={() => chooseScope(row.key)}
+                  className="h-5 w-5 shrink-0 accent-[#1CC29F]"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-ink">
+                    {row.key === "outside" ? "Outside groups only" : `${row.label} only`}
+                  </span>
+                  <span className="block text-xs text-neutral-500">
+                    {row.netCents < 0 ? `You pay ${otherName}` : `${otherName} pays you`}
+                  </span>
+                </span>
+                <span className={clsx("shrink-0 whitespace-nowrap text-sm font-bold tabular-nums", row.netCents < 0 ? "text-owe" : "text-brand")}>
+                  {formatMoney(Math.abs(row.netCents), currency)}
+                </span>
+              </label>
+            ))}
+            <label
+              className={clsx(
+                "flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2 transition",
+                totalCents === 0
+                  ? "cursor-not-allowed border-neutral-200 bg-neutral-50 opacity-70"
+                  : selected === "everything"
+                    ? "cursor-pointer border-brand bg-brand-light/50"
+                    : "cursor-pointer border-neutral-200 bg-white hover:border-neutral-300",
+              )}
+            >
+              <input
+                type="radio"
+                name="scope-choice"
+                value="everything"
+                checked={selected === "everything"}
+                disabled={totalCents === 0}
+                onChange={() => chooseScope("everything")}
+                className="h-5 w-5 shrink-0 accent-[#1CC29F]"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-ink">Everything with {otherName}</span>
+                <span className="block text-xs text-neutral-500">
+                  {totalCents === 0
+                    ? "Scopes offset each other — settle each scope on its own."
+                    : totalCents < 0
+                      ? `You pay ${otherName}, split across scopes`
+                      : `${otherName} pays you, split across scopes`}
+                </span>
+              </span>
+              {totalCents !== 0 && (
+                <span className={clsx("shrink-0 whitespace-nowrap text-sm font-bold tabular-nums", totalCents < 0 ? "text-owe" : "text-brand")}>
+                  {formatMoney(Math.abs(totalCents), currency)}
+                </span>
+              )}
+            </label>
+          </div>
+        </fieldset>
+      )}
+
       <p className="text-center text-base leading-6 text-ink" aria-live="polite">
-        {settleSentence({ otherName, youPay, currency, check, groupName })}
+        {selected === "everything" && check.ok && allocation ? (
+          <>
+            {youPay ? `Paying ${otherName} ` : `${otherName} paying you `}
+            <span className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(check.cents, currency)}</span>
+            {" records "}
+            {allocation.legs.length === 1 ? "one payment" : `${allocation.legs.length} payments`}
+            {": "}
+            {allocation.legs
+              .map((leg) => `${formatMoney(leg.amountCents, currency)} ${leg.key === "outside" ? "outside groups" : leg.label.replace(/^In /, "in ")}`)
+              .join(" and ")}
+            {`. ${otherName} confirms each before balances move.`}
+            {residualText ? ` After that: ${residualText}.` : ""}
+          </>
+        ) : (
+          settleSentence({ otherName, youPay, currency, check, scopeLabel: scopePhrase })
+        )}
       </p>
 
       <div className="mx-auto max-w-xs">
@@ -134,23 +271,20 @@ export function SettleRitual({
         ) : (
           <p id="settle-amount-hint" className="mt-1.5 text-center text-[13px] text-neutral-500">
             {check.kind === "exact"
-              ? `Exact balance: ${formatMoney(balanceCents, currency)}. You can pay part of it — edit the amount.`
+              ? `Exact ${selected === "everything" ? "total" : "scope"} balance: ${formatMoney(balanceCents, currency)}. You can pay part of it — edit the amount.`
               : check.kind === "partial"
-                ? `Partial payment of the ${formatMoney(balanceCents, currency)} balance.`
-                : `More than the ${formatMoney(balanceCents, currency)} balance.`}
+                ? `Partial payment of the ${formatMoney(balanceCents, currency)} ${selected === "everything" ? "total" : "scope balance"}.`
+                : `More than the ${formatMoney(balanceCents, currency)} ${selected === "everything" ? "total" : "scope balance"}.`}
           </p>
         )}
       </div>
 
-      <SubmitButton
-        label={settleButtonLabel(otherName, youPay, currency, check)}
-        disabled={!check.ok}
-      />
+      <SubmitButton label={buttonLabel} disabled={!check.ok || balanceCents === 0} />
       <p className="text-center text-[13px] leading-5 text-neutral-500">
         This records a payment made outside SplitMojo — cash, bank transfer, or any app.{" "}
         {otherName} confirms it before balances move.
+        {selectedRow && nonzero.length > 1 ? " Other scopes stay exactly as they are." : ""}
       </p>
     </form>
   );
 }
-

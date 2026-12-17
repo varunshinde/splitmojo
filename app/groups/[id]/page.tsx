@@ -6,7 +6,8 @@ import { getFriends, getMyGroup } from "@/lib/data";
 import { prisma } from "@/lib/db";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
 import { formatMoney } from "@/lib/format";
-import { computeBalances, computeSimplifiedDebts } from "@/lib/debt";
+import { groupSettlePlan } from "@/lib/scopes";
+import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { convertCurrency } from "@/lib/currency";
 import { hasProAccess } from "@/lib/pro";
 import { acceptGroupInviteForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, deleteExpenseForm, grantTripPassForm, leaveGroupForm, rejectSettlementForm, rejectVoidSettlementForm, restoreExpenseForm, voidSettlementForm } from "../../actions";
@@ -85,16 +86,15 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     );
   }
 
-  const balances = computeBalances(group.expenses);
-  // Apply this group's CONFIRMED settlements on top of expense balances
-  // (N3: pending settlements move nothing until the other party confirms;
-  // R6: VOID_REQUESTED still counts until the other party agrees).
-  for (const s of group.settlements) {
-    if (s.status !== "CONFIRMED" && s.status !== "VOID_REQUESTED") continue;
-    balances.set(s.fromUserId, (balances.get(s.fromUserId) ?? 0) + s.amountInCents);
-    balances.set(s.toUserId, (balances.get(s.toUserId) ?? 0) - s.amountInCents);
-  }
-  const debts = computeSimplifiedDebts(balances);
+  // Group scope (#125): pool nets from this group's expenses and
+  // confirmed settlements only, converted into the base currency —
+  // a EUR expense in a USD group must not count as USD. Pending
+  // settlements move nothing until the other party confirms (N3);
+  // VOID_REQUESTED still counts until the other party agrees (R6).
+  const { nets: balances, plan: debts } = groupSettlePlan(
+    group.expenses.map((e) => expenseToCurrency(e, group.baseCurrency)),
+    group.settlements.map((s) => settlementToCurrency(s, group.baseCurrency)),
+  );
   const nameOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.name ?? "Former member";
   const seedOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.email;
   const myBalance = balances.get(me.id) ?? 0;
@@ -136,8 +136,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   let settlementsPaidInGroup = 0;
   for (const s of group.settlements) {
     if (s.status !== "CONFIRMED" && s.status !== "VOID_REQUESTED") continue;
-    if (s.toUserId === me.id) settlementsReceivedInGroup += s.amountInCents;
-    if (s.fromUserId === me.id) settlementsPaidInGroup += s.amountInCents;
+    if (s.toUserId === me.id) settlementsReceivedInGroup += convertCurrency(s.amountInCents, s.currency, group.baseCurrency);
+    if (s.fromUserId === me.id) settlementsPaidInGroup += convertCurrency(s.amountInCents, s.currency, group.baseCurrency);
   }
   const maxAbsMemberBalance = Math.max(0, ...memberBalanceRows.map((r) => Math.abs(r.value)));
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -388,17 +388,28 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             addHref={`/expenses/new?group=${id}`}
           />
 
-          <section aria-label="Simplest way to settle">
-            <h2 className="text-lg font-semibold">Simplest way to settle</h2>
-            <p className="mb-2 text-sm text-neutral-500">Fewer payments — everyone&rsquo;s total stays the same.</p>
+          <section aria-label="Settle this group">
+            <h2 className="text-lg font-semibold">Settle this group</h2>
+            <p className="mb-2 text-sm text-neutral-500">
+              The simplest way to settle {group.name} on its own — fewer payments, everyone&rsquo;s total stays the same,
+              and balances outside this group are untouched.
+            </p>
             {group.settlements.some((s) => s.status === "PENDING") && (
               <p className="mb-2 rounded-xl bg-neutral-100 px-3 py-2 text-sm text-neutral-700">
                 {group.settlements.filter((s) => s.status === "PENDING").length} pending payment{group.settlements.filter((s) => s.status === "PENDING").length === 1 ? " isn't" : "s aren't"} counted in these balances or this plan yet — confirm or reject {group.settlements.filter((s) => s.status === "PENDING").length === 1 ? "it" : "them"} below before paying.
               </p>
             )}
             {debts.length === 0 ? (
-              <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">All settled up in this group.</p>
+              <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">
+                All settled in {group.name}. Any balances with these people outside the group stay separate.
+              </p>
             ) : (
+              <>
+              {myBalance === 0 && (
+                <p className="mb-2 rounded-xl bg-neutral-100 px-3 py-2 text-sm text-neutral-700">
+                  You&rsquo;re settled in {group.name} — the payments below are between other members.
+                </p>
+              )}
               <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
                 {debts.map((d, i) => (
                   <SettleRow
@@ -416,6 +427,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                   />
                 ))}
               </div>
+              </>
             )}
           </section>
 

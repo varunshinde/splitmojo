@@ -8,6 +8,8 @@
 
 export interface BalanceExpense {
   paidById: string;
+  /** Settlement scope (#125): null/absent = outside groups. */
+  groupId?: string | null;
   splits: { userId: string; amountOwedInCents: number }[];
   /** N5: a voided expense is history only — it moves no balances. */
   voidedAt?: Date | null;
@@ -16,6 +18,8 @@ export interface BalanceExpense {
 const active = (e: BalanceExpense) => !e.voidedAt;
 export interface BalanceSettlement {
   fromUserId: string;
+  /** Settlement scope (#125): null/absent = outside groups. */
+  groupId?: string | null;
   toUserId: string;
   amountInCents: number;
   /** N3: only CONFIRMED settlements move balances. Absent = legacy row

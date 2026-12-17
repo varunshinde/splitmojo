@@ -15,7 +15,9 @@ export interface InsightExpenseInput {
   date: Date;
   voidedAt: Date | null;
   group: { id: string; name: string } | null;
-  splits: { userId: string; amountOwedInCents: number }[];
+  paidById?: string;
+  paidBy?: { id: string; name: string };
+  splits: { userId: string; amountOwedInCents: number; user?: { id: string; name: string } }[];
 }
 
 export interface MyShareEntry {
@@ -26,6 +28,14 @@ export interface MyShareEntry {
   cents: number;
   where: string;
   href: string;
+  groupId: string | null;
+  groupName: string | null;
+  paidById: string | null;
+  paidByName: string | null;
+  /** Payer plus everyone with a positive split (Spent-with filter). */
+  participants: { id: string; name: string }[];
+  /** Others' shares on an expense I paid, converted (0 otherwise). */
+  frontedForOthersCents: number;
 }
 
 export interface RankedAmount {
@@ -66,6 +76,14 @@ export function myShareEntries(
     if (expense.voidedAt) continue;
     const mine = expense.splits.find((split) => split.userId === meId);
     if (!mine || mine.amountOwedInCents <= 0) continue;
+    const paidById = expense.paidById ?? expense.paidBy?.id ?? null;
+    const participants = new Map<string, string>();
+    if (paidById) participants.set(paidById, expense.paidBy?.name ?? "Someone");
+    for (const split of expense.splits) {
+      if (split.amountOwedInCents > 0) {
+        participants.set(split.userId, split.user?.name ?? participants.get(split.userId) ?? "Someone");
+      }
+    }
     entries.push({
       id: expense.id,
       description: expense.description,
@@ -74,6 +92,17 @@ export function myShareEntries(
       cents: convertCurrency(mine.amountOwedInCents, expense.currency, currency),
       where: expense.group ? expense.group.name : "Friend expense",
       href: expense.group ? `/groups/${expense.group.id}?tab=expenses` : `/receipts/${expense.id}`,
+      groupId: expense.group?.id ?? null,
+      groupName: expense.group?.name ?? null,
+      paidById,
+      paidByName: expense.paidBy?.name ?? null,
+      participants: [...participants.entries()].map(([id, name]) => ({ id, name })),
+      frontedForOthersCents:
+        paidById === meId
+          ? expense.splits
+              .filter((split) => split.userId !== meId && split.amountOwedInCents > 0)
+              .reduce((sum, split) => sum + convertCurrency(split.amountOwedInCents, expense.currency, currency), 0)
+          : 0,
     });
   }
   return entries;
@@ -220,4 +249,444 @@ export function trendMonthSelected(period: InsightsPeriod, index: number, trendL
 
 export function parseInsightsPeriod(value: string | undefined): InsightsPeriod {
   return value === "last-month" || value === "6-months" ? value : "this-month";
+}
+
+// ---------------------------------------------------------------------
+// Insights redesign (#124): range-based core beside the legacy summary
+// above. Dashboard preview and /api/v1/insights keep the legacy
+// periods untouched; the Insights page reads from here. One filtered
+// entry set feeds every section, so hero = categories = bars =
+// who-covered, in cents, under every period x Spent-with combination.
+// Dates bucket in UTC (expense dates are instants; the legacy core
+// already month-indexes in UTC), periods cap at today so a
+// future-dated expense never inflates the current lens.
+
+export type InsightsSelectionKind = "7d" | "30d" | "month" | "6m" | "all";
+
+export interface InsightsSelection {
+  kind: InsightsSelectionKind;
+  /** YYYY-MM when kind is "month". */
+  month: string | null;
+}
+
+export type SpentWith =
+  | { type: "everyone" }
+  | { type: "person"; id: string }
+  | { type: "group"; id: string };
+
+const DAY_MS = 86_400_000;
+
+function utcDayStart(date: Date): number {
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+function monthKeyOf(year: number, month: number): string {
+  return `${year}-${String(month + 1).padStart(2, "0")}`;
+}
+
+export function currentMonthKey(now = new Date()): string {
+  return monthKeyOf(now.getUTCFullYear(), now.getUTCMonth());
+}
+
+export function shiftMonthKey(key: string, delta: number): string {
+  const [year, month] = key.split("-").map(Number);
+  const index = year * 12 + (month - 1) + delta;
+  return monthKeyOf(Math.floor(index / 12), index % 12);
+}
+
+export function monthKeyLabel(key: string): string {
+  const [year, month] = key.split("-").map(Number);
+  return `${MONTH_NAMES[month - 1]} ${year}`;
+}
+
+/**
+ * Parse the Insights URL lens. Legacy values keep working:
+ * this-month / last-month become the month stepper on that month,
+ * 6-months becomes 6m. Anything invalid falls back to the current
+ * month; a future month clamps to the current month.
+ */
+export function parseInsightsSelection(
+  period: string | undefined,
+  month: string | undefined,
+  now = new Date(),
+): InsightsSelection {
+  const current = currentMonthKey(now);
+  if (period === "7d" || period === "30d" || period === "6m" || period === "all") {
+    return { kind: period, month: null };
+  }
+  if (period === "6-months") return { kind: "6m", month: null };
+  if (period === "last-month") return { kind: "month", month: shiftMonthKey(current, -1) };
+  if (period === "month" && month && /^\d{4}-\d{2}$/.test(month)) {
+    const [year, mon] = month.split("-").map(Number);
+    if (year >= 2000 && mon >= 1 && mon <= 12) {
+      return { kind: "month", month: month > current ? current : month };
+    }
+  }
+  return { kind: "month", month: current };
+}
+
+export interface InsightsRange {
+  selection: InsightsSelection;
+  /** Inclusive start, exclusive end (UTC ms). */
+  start: number;
+  end: number;
+  previousStart: number | null;
+  previousEnd: number | null;
+  label: string;
+  previousLabel: string | null;
+  /** Denominator for the daily average (elapsed days when partial). */
+  dayCount: number;
+  isPartial: boolean;
+}
+
+export function resolveInsightsRange(
+  selection: InsightsSelection,
+  entries: MyShareEntry[],
+  now = new Date(),
+): InsightsRange {
+  const today = utcDayStart(now);
+  const tomorrow = today + DAY_MS;
+  if (selection.kind === "7d" || selection.kind === "30d") {
+    const days = selection.kind === "7d" ? 7 : 30;
+    const start = today - (days - 1) * DAY_MS;
+    return {
+      selection, start, end: tomorrow,
+      previousStart: start - days * DAY_MS, previousEnd: start,
+      label: `Last ${days} days`, previousLabel: `the ${days} days before`,
+      dayCount: days, isPartial: false,
+    };
+  }
+  if (selection.kind === "month") {
+    const key = selection.month ?? currentMonthKey(now);
+    const [year, mon] = key.split("-").map(Number);
+    const start = Date.UTC(year, mon - 1, 1);
+    const nextMonth = Date.UTC(year, mon, 1);
+    const prevKey = shiftMonthKey(key, -1);
+    const [py, pm] = prevKey.split("-").map(Number);
+    const isCurrent = key === currentMonthKey(now);
+    return {
+      selection, start, end: Math.min(nextMonth, tomorrow),
+      previousStart: Date.UTC(py, pm - 1, 1), previousEnd: start,
+      label: monthKeyLabel(key), previousLabel: monthKeyLabel(prevKey),
+      dayCount: isCurrent ? now.getUTCDate() : Math.round((nextMonth - start) / DAY_MS),
+      isPartial: isCurrent,
+    };
+  }
+  if (selection.kind === "6m") {
+    const currentIndex = now.getUTCFullYear() * 12 + now.getUTCMonth();
+    const startIndex = currentIndex - 5;
+    const start = Date.UTC(Math.floor(startIndex / 12), startIndex % 12, 1);
+    const prevIndex = currentIndex - 11;
+    const previousStart = Date.UTC(Math.floor(prevIndex / 12), prevIndex % 12, 1);
+    return {
+      selection, start, end: tomorrow,
+      previousStart, previousEnd: start,
+      label: "Last 6 months", previousLabel: "the 6 months before",
+      dayCount: Math.max(1, Math.round((tomorrow - start) / DAY_MS)),
+      isPartial: true,
+    };
+  }
+  // all: from the first included expense; no previous period exists.
+  const first = entries.length
+    ? Math.min(...entries.map((entry) => utcDayStart(entry.date)))
+    : today;
+  return {
+    selection, start: first, end: tomorrow,
+    previousStart: null, previousEnd: null,
+    label: "All time", previousLabel: null,
+    dayCount: Math.max(1, Math.round((tomorrow - first) / DAY_MS)),
+    isPartial: false,
+  };
+}
+
+export function filterSpentWith(entries: MyShareEntry[], spentWith: SpentWith): MyShareEntry[] {
+  if (spentWith.type === "everyone") return entries;
+  if (spentWith.type === "group") return entries.filter((entry) => entry.groupId === spentWith.id);
+  return entries.filter((entry) => entry.participants.some((person) => person.id === spentWith.id));
+}
+
+export interface InsightsCategoryRow {
+  name: string;
+  cents: number;
+  percent: number;
+  count: number;
+  previousCents: number;
+  changeCents: number;
+  /** No spending in the previous period (and some now). */
+  isNew: boolean;
+}
+
+export interface InsightsBucket {
+  key: string;
+  label: string;
+  shortLabel: string;
+  cents: number;
+  previousCents: number;
+  /** The bucket containing today / the viewed month. */
+  isViewed: boolean;
+}
+
+export interface WhoCoveredRow {
+  id: string;
+  name: string;
+  isMe: boolean;
+  cents: number;
+  count: number;
+}
+
+export interface HeatmapDay {
+  key: string;
+  label: string;
+  cents: number;
+  inRange: boolean;
+}
+
+export interface InsightsRangeSummary {
+  range: InsightsRange;
+  totalCents: number;
+  previousTotalCents: number | null;
+  deltaCents: number | null;
+  dailyAverageCents: number;
+  expenseCount: number;
+  categories: InsightsCategoryRow[];
+  buckets: InsightsBucket[];
+  whoCovered: WhoCoveredRow[];
+  /** Others' shares on expenses I paid (not a balance). */
+  frontedForOthersCents: number;
+  heatmap: HeatmapDay[];
+  heatmapLabel: string;
+  biggestDay: HeatmapDay | null;
+  topCategory: InsightsCategoryRow | null;
+  sharedMost: { id: string; name: string; cents: number; count: number } | null;
+  biggestJump: InsightsCategoryRow | null;
+  /** Entries in range, newest first (expense list source). */
+  entries: MyShareEntry[];
+  topExpenses: MyShareEntry[];
+}
+
+function bucketize(
+  range: InsightsRange,
+  current: MyShareEntry[],
+  previous: MyShareEntry[],
+  now: Date,
+): InsightsBucket[] {
+  const today = utcDayStart(now);
+  const sumIn = (entries: MyShareEntry[], start: number, end: number) =>
+    entries.reduce((sum, entry) => {
+      const t = entry.date.getTime();
+      return t >= start && t < end ? sum + entry.cents : sum;
+    }, 0);
+  const buckets: InsightsBucket[] = [];
+  const { kind } = range.selection;
+
+  if (kind === "7d") {
+    for (let i = 0; i < 7; i++) {
+      const start = range.start + i * DAY_MS;
+      const d = new Date(start);
+      buckets.push({
+        key: `d${i}`,
+        label: `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCDate()}`,
+        shortLabel: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"][d.getUTCDay()],
+        cents: sumIn(current, start, start + DAY_MS),
+        previousCents: range.previousStart === null ? 0 : sumIn(previous, range.previousStart + i * DAY_MS, range.previousStart + (i + 1) * DAY_MS),
+        isViewed: start === today,
+      });
+    }
+    return buckets;
+  }
+
+  if (kind === "30d" || kind === "month") {
+    // Weekly chunks from the range start; the previous period chunks
+    // at the same offsets so dashed outlines align bucket-for-bucket.
+    const totalDays = Math.round(((kind === "month"
+      ? Date.UTC(new Date(range.start).getUTCFullYear(), new Date(range.start).getUTCMonth() + 1, 1)
+      : range.end) - range.start) / DAY_MS);
+    const chunks = Math.ceil(totalDays / 7);
+    for (let i = 0; i < chunks; i++) {
+      const start = range.start + i * 7 * DAY_MS;
+      const end = Math.min(start + 7 * DAY_MS, range.end);
+      const d = new Date(start);
+      buckets.push({
+        key: `w${i}`,
+        label: `Week of ${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCDate()}`,
+        shortLabel: `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCDate()}`,
+        cents: sumIn(current, start, end),
+        previousCents: range.previousStart === null
+          ? 0
+          : sumIn(previous, range.previousStart + i * 7 * DAY_MS, Math.min(range.previousStart + (i + 1) * 7 * DAY_MS, range.previousEnd ?? 0)),
+        isViewed: today >= start && today < end,
+      });
+    }
+    return buckets;
+  }
+
+  // Monthly buckets for 6m / all (quarterly when all spans > 18 months).
+  const startDate = new Date(range.start);
+  const startIndex = startDate.getUTCFullYear() * 12 + startDate.getUTCMonth();
+  const endIndex = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  const monthCount = Math.max(1, endIndex - startIndex + 1);
+  const step = kind === "all" && monthCount > 18 ? 3 : 1;
+  for (let index = startIndex; index <= endIndex; index += step) {
+    const start = Date.UTC(Math.floor(index / 12), index % 12, 1);
+    const end = Date.UTC(Math.floor((index + step) / 12), (index + step) % 12, 1);
+    const labels = monthLabel(index);
+    const prevIndex = index - (kind === "6m" ? 6 : step);
+    const prevStart = Date.UTC(Math.floor(prevIndex / 12), prevIndex % 12, 1);
+    const prevEnd = Date.UTC(Math.floor((prevIndex + step) / 12), (prevIndex + step) % 12, 1);
+    buckets.push({
+      key: labels.key,
+      label: step === 3 ? `Q${Math.floor((index % 12) / 3) + 1} ${Math.floor(index / 12)}` : labels.label,
+      shortLabel: labels.shortLabel,
+      cents: sumIn(current, Math.max(start, range.start), Math.min(end, range.end)),
+      previousCents: range.previousStart === null ? 0 : sumIn(previous, prevStart, prevEnd),
+      isViewed: kind === "6m" ? index === endIndex : today >= start && today < end,
+    });
+  }
+  return buckets;
+}
+
+function heatmapDays(
+  range: InsightsRange,
+  current: MyShareEntry[],
+  now: Date,
+): { days: HeatmapDay[]; label: string } {
+  const today = utcDayStart(now);
+  let start: number;
+  let end: number;
+  let label: string;
+  if (range.selection.kind === "month") {
+    const d = new Date(range.start);
+    start = range.start;
+    end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+    label = range.label;
+  } else if (range.selection.kind === "7d" || range.selection.kind === "30d") {
+    start = range.start;
+    end = range.end;
+    label = range.label.toLowerCase();
+  } else {
+    // 6m / all: the last 12 weeks, labeled as such.
+    end = today + DAY_MS;
+    start = end - 84 * DAY_MS;
+    label = "the last 12 weeks";
+  }
+  const byDay = new Map<number, number>();
+  for (const entry of current) {
+    const day = utcDayStart(entry.date);
+    byDay.set(day, (byDay.get(day) ?? 0) + entry.cents);
+  }
+  const days: HeatmapDay[] = [];
+  for (let t = start; t < end; t += DAY_MS) {
+    const d = new Date(t);
+    days.push({
+      key: d.toISOString().slice(0, 10),
+      label: `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`,
+      cents: byDay.get(t) ?? 0,
+      inRange: t >= range.start && t < range.end,
+    });
+  }
+  return { days, label };
+}
+
+export function summarizeInsightsRange(
+  allEntries: MyShareEntry[],
+  selection: InsightsSelection,
+  spentWith: SpentWith,
+  meId: string,
+  now = new Date(),
+): InsightsRangeSummary {
+  const filtered = filterSpentWith(allEntries, spentWith);
+  const range = resolveInsightsRange(selection, filtered, now);
+  const inWindow = (entry: MyShareEntry, start: number, end: number) => {
+    const t = entry.date.getTime();
+    return t >= start && t < end;
+  };
+  const current = filtered.filter((entry) => inWindow(entry, range.start, range.end));
+  const previous = range.previousStart === null || range.previousEnd === null
+    ? []
+    : filtered.filter((entry) => inWindow(entry, range.previousStart!, range.previousEnd!));
+  const totalCents = current.reduce((sum, entry) => sum + entry.cents, 0);
+  const previousTotalCents = range.previousStart === null
+    ? null
+    : previous.reduce((sum, entry) => sum + entry.cents, 0);
+
+  const categoryMap = new Map<string, { cents: number; count: number; previousCents: number }>();
+  for (const entry of current) {
+    const row = categoryMap.get(entry.category) ?? { cents: 0, count: 0, previousCents: 0 };
+    row.cents += entry.cents;
+    row.count += 1;
+    categoryMap.set(entry.category, row);
+  }
+  for (const entry of previous) {
+    const row = categoryMap.get(entry.category) ?? { cents: 0, count: 0, previousCents: 0 };
+    row.previousCents += entry.cents;
+    categoryMap.set(entry.category, row);
+  }
+  const categories: InsightsCategoryRow[] = [...categoryMap.entries()]
+    .filter(([, row]) => row.cents > 0)
+    .map(([name, row]) => ({
+      name,
+      cents: row.cents,
+      percent: totalCents > 0 ? Math.round((row.cents / totalCents) * 100) : 0,
+      count: row.count,
+      previousCents: row.previousCents,
+      changeCents: row.cents - row.previousCents,
+      isNew: row.previousCents === 0 && previousTotalCents !== null,
+    }))
+    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+
+  const coveredMap = new Map<string, WhoCoveredRow>();
+  for (const entry of current) {
+    const id = entry.paidById ?? "unknown";
+    const row = coveredMap.get(id) ?? {
+      id,
+      name: entry.paidById === meId ? "You" : entry.paidByName ?? "Someone",
+      isMe: entry.paidById === meId,
+      cents: 0,
+      count: 0,
+    };
+    row.cents += entry.cents;
+    row.count += 1;
+    coveredMap.set(id, row);
+  }
+  const whoCovered = [...coveredMap.values()].sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+
+  const sharedMap = new Map<string, { id: string; name: string; cents: number; count: number }>();
+  for (const entry of current) {
+    for (const person of entry.participants) {
+      if (person.id === meId) continue;
+      const row = sharedMap.get(person.id) ?? { id: person.id, name: person.name, cents: 0, count: 0 };
+      row.cents += entry.cents;
+      row.count += 1;
+      sharedMap.set(person.id, row);
+    }
+  }
+  const sharedMost = [...sharedMap.values()].sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name))[0] ?? null;
+
+  const { days: heatmap, label: heatmapLabel } = heatmapDays(range, current, now);
+  const biggestDay = heatmap.filter((day) => day.cents > 0).sort((a, b) => b.cents - a.cents)[0] ?? null;
+  const sortedEntries = [...current].sort((a, b) => b.date.getTime() - a.date.getTime() || b.cents - a.cents);
+
+  return {
+    range,
+    totalCents,
+    previousTotalCents,
+    deltaCents: previousTotalCents === null ? null : totalCents - previousTotalCents,
+    dailyAverageCents: Math.round(totalCents / Math.max(1, range.dayCount)),
+    expenseCount: current.length,
+    categories,
+    buckets: bucketize(range, current, previous, now),
+    whoCovered,
+    frontedForOthersCents: current.reduce((sum, entry) => sum + entry.frontedForOthersCents, 0),
+    heatmap,
+    heatmapLabel,
+    biggestDay,
+    topCategory: categories[0] ?? null,
+    sharedMost,
+    // No previous period (All): a "jump" would compare against nothing.
+    biggestJump: range.previousLabel === null
+      ? null
+      : categories.filter((row) => row.changeCents > 0).sort((a, b) => b.changeCents - a.changeCents)[0] ?? null,
+    entries: sortedEntries,
+    topExpenses: [...current].sort((a, b) => b.cents - a.cents || b.date.getTime() - a.date.getTime()).slice(0, 5),
+  };
 }

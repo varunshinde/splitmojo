@@ -260,3 +260,58 @@ export function monthCoinDiameter(
   const ratio = Math.min(1, cents / maxCents);
   return minDiameter + (maxDiameter - minDiameter) * Math.sqrt(ratio);
 }
+
+/**
+ * Categorical palette for Insights (#124): color follows the category
+ * NAME, never its rank, so Groceries is the same color in every period
+ * and filter. Rich violet/teal/amber/orange-family hues per the
+ * owner-approved redesign, but never the exact direction colors
+ * (#1CC29F owed / #FF652F owe) — those keep their balance meaning on
+ * balance surfaces, and Insights labels every slice with amount and
+ * percent so color is never the only carrier. The Other aggregate
+ * stays mid-gray (OTHER_CATEGORY_COLOR).
+ */
+export const CATEGORY_COLORS: Record<string, string> = {
+  General: "#64748B",
+  "Food & drink": "#E11D48",
+  Groceries: "#4D7C0F",
+  "Dining out": "#C2410C",
+  Coffee: "#92400E",
+  Alcohol: "#BE185D",
+  Home: "#2563EB",
+  Rent: "#4F46E5",
+  Utilities: "#0E7490",
+  Transportation: "#0F766E",
+  Car: "#334155",
+  "Taxi & rideshare": "#A16207",
+  Flights: "#0369A1",
+  Travel: "#7C3AED",
+  Hotel: "#A21CAF",
+  Entertainment: "#B45309",
+  Movies: "#6D28D9",
+  Games: "#047857",
+  "Sports & outdoors": "#15803D",
+  Shopping: "#C026D3",
+  Clothing: "#DB2777",
+  Health: "#0D9488",
+  Education: "#1D4ED8",
+  Work: "#475569",
+  Pets: "#9A3412",
+  Gifts: "#DC2626",
+  Subscriptions: "#8B5CF6",
+  Other: OTHER_CATEGORY_COLOR,
+};
+
+const CATEGORY_FALLBACK = [
+  "#7C3AED", "#0369A1", "#B45309", "#BE185D",
+  "#0F766E", "#4D7C0F", "#C2410C", "#1D4ED8",
+];
+
+/** Stable color for a category name (deterministic for free-text). */
+export function categoryColor(name: string): string {
+  const known = CATEGORY_COLORS[name];
+  if (known) return known;
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return CATEGORY_FALLBACK[hash % CATEGORY_FALLBACK.length];
+}

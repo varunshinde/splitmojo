@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { flashText } from "@/lib/flash";
 import { requireUser } from "@/lib/auth";
-import { getBlockedUsers, getFriendRequests, getFriends, getMyExpenses, getMySettlements } from "@/lib/data";
-import { pairwiseNets } from "@/lib/balances";
+import { getBlockedUsers, getFriendRequests, getFriends, getMyExpenses, getMyGroups, getMySettlements } from "@/lib/data";
+import { scopeBreakdown } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { formatMoney } from "@/lib/format";
 import { acceptFriendForm, addFriendForm, blockUserForm, cancelFriendRequestForm, declineFriendForm, removeFriendForm } from "../actions";
@@ -16,18 +16,40 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
   const me = await requireUser();
   const sp = await searchParams;
   const cur = me.defaultCurrency;
-  const [friends, requests, blocked, expensesRaw, settlementsRaw] = await Promise.all([
+  const [friends, requests, blocked, expensesRaw, settlementsRaw, groups] = await Promise.all([
     getFriends(me.id),
     getFriendRequests(me.id),
     getBlockedUsers(me.id),
     getMyExpenses(me.id),
     getMySettlements(me.id),
+    getMyGroups(me.id),
   ]);
-  const nets = pairwiseNets(
-    me.id,
-    expensesRaw.map((e) => expenseToCurrency(e, cur)),
-    settlementsRaw.map((s) => settlementToCurrency(s, cur)),
+  // Scope totals (#125): outside pairwise + group plan transfers, so a
+  // settled group never leaves a phantom balance on this list.
+  const breakdowns = new Map(
+    friends.map((friend) => [
+      friend.id,
+      scopeBreakdown(
+        me.id,
+        friend.id,
+        expensesRaw
+          .filter((e) => !e.groupId && ((e.paidById === me.id && e.splits.some((x) => x.userId === friend.id)) || (e.paidById === friend.id && e.splits.some((x) => x.userId === me.id))))
+          .map((e) => expenseToCurrency(e, cur)),
+        settlementsRaw
+          .filter((x) => !x.groupId && ((x.fromUserId === me.id && x.toUserId === friend.id) || (x.fromUserId === friend.id && x.toUserId === me.id)))
+          .map((x) => settlementToCurrency(x, cur)),
+        groups
+          .filter((g) => g.members.some((m) => m.userId === friend.id && m.status === "MEMBER"))
+          .map((g) => ({
+            id: g.id,
+            name: g.name,
+            expenses: g.expenses.map((e) => expenseToCurrency(e, cur)),
+            settlements: g.settlements.map((x) => settlementToCurrency(x, cur)),
+          })),
+      ),
+    ]),
   );
+  const nets = new Map([...breakdowns.entries()].map(([id, b]) => [id, b.totalCents]));
   const maxAbsNet = Math.max(0, ...[...nets.values()].map((v) => Math.abs(v)));
   return (
     <div className="mx-auto max-w-[60rem] space-y-6">
@@ -139,6 +161,9 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                     {net === 0 ? "settled up" : formatMoney(Math.abs(net), cur)}
                   </span>
                   {net !== 0 && <span className="block text-[13px] text-neutral-500">{net > 0 ? "owes you" : "you owe"}</span>}
+                  {net === 0 && breakdowns.get(f.id)?.rows.some((row) => row.netCents !== 0) && (
+                    <span className="block text-[13px] text-neutral-500">scopes offset</span>
+                  )}
                 </span>
                 <div className="col-span-2 flex flex-nowrap items-center gap-1 pl-[3.625rem] [&>*]:shrink-0 md:contents">
                 <Link href={`/expenses/new?friend=${f.id}`} className={buttonClass("secondary", "min-h-11 whitespace-nowrap px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs")}>+ Expense</Link>

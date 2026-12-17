@@ -142,7 +142,7 @@ export function BalanceRow({
           {name}
           {note ? <span className="ml-1 text-[13px] font-normal text-neutral-400">{note}</span> : null}
         </span>
-        <span className="block truncate text-[13px] leading-5 text-neutral-500">{direction}</span>
+        <span className="block break-words text-[13px] leading-5 text-neutral-500">{direction}</span>
       </span>
       <span
         className={clsx(
@@ -193,6 +193,7 @@ export function SettleRow({
   currency,
   tone,
   action,
+  scopeLabel,
 }: {
   fromName: string;
   fromSeed?: string;
@@ -204,6 +205,8 @@ export function SettleRow({
   currency: string;
   tone: "owe" | "owed" | "neutral";
   action?: ReactNode;
+  /** Settlement scope (#125), e.g. "In Goa Trip" / "Outside groups". */
+  scopeLabel?: string;
 }) {
   const amountClass = clsx(
     "whitespace-nowrap text-base font-semibold tabular-nums",
@@ -223,6 +226,7 @@ export function SettleRow({
         <div data-settle-name className="break-words text-base font-medium text-ink @min-[30rem]:truncate">
           {fromName} <span aria-hidden="true">→</span> {toName}
         </div>
+        {scopeLabel && <div className="truncate text-[13px] leading-5 text-neutral-500">{scopeLabel}</div>}
         <div className={clsx(amountClass, "text-sm @min-[30rem]:hidden")}>{formatMoney(amountCents, currency)}</div>
       </div>
       <div className={clsx(amountClass, "hidden shrink-0 @min-[30rem]:block")}>{formatMoney(amountCents, currency)}</div>
