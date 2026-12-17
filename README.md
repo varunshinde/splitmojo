@@ -369,7 +369,8 @@ under MIT — please don't use them to brand a fork or another service.
 
 ## 🔒 Privacy
 
-The hosted service's privacy policy is in [PRIVACY.md](PRIVACY.md) and at
+The privacy policy for the hosted service and the official Android app is in
+[PRIVACY.md](PRIVACY.md) and at
 [splitmojo.com/privacy](https://splitmojo.com/privacy). Short version: no ads,
 no analytics, no trackers, no data sales — and receipt scanning runs entirely
 in your browser.
