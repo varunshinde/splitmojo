@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { User } from "./generated/prisma/client";
@@ -56,10 +57,14 @@ export async function resolveSessionUser(token: string | null | undefined): Prom
   return session.user;
 }
 
-/** Resolve the current session cookie to a user, or null. */
-export async function getCurrentUser(): Promise<User | null> {
+/** Resolve the current session cookie to a user, or null.
+ *  Request-scoped cache() (#157): the root layout and every page both
+ *  resolve the session; without dedupe that is two identical session
+ *  queries before any page data loads. Per-request only, so a later
+ *  request always re-reads the session row. */
+export const getCurrentUser = cache(async (): Promise<User | null> => {
   return resolveSessionUser((await cookies()).get(SESSION_COOKIE)?.value);
-}
+});
 
 /** For pages/actions that require login: redirects to /login when absent. */
 export async function requireUser(): Promise<User> {

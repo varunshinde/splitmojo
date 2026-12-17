@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/auth";
 import { flashText } from "@/lib/flash";
-import { getMyGroups, getShareableFriends } from "@/lib/data";
+import { getMyGroupSummaries, getShareableFriends } from "@/lib/data";
 import { AddExpenseForm } from "@/components/AddExpenseForm";
 import { Card } from "@/components/ui/ui";
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function NewExpensePage({ searchParams }: { searchParams: Promise<{ friend?: string; group?: string; error?: string }> }) {
   const me = await requireUser();
   const sp = await searchParams;
-  const [shareable, groups] = await Promise.all([getShareableFriends(me.id), getMyGroups(me.id)]);
+  const [shareable, groups] = await Promise.all([getShareableFriends(me.id), getMyGroupSummaries(me.id)]);
   const friends = shareable.map((s) => ({ ...s.user, pending: s.pending }));
   return (
     <div className="mx-auto max-w-xl space-y-4">

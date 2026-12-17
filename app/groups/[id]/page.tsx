@@ -31,7 +31,12 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const sp = await searchParams;
   const tab = sp.tab === "settle" ? "balances" : sp.tab === "charts" ? "expenses" : sp.tab ?? "balances";
   // Membership-scoped fetch: a non-member gets a 404, never the group's data.
-  const group = await getMyGroup(me.id, id).catch(() => null);
+  // Parallel (#157): invite-friend list does not depend on the group
+  // row; fetching it serially at the end added a full round trip.
+  const [group, myFriends] = await Promise.all([
+    getMyGroup(me.id, id).catch(() => null),
+    getFriends(me.id).catch(() => []),
+  ]);
   if (!group) notFound();
 
   // R1: activity text is rendered from user ids against CURRENT rows, so
@@ -181,7 +186,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     .sort((a, b) => b.base - a.base)
     .slice(0, 5);
   const memberIds = new Set(group.members.map((m) => m.userId));
-  const inviteFriends = (await getFriends(me.id))
+  const inviteFriends = myFriends
     .filter((friend) => !memberIds.has(friend.id))
     .map((friend) => ({ id: friend.id, name: friend.name, email: friend.email, isPlaceholder: friend.isPlaceholder }));
   const tabs = [
