@@ -3,7 +3,7 @@ import { flashText } from "@/lib/flash";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { findFriendship } from "@/lib/data";
+import { findFriendship, getMyGroups } from "@/lib/data";
 import { netBetween } from "@/lib/balances";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
 import { formatMoney } from "@/lib/format";
@@ -19,6 +19,7 @@ import { pairCoinFraction } from "@/lib/split-coin";
 import { ledgerDotKind, withRunningBalance } from "@/lib/balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { friendLegendSettlements } from "@/lib/friend-legend";
+import { scopeBreakdown } from "@/lib/scopes";
 export const dynamic = "force-dynamic";
 
 export default async function FriendPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string }> }) {
@@ -63,18 +64,33 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     }),
     prisma.settlement.findMany({
       where: { OR: [{ fromUserId: me.id, toUserId: friendId }, { fromUserId: friendId, toUserId: me.id }] },
+      include: { group: true },
       orderBy: { createdAt: "desc" },
     }),
   ]);
   const cur = me.defaultCurrency;
-  // Convert to my currency before netting (like the dashboard), so the
-  // hero, the settle amount and the running ledger all agree.
-  const net = netBetween(
+  // Settlement scopes (#125): the headline is outside-groups pairwise
+  // plus each shared group's simplest-plan transfer with this friend.
+  // The direct pairwise ledger below is history; group pool positions
+  // live in the breakdown card so a settled group leaves no phantom
+  // demand in the headline.
+  const sharedGroups = (await getMyGroups(me.id)).filter((g) =>
+    g.members.some((m) => m.userId === friendId && m.status === "MEMBER"),
+  );
+  const breakdown = scopeBreakdown(
     me.id,
     friendId,
-    expenses.map((e) => expenseToCurrency(e, cur)),
-    settlements.map((x) => settlementToCurrency(x, cur)),
+    expenses.filter((e) => !e.groupId).map((e) => expenseToCurrency(e, cur)),
+    settlements.filter((x) => !x.groupId).map((x) => settlementToCurrency(x, cur)),
+    sharedGroups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      expenses: g.expenses.map((e) => expenseToCurrency(e, cur)),
+      settlements: g.settlements.map((x) => settlementToCurrency(x, cur)),
+    })),
   );
+  const net = breakdown.totalCents;
+  const hasScopeBalance = breakdown.rows.some((row) => row.netCents !== 0);
   // R7: friend-level activity (voids, restores, settlement events) was
   // written but shown nowhere — surface it here for the pair.
   const pairActivity = await prisma.activity.findMany({
@@ -243,8 +259,14 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           <div className="min-w-0 flex-1">
             {net === 0 ? (
               <>
-                <div className="break-words text-2xl font-semibold leading-snug tracking-tight text-ink">You&rsquo;re settled up with {friend.name}</div>
-                <p className="mt-1 text-sm text-neutral-500">No outstanding balance between you two.</p>
+                <div className="break-words text-2xl font-semibold leading-snug tracking-tight text-ink">
+                  {hasScopeBalance ? `Scopes with ${friend.name} offset each other` : `You’re settled up with ${friend.name}`}
+                </div>
+                <p className="mt-1 text-sm text-neutral-500">
+                  {hasScopeBalance
+                    ? "The overall is zero, but individual scopes below are not settled yet."
+                    : "No outstanding balance in any scope."}
+                </p>
               </>
             ) : (
               <>
@@ -252,7 +274,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   {net > 0 ? `${friend.name} owes you ` : `You owe ${friend.name} `}
                   <span className={`whitespace-nowrap tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>{formatMoney(Math.abs(net), cur)}</span>
                 </div>
-                <p className="mt-1 text-[13px] leading-5 text-neutral-400">Across the expenses you two share (friend and group) and your settlements. The timeline below shows how it got there, entry by entry.</p>
+                <p className="mt-1 text-[13px] leading-5 text-neutral-400">Across every scope below — outside groups and each shared group. The timeline shows the direct ledger entry by entry.</p>
               </>
             )}
             {(coveredForThem > 0 || coveredForMe > 0 || legendSettlements.receivedCents > 0 || legendSettlements.paidCents > 0) && (
@@ -291,14 +313,14 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 )}
               </p>
             )}
-            {net !== 0 && (
+            {(net !== 0 || hasScopeBalance) && (
               <div className="mt-4 hidden md:block">
                 <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className={buttonClass("primary", "min-h-12 px-6 text-base md:min-h-12")}>
                   {net < 0 ? `Pay ${friend.name} ${formatMoney(Math.abs(net), cur)}` : "Settle up"}
                 </Link>
               </div>
             )}
-            {net > 0 && (
+            {(net > 0 || (net === 0 && hasScopeBalance)) && (
               <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className={buttonClass("primary", "mt-4 flex min-h-12 w-full text-base md:hidden")}>
                 Settle up
               </Link>
@@ -306,6 +328,47 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           </div>
         </div>
       </Card>
+
+      {breakdown.rows.length > 1 && (
+        <section aria-label="Balance by scope" className="rounded-2xl bg-white px-5 py-4">
+          <h2 className="mb-1 text-lg font-semibold">Balance by scope</h2>
+          <p className="mb-2 text-sm text-neutral-500">
+            Each scope settles on its own. Group rows are the simplest-plan amount between you two in that group.
+          </p>
+          <div className="divide-y divide-neutral-100">
+            {breakdown.rows.map((row) => {
+              const inner = (
+                <>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-ink">{row.label}</span>
+                    <span className="block text-[13px] leading-5 text-neutral-500">
+                      {row.groupAllSettled
+                        ? `All settled in this group${row.netCents === 0 ? "" : ""}.`
+                        : row.netCents > 0
+                          ? `${friend.name} owes you in this scope.`
+                          : row.netCents < 0
+                            ? `You owe ${friend.name} in this scope.`
+                            : row.groupId
+                              ? `No plan payment between you two here. You: ${formatMoney(Math.abs(row.myGroupNetCents ?? 0), cur)} ${(row.myGroupNetCents ?? 0) > 0 ? "owed to you" : (row.myGroupNetCents ?? 0) < 0 ? "you owe" : "settled"} in the group pool.`
+                              : "Settled in this scope."}
+                    </span>
+                  </span>
+                  <span className={`shrink-0 whitespace-nowrap font-semibold tabular-nums ${row.netCents > 0 ? "text-brand" : row.netCents < 0 ? "text-owe" : "text-neutral-400"}`}>
+                    {row.netCents === 0 ? "settled" : formatMoney(Math.abs(row.netCents), cur)}
+                  </span>
+                </>
+              );
+              return row.groupId ? (
+                <Link key={row.key} href={`/groups/${row.groupId}?tab=balances`} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-neutral-50">
+                  {inner}
+                </Link>
+              ) : (
+                <div key={row.key} className="flex min-h-11 items-center gap-3 px-2 py-2">{inner}</div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <ScanActionCluster
         scanSublabel={`Split with ${friend.name}`}
@@ -365,6 +428,9 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   column (verifier spot-check finding). */}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-medium leading-snug md:text-base">
                 Settlement
+                <span className="max-w-36 truncate rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-600 md:max-w-none">
+                  {h.settlement.group ? `In ${h.settlement.group.name}` : "Outside groups"}
+                </span>
                 {h.settlement.status === "PENDING" && <span className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
                 {h.settlement.status === "VOIDED" && <span className="whitespace-nowrap rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                 {h.settlement.status === "VOID_REQUESTED" && <span className="whitespace-nowrap rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}

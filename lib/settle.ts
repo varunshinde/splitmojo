@@ -51,6 +51,8 @@ export interface SettleCopyInput {
   check: SettleAmountCheck;
   /** Group name when settling inside a group, else null. */
   groupName?: string | null;
+  /** Explicit scope phrase, e.g. "outside groups" (#125). Wins over groupName. */
+  scopeLabel?: string | null;
 }
 
 /**
@@ -58,8 +60,8 @@ export interface SettleCopyInput {
  * words, and explicit about partial/overpay outcomes and the
  * confirmation step.
  */
-export function settleSentence({ otherName, youPay, currency, check, groupName }: SettleCopyInput): string {
-  const scope = groupName ? ` in ${groupName}` : " between you two";
+export function settleSentence({ otherName, youPay, currency, check, groupName, scopeLabel }: SettleCopyInput): string {
+  const scope = scopeLabel ? ` ${scopeLabel}` : groupName ? ` in ${groupName}` : " between you two";
   if (!check.ok) {
     return youPay
       ? `Record a payment to ${otherName}. ${otherName} confirms it before balances move.`

@@ -7,6 +7,8 @@ import { requireUser } from "@/lib/auth";
 import { computeSplit, itemizedSplits } from "@/lib/splits";
 import { FormValidationError } from "@/lib/form-errors";
 import { netBetween } from "@/lib/balances";
+import { allocateScopes, scopeBreakdown, type ScopeKey } from "@/lib/scopes";
+import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { assertCanUpload, canGrantTripPass, tripPassExpiry } from "@/lib/pro";
 import { storage } from "@/lib/storage";
 import { ocrReceipt } from "@/lib/ocr";
@@ -1050,6 +1052,103 @@ export async function recordSettlementForm(formData: FormData) {
   const back = safeBackPath(formData.get("back"));
   if (fromUserId === toUserId) throw new Error("cannot settle with yourself");
   if (fromUserId !== me.id && toUserId !== me.id) throw new Error("you are not a party to this settlement");
+  const scopeParam = String(formData.get("scope") ?? "");
+  if (scopeParam) {
+    // Settlement scopes (#125): the client sends only the scope choice,
+    // total amount and direction. Scopes and allocation are recomputed
+    // here from the database — balances may have moved since page load,
+    // and a tampered scope/group field must never become "everything".
+    const otherId = fromUserId === me.id ? toUserId : fromUserId;
+    const currency = parseCurrencyForm(formData.get("currency"), back);
+    const eligible = (await areFriends(me.id, otherId)) ||
+      !!(await prisma.groupMember.findFirst({ where: { userId: me.id, status: "MEMBER", group: { members: { some: { userId: otherId, status: "MEMBER" } } } } })) ||
+      !!(await prisma.expense.findFirst({
+        where: { OR: [
+          { paidById: me.id, splits: { some: { userId: otherId } } },
+          { paidById: otherId, splits: { some: { userId: me.id } } },
+        ] },
+      }));
+    if (!eligible) throw new Error("you can only settle up with someone you share expenses with");
+    const [sharedGroups, outsideExpenses, outsideSettlements] = await Promise.all([
+      prisma.group.findMany({
+        where: {
+          members: { some: { userId: me.id, status: "MEMBER" } },
+          AND: { members: { some: { userId: otherId, status: "MEMBER" } } },
+        },
+        include: { expenses: { include: { splits: true } }, settlements: true },
+      }),
+      prisma.expense.findMany({
+        where: {
+          groupId: null,
+          OR: [
+            { paidById: me.id, splits: { some: { userId: otherId } } },
+            { paidById: otherId, splits: { some: { userId: me.id } } },
+          ],
+        },
+        include: { splits: true },
+      }),
+      prisma.settlement.findMany({
+        where: {
+          groupId: null,
+          OR: [{ fromUserId: me.id, toUserId: otherId }, { fromUserId: otherId, toUserId: me.id }],
+        },
+      }),
+    ]);
+    const { rows } = scopeBreakdown(
+      me.id,
+      otherId,
+      outsideExpenses.map((e) => expenseToCurrency(e, currency)),
+      outsideSettlements.map((x) => settlementToCurrency(x, currency)),
+      sharedGroups.map((g) => ({
+        id: g.id,
+        name: g.name,
+        expenses: g.expenses.map((e) => expenseToCurrency(e, currency)),
+        settlements: g.settlements.map((x) => settlementToCurrency(x, currency)),
+      })),
+    );
+    let legs: { groupId: string | null; amountCents: number }[];
+    if (scopeParam === "everything") {
+      const originParam = String(formData.get("originScope") ?? "outside");
+      const originKey: ScopeKey = rows.some((row) => row.key === originParam)
+        ? (originParam as ScopeKey)
+        : "outside";
+      legs = allocateScopes(rows, {
+        amountCents: amountInCents,
+        youPay: fromUserId === me.id,
+        originKey,
+      }).legs.map((leg) => ({ groupId: leg.groupId, amountCents: leg.amountCents }));
+    } else {
+      const row = rows.find((r) => r.key === scopeParam);
+      if (!row) throw new Error("that settlement scope is not available");
+      legs = [{ groupId: row.groupId, amountCents: amountInCents }];
+    }
+    const pendingCount = await prisma.settlement.count({
+      where: {
+        recordedById: me.id, status: "PENDING",
+        OR: [{ fromUserId, toUserId }, { fromUserId: toUserId, toUserId: fromUserId }],
+      },
+    });
+    if (pendingCount + legs.length > MAX_PENDING_SETTLEMENTS_PER_PAIR) {
+      throw new Error("too many unconfirmed settlements with this person — ask them to confirm or reject the existing ones first");
+    }
+    // One PENDING row per scope, created together. Each is confirmed
+    // separately by the counterparty (no batch schema); the settle
+    // screen says so before recording.
+    await prisma.$transaction([
+      ...legs.map((leg) =>
+        prisma.settlement.create({
+          data: { fromUserId, toUserId, amountInCents: leg.amountCents, groupId: leg.groupId, currency, status: "PENDING", recordedById: me.id },
+        }),
+      ),
+      ...legs.map((leg) =>
+        prisma.activity.create({
+          data: { groupId: leg.groupId, userId: me.id, type: "settlement", subjectId: toUserId, message: "A settlement was recorded (pending confirmation)", data: { fromUserId, verb: "recorded" } },
+        }),
+      ),
+    ]);
+    revalidatePath("/dashboard");
+    redirect(back);
+  }
   if (groupId) {
     const members = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" } });
     const ids = new Set(members.map((m) => m.userId));

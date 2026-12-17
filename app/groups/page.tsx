@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getFriends, getMyGroups } from "@/lib/data";
 import { myNet } from "@/lib/balances";
-import { expenseToCurrency } from "@/lib/convert";
+import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { formatMoney } from "@/lib/format";
 import { Card } from "@/components/ui/ui";
 import { flashText } from "@/lib/flash";
@@ -30,7 +30,7 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
       ) : (
         <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
           {groups.map((g) => {
-            const net = myNet(me.id, g.expenses.map((e) => expenseToCurrency(e, g.baseCurrency)), g.settlements);
+            const net = myNet(me.id, g.expenses.map((e) => expenseToCurrency(e, g.baseCurrency)), g.settlements.map((x) => settlementToCurrency(x, g.baseCurrency)));
             return (
               <Link key={g.id} href={`/groups/${g.id}`} className="flex min-h-[52px] items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-neutral-50 md:min-h-12">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-light text-sm font-bold text-brand-dark">{g.name.slice(0, 1).toUpperCase()}</span>

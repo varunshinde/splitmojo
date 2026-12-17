@@ -25,9 +25,9 @@ No ads, no daily limits, no premium paywall on the basics.
 - **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
 - **Splits that fit the bill** — equal, exact amounts, percentages, or shares (weights — a couple counts as 2, rent by nights stayed), available in every add/edit form, in USD, EUR, GBP, or INR (the currencies balances convert between). People are chosen with one searchable multi-select picker (dropdown on desktop, bottom sheet on phones) with live per-person share previews.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
-- **Settle up you can trust** — one clear screen per person (who pays whom, exact amount, what a partial payment leaves), and a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.
+- **Settle up you can trust** — one clear screen per person and scope (who pays whom, exact amount, what a partial payment leaves). Group settlement is its own scope: a group can reach "All settled" without touching outside-group balances, the settle screen offers this-group-only vs outside-groups vs everything (with the split across scopes spelled out before recording), and a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone.
 - **Receipt scanning built in** — the Scan / Add action pair sits right under the coin on the dashboard, group, and friend pages (scan lands in the form with that group or friend preselected), and Add → Scan receipt works from anywhere — the camera opens straight away; free, on-device OCR reads the total, merchant, date, and line items and prefills the expense with the photo attached (the photo never leaves the browser for scanning). Each line lands as an editable item row — assign it to whoever had it and the split follows the items; tax/tip splits automatically.
-- **Insights, not just totals** — a calm dashboard (the Split Coin hero — the logo split teal/orange in proportion to what you're owed vs what you owe, net in the center — a short settle list, plain balance rows) and a dedicated Insights page: your share by category as a segmented coin with a ranked legend (neutral ink/gray shades, so teal/orange keep their owed/owe meaning), six months of coins sized by spending with the viewed month solid — shown even when the selected period is empty — (compact rounded month labels on phones so they never overlap, exact amounts on larger screens), and your top expenses. The coin theme runs through every page — mini coins on the friends list and group members, a pair coin on each friend page, and the add-expense amount splitting into participant slices live. Group spending sits below the group expense list.
+- **Insights, not just totals** — a calm dashboard (the Split Coin hero — the logo split teal/orange in proportion to what you're owed vs what you owe, net in the center — a short settle list, plain balance rows) and a dedicated Insights page with one lens (7D / 30D / month stepper / 6M / All, plus a searchable Spent-with filter for a person or group) driving every figure: your-share hero with previous-period delta and daily average, a rich categorical-color category coin (color follows the category, teal/orange keep their owed/owe meaning on balance surfaces) whose legend taps filter the expense list, gradient story cards, over-time bars with the previous period as dashed outlines, who covered your share, and a daily spending-rhythm heatmap. Every section reconciles to the same filtered total. The coin theme runs through every page — mini coins on the friends list and group members, a pair coin on each friend page, and the add-expense amount splitting into participant slices live. Group spending sits below the group expense list.
 - **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so insights actually mean something.
 - **Try before you sign up** — the homepage has a fully interactive demo (seeded group, working expenses, balances, settle-up, charts, and receipt splitting). Demo data never leaves the tab.
 - **Search, activity & export** — global search from anywhere (header pill or ⌘K/Ctrl+K) across your friends, groups, and expenses, with grouped results and contextual actions; multi-word queries match every word in any order, and capped sections say "showing first N" instead of silently dropping matches. A full activity feed; and a complete JSON export of your data, any time.
@@ -126,8 +126,10 @@ emails them a setup link (24 hours, single-use, one live link per account — a 
 link invalidates the older ones); setting their password claims the placeholder with
 the request or invitation already waiting.
 
-**Balances & settling.** Balances are pairwise and span friend + group expenses with no
-double counting. A settlement starts as *pending* and moves the balance only when the
+**Balances & settling.** Balances are scoped: outside-groups balances are pairwise, and
+each group is a clearing pool whose simplest-plan transfers are the in-group figures —
+so a settled group leaves no phantom pairwise demand, and friend/dashboard totals are
+the sum of scopes. A settlement starts as *pending* and moves the balance only when the
 counterparty confirms; voiding a confirmed payment needs the other side's agreement too.
 Settlement rows always show their amount, and destructive taps (rejecting a settlement,
 removing or blocking a friend, voiding an expense, leaving a group) ask for confirmation
@@ -185,12 +187,12 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/forgot-password` · `/reset-password?token=…` | Password reset via emailed single-use link |
 | `/logged-out` | Branded sign-out confirmation |
 | `/dashboard` | Split Coin balance hero (teal/orange proportion, net pill), needs-attention settle rows, clean balance and group rows, spending preview |
-| `/insights` | Your share of shared expenses by period: category segmented coin + ranked legend, six month coins, top expenses |
+| `/insights` | Your share by lens (7D/30D/month/6M/All + Spent with): hero vs previous period, categorical category coin with tap-to-filter legend, story cards, over-time bars, who covered it, spending rhythm, top expenses |
 | `/friends` · `/friends/[id]` | Friends with mini balance coins; per-friend pair coin + balance in plain words, story timeline with signed effect + running balance per entry, settle up |
 | `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live segmented-coin preview; scan-first receipt capture prefills it |
-| `/settle` | Settle up: pick a person (or arrive preselected via `?person=`, incl. group context) and record a payment — editable amount, exact/partial/overpay copy, counterparty confirms |
+| `/settle` | Settle up by scope: chooser rows are labeled per scope; preselected via `?person=` (incl. group context) with a scope selector (this group / outside groups / everything with allocation preview) — editable amount, exact/partial/overpay copy, counterparty confirms each recorded payment |
 | `/activity` | Your expense + settlement feed |
-| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (group coin, everyone's mini coins, simplest way to settle) · Expenses (list, add form, group spending below) · Members · Activity |
+| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (group coin, everyone's mini coins, Settle this group) · Expenses (list, add form, group spending below) · Members · Activity |
 | `/search` | Redirects to `/dashboard` — search is the header pill / ⌘K overlay over every page (friends, groups, expenses, actions; scoped to your own data) |
 | `/settings` | Profile, change password, trusted devices, storage, JSON export, delete account |
 | `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |

@@ -158,7 +158,7 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   // The group is settled: header and balances both say so.
   await pageA.goto(`/groups/${groupId}`);
   await expect(pageA.getByText(new RegExp(`You.re settled up in ${state.groupName}`))).toBeVisible();
-  await expect(pageA.getByText("All settled up in this group.")).toBeVisible();
+  await expect(pageA.getByText(new RegExp(`All settled in ${state.groupName}`))).toBeVisible();
   // Split Coin theme: group coin + everyone's mini coins announce in words.
   await expect(pageA.getByRole("img", { name: `You're settled up in ${state.groupName}.` })).toBeVisible();
   await expect(pageA.getByText("Everyone’s coin")).toBeVisible();
@@ -283,11 +283,11 @@ test("split coin theme: friends mini coins, insights coins, split preview coin",
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("img", { name: new RegExp(`Settled up with ${state.nameB}`) })).toBeVisible();
 
-  // Insights: category coin and month coins announce their numbers.
+  // Insights (#124): category coin and over-time bars announce numbers.
   await page.goto("/insights");
   await expect(page.getByRole("img", { name: /Spending by category:/ })).toBeVisible();
-  await expect(page.getByRole("img", { name: /Monthly spending:/ })).toBeVisible();
-  await expect(page.getByText("Six months of coins")).toBeVisible();
+  await expect(page.getByRole("img", { name: /Spending over time:/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Where it went" })).toBeVisible();
 
   // Add expense: typing an amount splits the preview coin live.
   await page.goto("/expenses/new");
@@ -451,7 +451,7 @@ test("ux-audit regressions 3: one tab stop, 44px friend link, legend reconciles"
   await page.goto(`/friends/${state.userBId}`);
   await page.waitForLoadState("networkidle");
   await expect(page.getByText(`${state.nameB} paid you in settlements`)).toBeVisible();
-  await expect(page.getByText("All settled")).toBeVisible();
+  await expect(page.getByText("All settled", { exact: true })).toBeVisible();
   const legend = await page.evaluate(() => {
     const amounts = [...document.querySelectorAll("p span.whitespace-nowrap")].map((s) =>
       Math.round(s.getBoundingClientRect().height),
@@ -469,19 +469,19 @@ test("ux-audit regressions 3: one tab stop, 44px friend link, legend reconciles"
   await context.close();
 });
 
-test("ux-audit regressions 4: insights month labels never overlap, category amounts one line (#77)", async ({ browser }) => {
+test("ux-audit regressions 4: insights bar labels never overlap, category amounts one line (#77/#124)", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
   const page = await context.newPage();
-  await page.goto("/insights");
+  await page.goto("/insights?period=6m");
   await page.waitForLoadState("networkidle");
 
   const mobile = await page.evaluate(() => {
-    const labels = [...document.querySelectorAll("[data-month-amount]")].map((el) => {
+    const labels = [...document.querySelectorAll("[data-bucket-amount]")].map((el) => {
       const r = el.getBoundingClientRect();
       return { text: (el as HTMLElement).innerText.trim(), left: r.left, right: r.right };
     });
-    const cat = document.querySelector('section[aria-label="Spending by category"]');
+    const cat = document.querySelector('section[aria-label="Where it went"]');
     const catAmounts = cat
       ? [...cat.querySelectorAll("span.whitespace-nowrap")].map((el) => ({
           text: el.textContent?.trim() ?? "",
@@ -489,7 +489,7 @@ test("ux-audit regressions 4: insights month labels never overlap, category amou
           wrap: getComputedStyle(el).whiteSpace,
         }))
       : [];
-    const trend = document.querySelector('section[aria-label="Monthly trend"]');
+    const trend = document.querySelector('section[aria-label="Over time"]');
     return {
       labels,
       catAmounts,
@@ -499,16 +499,14 @@ test("ux-audit regressions 4: insights month labels never overlap, category amou
       clientW: document.documentElement.clientWidth,
     };
   });
-  // All six months labeled, compact (no repeated currency code), no overlap.
+  // Six monthly bars labeled, compact (no repeated currency code), no overlap.
   expect(mobile.labels).toHaveLength(6);
   for (const label of mobile.labels) expect(label.text).not.toContain("USD");
   for (let i = 0; i + 1 < mobile.labels.length; i++) {
     expect(mobile.labels[i].right).toBeLessThanOrEqual(mobile.labels[i + 1].left + 0.5);
   }
-  // Currency stated once in copy; exact values remain in the aria-label.
   expect(mobile.trendText).toContain("Amounts in USD, rounded.");
   expect(mobile.trendAria).toContain("USD 30.00");
-  // Category amounts never wrap mid-amount.
   expect(mobile.catAmounts.length).toBeGreaterThanOrEqual(1);
   for (const amount of mobile.catAmounts) {
     expect(amount.wrap).toBe("nowrap");
@@ -516,19 +514,6 @@ test("ux-audit regressions 4: insights month labels never overlap, category amou
   }
   expect(mobile.scrollW).toBeLessThanOrEqual(mobile.clientW + 1);
   await context.close();
-
-  // Desktop keeps exact labels.
-  const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await desktop.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
-  const deskPage = await desktop.newPage();
-  await deskPage.goto("/insights");
-  await deskPage.waitForLoadState("networkidle");
-  const deskLabels = await deskPage.evaluate(() =>
-    [...document.querySelectorAll("[data-month-amount]")].map((el) => (el as HTMLElement).innerText.trim()),
-  );
-  expect(deskLabels).toHaveLength(6);
-  for (const label of deskLabels) expect(label).toMatch(/^USD \d+\.\d{2}$/);
-  await desktop.close();
 });
 
 test("ux-audit regressions 5: activity amount column flush right, settle name never one letter (#107/#87)", async ({ browser }) => {
@@ -582,7 +567,7 @@ test("ux-audit regressions 5: activity amount column flush right, settle name ne
   }
 });
 
-test("ux-audit regressions 6: insights empty period, viewed-month highlight, neutral coins, visible dates (#110-#114)", async ({ browser }) => {
+test("ux-audit regressions 6: insights empty period keeps controls, categorical coin, visible dates (#110-#114/#124)", async ({ browser }) => {
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const now = new Date();
   const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
@@ -593,38 +578,17 @@ test("ux-audit regressions 6: insights empty period, viewed-month highlight, neu
     await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
     const page = await context.newPage();
 
-    // #110 + #111: last month is empty for the seeded user (all e2e
-    // spending is this month) but the six-month trend still shows,
-    // and the solid/ringed coin is last month — the viewed month.
+    // Empty last month: controls stay, the viewed month is named in
+    // the stepper, and no category section fabricates data.
     await page.goto("/insights?period=last-month");
     await page.waitForLoadState("networkidle");
-    await expect(page.getByText("No shared spending in this period.")).toBeVisible();
-    await expect(page.getByText("Six months of coins")).toBeVisible();
-    await expect(page.locator('section[aria-label="Spending by category"]')).toHaveCount(0);
-    await expect(page.getByText(`The ringed coin is ${lastMonthLabel}, the month you are viewing.`)).toBeVisible();
-    const trend = await page.evaluate(() => {
-      const section = document.querySelector('section[aria-label="Monthly trend"]');
-      const columns = [...(section?.querySelectorAll("[data-month-amount]") ?? [])];
-      const selected = [...(section?.querySelectorAll("[data-selected]") ?? [])];
-      const fills = [...(section?.querySelectorAll('svg circle[r="28"]') ?? [])].map((c) => c.getAttribute("fill"));
-      return {
-        amounts: columns.length,
-        selectedCount: selected.length,
-        selectedIsSecondLast: selected.length === 1 && columns.indexOf(selected[0].querySelector("[data-month-amount]")!) === 4,
-        fills,
-        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      };
-    });
-    expect(trend.amounts).toBe(6);
-    expect(trend.selectedCount).toBe(1);
-    expect(trend.selectedIsSecondLast).toBe(true);
-    expect(trend.overflow).toBeLessThanOrEqual(1);
-    // #114: month coins are ink/gray, never owe-orange or owed-teal.
-    for (const fill of trend.fills) expect(["#2E2E2E", "#D4D4D4"]).toContain(fill);
+    await expect(page.getByText(new RegExp(`No shared spending in ${lastMonthLabel}`))).toBeVisible();
+    await expect(page.getByRole("link", { name: lastMonthLabel })).toBeVisible();
+    await expect(page.locator('section[aria-label="Where it went"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Spent with/ })).toBeVisible();
 
-    // #113 + #114: this month, every Top expenses date is fully
-    // visible (never truncated) and category slices avoid the
-    // direction colors.
+    // This month: Top expenses dates fully visible; category slices
+    // are categorical colors, never the owed/owe direction colors.
     await page.goto("/insights");
     await page.waitForLoadState("networkidle");
     const top = await page.evaluate(() => {
@@ -633,7 +597,7 @@ test("ux-audit regressions 6: insights empty period, viewed-month highlight, neu
         scrollW: (el as HTMLElement).scrollWidth,
         clientW: (el as HTMLElement).clientWidth,
       }));
-      const cat = document.querySelector('section[aria-label="Spending by category"]');
+      const cat = document.querySelector('section[aria-label="Where it went"]');
       const sliceFills = [...(cat?.querySelectorAll("svg path") ?? [])].map((p) => p.getAttribute("fill"));
       return { dates, sliceFills, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
     });
@@ -708,4 +672,38 @@ test("ux-audit regressions 7: search is modal, multi-word matches, rows align (#
   await deskPage.keyboard.press("Escape");
   await expect(deskDialog).toHaveCount(0);
   await desktop.close();
+});
+
+test("ux-audit regressions 8: insights lens + scope settle labels (#124/#125)", async ({ browser }) => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    const context = await browser.newContext({ viewport, isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
+    await context.addCookies([{ name: "session", value: state.tokenA, url: BASE_URL }]);
+    const page = await context.newPage();
+
+    // Insights lens: period pills, Spent with, story/covered/rhythm.
+    await page.goto("/insights");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("link", { name: "7D", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "All", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Who covered it" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Spending rhythm" })).toBeVisible();
+    await page.getByRole("link", { name: "7D", exact: true }).click();
+    await page.waitForURL(/period=7d/);
+    await expect(page.getByText(/Your share · Last 7 days/)).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    // Settle chooser rows carry scope labels; group page names its
+    // own settle scope and settled state independently.
+    await page.goto("/settle");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText(/Each row is one scope/)).toBeVisible();
+    await page.goto(`/groups/${state.groupId}?tab=balances`);
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("heading", { name: "Settle this group" })).toBeVisible();
+    await expect(page.getByText(/balances outside this group are untouched/)).toBeVisible();
+    await context.close();
+  }
 });

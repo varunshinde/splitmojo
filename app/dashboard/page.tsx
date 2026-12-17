@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getFriendRequests, getFriends, getGroupInvitations, getMyExpenses, getMyGroups, getMySettlements } from "@/lib/data";
 import { dashboardTotals, myNet, pairwiseNets } from "@/lib/balances";
+import { groupSettlePlan, scopeBreakdown } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { formatMoney } from "@/lib/format";
 import { myShareEntries, summarizeInsights } from "@/lib/insights";
@@ -30,10 +31,28 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     getFriends(me.id),
   ]);
   const friendRequests = friendReq.incoming;
-  const expenses = expensesRaw.map((e) => expenseToCurrency(e, cur));
-  const settlements = settlementsRaw.map((s) => settlementToCurrency(s, cur));
-  const nets = pairwiseNets(me.id, expenses, settlements);
-  const totals = dashboardTotals(nets);
+  // Settlement scopes (#125): my position is outside-groups pairwise
+  // nets plus each group's pool net — never raw pairwise netting of
+  // group settlements, which invents phantom demands after a
+  // simplified group payment.
+  const outsideNets = pairwiseNets(
+    me.id,
+    expensesRaw.filter((e) => !e.groupId).map((e) => expenseToCurrency(e, cur)),
+    settlementsRaw.filter((s) => !s.groupId).map((s) => settlementToCurrency(s, cur)),
+  );
+  const groupPositions = groups.map((group) => {
+    const { nets: memberNets, plan } = groupSettlePlan(
+      group.expenses.map((e) => expenseToCurrency(e, cur)),
+      group.settlements.map((x) => settlementToCurrency(x, cur)),
+    );
+    return { group, myNetCents: memberNets.get(me.id) ?? 0, plan };
+  });
+  const scopePositions = new Map<string, number>();
+  for (const [userId, net] of outsideNets) scopePositions.set(`outside:${userId}`, net);
+  for (const { group, myNetCents } of groupPositions) {
+    if (myNetCents !== 0) scopePositions.set(`group:${group.id}`, myNetCents);
+  }
+  const totals = dashboardTotals(scopePositions);
 
   const userById = new Map<string, { name: string; email: string; isPlaceholder: boolean }>();
   for (const e of expensesRaw) {
@@ -45,16 +64,75 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     userById.set(s.toUser.id, s.toUser);
   }
 
-  const balanceRows = [...nets.entries()]
-    .map(([userId, netCents]) => ({ userId, netCents }))
+  for (const g of groups) {
+    for (const m of g.members) userById.set(m.userId, m.user);
+  }
+  // Per-person overall = outside + group plan transfers with them,
+  // with the scope split spelled out under each row.
+  const personIds = new Set<string>([...outsideNets.keys()]);
+  for (const { plan } of groupPositions) {
+    for (const t of plan) {
+      if (t.from === me.id) personIds.add(t.to);
+      if (t.to === me.id) personIds.add(t.from);
+    }
+  }
+  const personScopes = new Map(
+    [...personIds].map((otherId) => [
+      otherId,
+      scopeBreakdown(
+        me.id,
+        otherId,
+        expensesRaw
+          .filter((e) => !e.groupId && ((e.paidById === me.id && e.splits.some((x) => x.userId === otherId)) || (e.paidById === otherId && e.splits.some((x) => x.userId === me.id))))
+          .map((e) => expenseToCurrency(e, cur)),
+        settlementsRaw
+          .filter((x) => !x.groupId && ((x.fromUserId === me.id && x.toUserId === otherId) || (x.fromUserId === otherId && x.toUserId === me.id)))
+          .map((x) => settlementToCurrency(x, cur)),
+        groups
+          .filter((g) => g.members.some((m) => m.userId === otherId && m.status === "MEMBER"))
+          .map((g) => ({
+            id: g.id,
+            name: g.name,
+            expenses: g.expenses.map((e) => expenseToCurrency(e, cur)),
+            settlements: g.settlements.map((x) => settlementToCurrency(x, cur)),
+          })),
+      ),
+    ]),
+  );
+  const balanceRows = [...personScopes.entries()]
+    .filter(([, breakdown]) => breakdown.rows.some((row) => row.netCents !== 0))
+    .map(([userId, breakdown]) => ({ userId, netCents: breakdown.totalCents, breakdown }))
     .sort((a, b) => Math.abs(b.netCents) - Math.abs(a.netCents));
-  const queue = settleQueue(balanceRows, 3);
-  const settledFriends = friends.filter((friend) => !nets.has(friend.id));
+  // Needs attention is scope rows, not blended people: a group plan
+  // row and an outside row for the same person are separate actions.
+  const queueRows = [
+    ...[...outsideNets.entries()].map(([userId, netCents]) => ({
+      userId, netCents, scopeLabel: "Outside groups", href: `/settle?person=${userId}&back=/dashboard`,
+    })),
+    ...groupPositions.flatMap(({ group, plan }) =>
+      plan
+        .filter((t) => t.from === me.id || t.to === me.id)
+        .map((t) => {
+          const otherId = t.from === me.id ? t.to : t.from;
+          return {
+            userId: otherId,
+            netCents: t.to === me.id ? t.amountInCents : -t.amountInCents,
+            scopeLabel: `In ${group.name}`,
+            href: `/settle?person=${otherId}&group=${group.id}&back=/dashboard`,
+          };
+        }),
+    ),
+  ];
+  const queue = settleQueue(queueRows, 3);
+  const settledFriends = friends.filter((friend) => {
+    const breakdown = personScopes.get(friend.id);
+    return !breakdown || breakdown.rows.every((row) => row.netCents === 0);
+  });
   const isNewUser = expensesRaw.length === 0 && groups.length === 0;
   const insights = summarizeInsights(myShareEntries(expensesRaw, me.id, cur), "this-month");
   const groupRows = groups.map((group) => ({
     group,
-    net: myNet(me.id, group.expenses.map((e) => expenseToCurrency(e, group.baseCurrency)), group.settlements),
+    net: myNet(me.id, group.expenses.map((e) => expenseToCurrency(e, group.baseCurrency)), group.settlements.map((x) => settlementToCurrency(x, group.baseCurrency))),
   }));
   const activeGroups = groupRows.filter(({ net }) => net !== 0);
   const settledGroups = groupRows.filter(({ net }) => net === 0);
@@ -143,7 +221,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <section aria-label="Needs attention">
               <h2 className="mb-1 text-lg font-semibold">Needs attention</h2>
               <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
-                {queue.map(({ userId, netCents }) => {
+                {queue.map(({ userId, netCents, scopeLabel, href }) => {
                   const u = userById.get(userId);
                   if (!u) return null;
                   const youPay = netCents < 0;
@@ -159,8 +237,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                       amountCents={Math.abs(netCents)}
                       currency={cur}
                       tone={youPay ? "owe" : "owed"}
+                      scopeLabel={scopeLabel}
                       action={
-                        <Link href={`/settle?person=${userId}&back=/dashboard`} className={buttonClass(youPay ? "primary" : "secondary")}>Settle up</Link>
+                        <Link href={href} className={buttonClass(youPay ? "primary" : "secondary")}>Settle up</Link>
                       }
                     />
                   );
@@ -178,19 +257,23 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">You&rsquo;re all settled up.</p>
             ) : (
               <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
-                {balanceRows.map(({ userId, netCents }) => {
+                {balanceRows.map(({ userId, netCents, breakdown }) => {
                   const u = userById.get(userId);
                   if (!u) return null;
+                  const scopeNote = breakdown.rows
+                    .filter((row) => row.netCents !== 0)
+                    .map((row) => `${row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoney(Math.abs(row.netCents), cur)}`)
+                    .join(" · ");
                   return (
                     <BalanceRow
                       key={userId}
                       name={u.name}
                       seed={u.email}
                       note={u.isPlaceholder ? "(invited)" : undefined}
-                      direction={netCents > 0 ? "owes you" : "you owe"}
+                      direction={netCents > 0 ? `owes you · ${scopeNote}` : netCents < 0 ? `you owe · ${scopeNote}` : `scopes offset · ${scopeNote}`}
                       amountCents={netCents}
                       currency={cur}
-                      tone={netCents > 0 ? "owed" : "owe"}
+                      tone={netCents > 0 ? "owed" : netCents < 0 ? "owe" : "settled"}
                       href={`/friends/${userId}`}
                     />
                   );
