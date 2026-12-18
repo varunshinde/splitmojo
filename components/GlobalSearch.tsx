@@ -344,7 +344,7 @@ export function GlobalSearch() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label="Search friends, groups, and expenses"
-        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-neutral-300 bg-app px-3.5 text-left text-sm text-neutral-500 transition duration-150 hover:border-neutral-400 hover:text-ink active:scale-[0.99] md:max-w-sm md:min-h-10"
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-neutral-300 bg-app px-3.5 text-left text-sm text-neutral-500 transition duration-150 hover:border-neutral-400 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.99] md:max-w-sm md:min-h-10"
       >
         <SearchIcon className="h-[18px] w-[18px] shrink-0" />
         <span className="min-w-0 flex-1 truncate">Search</span>

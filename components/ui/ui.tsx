@@ -21,7 +21,7 @@ const VARIANTS: Record<Variant, string> = {
  */
 export function buttonClass(variant: Variant = "primary", className?: string) {
   return clsx(
-    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition duration-150 active:scale-[0.98] disabled:opacity-50 md:min-h-0",
+    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.98] disabled:opacity-50 md:min-h-0",
     VARIANTS[variant],
     className,
   );

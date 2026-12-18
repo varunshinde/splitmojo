@@ -104,7 +104,7 @@ export function MobileTabBar() {
               key={tab.href}
               href={tab.href}
               aria-current={active ? "page" : undefined}
-              className="min-w-0 flex-1"
+              className="min-w-0 flex-1 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               <TabContent tab={tab} active={active} />
             </Link>
@@ -118,7 +118,7 @@ export function MobileTabBar() {
               key={tab.href}
               href={tab.href}
               aria-current={active ? "page" : undefined}
-              className="min-w-0 flex-1"
+              className="min-w-0 flex-1 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               <TabContent tab={tab} active={active} />
             </Link>

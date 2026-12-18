@@ -161,7 +161,7 @@ export function BalanceRow({
           strokeLinecap="round"
           strokeLinejoin="round"
           aria-hidden="true"
-          className="h-4 w-4 shrink-0 text-neutral-300"
+          className="hidden h-4 w-4 shrink-0 text-neutral-300 sm:block"
         >
           <path d="m9 6 6 6-6 6" />
         </svg>
@@ -170,7 +170,7 @@ export function BalanceRow({
   );
   const classes = "flex min-h-[52px] items-center gap-3 rounded-lg px-2 py-2 md:min-h-12";
   return href ? (
-    <Link href={href} className={clsx(classes, "transition hover:bg-neutral-50 active:bg-neutral-100")}>
+    <Link href={href} className={clsx(classes, "transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:bg-neutral-100")}>
       {inner}
     </Link>
   ) : (
