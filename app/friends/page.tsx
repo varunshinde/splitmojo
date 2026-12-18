@@ -175,7 +175,14 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                     <span className="block text-[13px] text-neutral-500">scopes offset</span>
                   )}
                 </span>
-                <div className="col-span-2 flex flex-nowrap items-center gap-1 pl-[3.625rem] [&>*]:shrink-0 md:contents">
+                {/* Settle leads when any scope is nonzero (#197) — the
+                    ritual makes scope choice explicit, never silently
+                    settling the cross-scope total. No mobile indent:
+                    four 44px actions must fit one 390px line. */}
+                <div className="col-span-2 flex flex-nowrap items-center gap-1 [&>*]:shrink-0 md:contents">
+                {scopeRows.length > 0 && (
+                  <Link href={`/settle?person=${f.id}&back=/friends`} className={buttonClass("primary", "min-h-11 whitespace-nowrap px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs")}>Settle up</Link>
+                )}
                 <Link href={`/expenses/new?friend=${f.id}`} className={buttonClass("secondary", "min-h-11 whitespace-nowrap px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs")}>+ Expense</Link>
                 <form action={removeFriendForm}>
                   <input type="hidden" name="friendId" value={f.id} />
