@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { getFriends, getMyGroup } from "@/lib/data";
 import { prisma } from "@/lib/db";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { groupSettlePlan } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { convertCurrency } from "@/lib/currency";
@@ -243,7 +243,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                         {e.voidedAt && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                       </h3>
                       <span className={e.voidedAt ? "shrink-0 text-base font-semibold tabular-nums text-neutral-400 line-through" : "shrink-0 text-base font-semibold tabular-nums"}>
-                        {formatMoney(e.amountInCents, e.currency)}
+                        {formatMoneySymbol(e.amountInCents, e.currency)}
                       </span>
                     </div>
                     <p className="mt-0.5 text-[13px] leading-5 text-neutral-500">
@@ -300,7 +300,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                         <span className="block truncate text-base font-medium">{e.description}</span>
                         <span className="block text-[13px] text-neutral-500">{e.category} · Paid by {e.paidBy.name} · {e.date.toISOString().slice(0, 10)}</span>
                       </span>
-                      <span className="shrink-0 text-base font-semibold tabular-nums">{formatMoney(base, group.baseCurrency)}</span>
+                      <span className="shrink-0 text-base font-semibold tabular-nums">{formatMoneySymbol(base, group.baseCurrency)}</span>
                     </div>
                   ))}
                 </div>
@@ -329,7 +329,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                   <CoinCenterPill amount="All settled" coinSize={128} maxFontPx={13} />
                 ) : (
                   <CoinCenterPill
-                    amount={`${myBalance > 0 ? "+" : "−"}${formatMoney(Math.abs(myBalance), group.baseCurrency)}`}
+                    amount={`${myBalance > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(myBalance), group.baseCurrency)}`}
                     coinSize={128}
                     toneClass={myBalance > 0 ? "text-brand" : "text-owe"}
                   />
@@ -369,7 +369,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     />
                     <div className="mt-1.5 max-w-24 truncate text-xs font-semibold">{uid === me.id ? "You" : nameOf(uid)}</div>
                     <div className={`whitespace-nowrap text-xs font-bold tabular-nums ${value > 0 ? "text-brand" : value < 0 ? "text-owe" : "text-neutral-400"}`}>
-                      {value === 0 ? "settled" : `${value > 0 ? "+" : "−"}${formatMoney(Math.abs(value), group.baseCurrency)}`}
+                      {value === 0 ? "settled" : `${value > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(value), group.baseCurrency)}`}
                     </div>
                   </div>
                 ))}

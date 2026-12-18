@@ -133,7 +133,7 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   const everyone = pageA.locator('section[aria-label="Everyone"]');
   await expect(everyone.getByText("owes", { exact: true })).toBeVisible();
   await expect(everyone.getByText("gets back", { exact: true })).toBeVisible();
-  await expect(everyone.getByText("USD 30.00")).toHaveCount(2);
+  await expect(everyone.getByText("$30.00")).toHaveCount(2); // #184: member coin labels use symbols; aria keeps USD
 
   // A records the settlement from the settle plan: the plan row opens
   // the settle ritual (person + amount preselected), and the literal

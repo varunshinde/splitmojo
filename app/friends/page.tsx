@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { getBlockedUsers, getFriendRequests, getFriends, getMyExpenses, getMyGroups, getMySettlements } from "@/lib/data";
 import { scopeBreakdown } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { acceptFriendForm, addFriendForm, blockUserForm, cancelFriendRequestForm, declineFriendForm, removeFriendForm } from "../actions";
 import { Avatar } from "@/components/Avatar";
 import { CoinDisc, MiniCoin } from "@/components/Coins";
@@ -158,7 +158,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                 </Link>
                 <span className="shrink-0 text-right">
                   <span className={net > 0 ? "block whitespace-nowrap text-base font-semibold tabular-nums text-brand" : net < 0 ? "block whitespace-nowrap text-base font-semibold tabular-nums text-owe" : "block whitespace-nowrap text-base font-semibold text-neutral-400"}>
-                    {net === 0 ? "settled up" : formatMoney(Math.abs(net), cur)}
+                    {net === 0 ? "settled up" : formatMoneySymbol(Math.abs(net), cur)}
                   </span>
                   {net !== 0 && <span className="block text-[13px] text-neutral-500">{net > 0 ? "owes you" : "you owe"}</span>}
                   {net === 0 && breakdowns.get(f.id)?.rows.some((row) => row.netCents !== 0) && (
