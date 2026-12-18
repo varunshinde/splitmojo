@@ -16,7 +16,7 @@ describe("friends list (#196-#200)", () => {
   it("#197 Settle up leads when any scope is nonzero", () => {
     expect(friends).toContain("scopeRows.length > 0");
     expect(friends).toContain("/settle?person=${f.id}&back=/friends");
-    expect(friends).toContain("Settle up");
+    expect(friends).toContain(">Settle</Link>");
   });
   it("#198 Send request pending state and truthful copy", () => {
     expect(friends).toContain('pendingLabel="Sending…"');

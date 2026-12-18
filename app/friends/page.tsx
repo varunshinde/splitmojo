@@ -188,18 +188,18 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                     ritual makes scope choice explicit, never silently
                     settling the cross-scope total. No mobile indent:
                     four 44px actions must fit one 390px line. */}
-                <div className="col-span-2 flex flex-nowrap items-center gap-1 [&>*]:shrink-0 md:contents">
+                <div className="col-span-2 flex flex-nowrap items-center gap-0.5 [&>*]:shrink-0 md:contents">
                 {scopeRows.length > 0 && (
-                  <Link href={`/settle?person=${f.id}&back=/friends`} className={buttonClass("primary", "min-h-11 whitespace-nowrap px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs")}>Settle up</Link>
+                  <Link href={`/settle?person=${f.id}&back=/friends`} className={buttonClass("primary", "min-h-11 whitespace-nowrap px-2 text-[13px] md:min-h-0 md:px-3 md:py-1.5 md:text-xs")}>Settle</Link>
                 )}
-                <Link href={`/expenses/new?friend=${f.id}`} className={buttonClass("secondary", "min-h-11 whitespace-nowrap px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs")}>+ Expense</Link>
+                <Link href={`/expenses/new?friend=${f.id}`} className={buttonClass("secondary", "min-h-11 whitespace-nowrap px-2 text-[13px] md:min-h-0 md:px-3 md:py-1.5 md:text-xs")}>+ Expense</Link>
                 <form action={removeFriendForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Remove ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Your expenses, history, and balance stay as they are — nothing is settled or deleted — but ${f.name} leaves your friends list, and you can't split new expenses until you re-add them and they accept.`}>Remove</ConfirmButton>
+                  <ConfirmButton variant="ghost" className="min-h-11 px-1.5 text-[13px] text-neutral-600 hover:text-red-600 md:min-h-0 md:px-2 md:py-1.5 md:text-xs" confirmMessage={`Remove ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Your expenses, history, and balance stay as they are — nothing is settled or deleted — but ${f.name} leaves your friends list, and you can't split new expenses until you re-add them and they accept.`}>Remove</ConfirmButton>
                 </form>
                 <form action={blockUserForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Block ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Blocking ends the friendship and stops them re-adding you. Your expenses, history, and balance stay as they are — nothing is settled or deleted. You can unblock them later from this page.`}>Block</ConfirmButton>
+                  <ConfirmButton variant="ghost" className="min-h-11 px-1.5 text-[13px] text-neutral-600 hover:text-red-600 md:min-h-0 md:px-2 md:py-1.5 md:text-xs" confirmMessage={`Block ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Blocking ends the friendship and stops them re-adding you. Your expenses, history, and balance stay as they are — nothing is settled or deleted. You can unblock them later from this page.`}>Block</ConfirmButton>
                 </form>
                 </div>
               </div>
