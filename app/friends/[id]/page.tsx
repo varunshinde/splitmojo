@@ -222,7 +222,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
         <Avatar name={friend.name} seed={friend.email} size="lg" />
         <div className="min-w-0 flex-1">
           <h1 className="break-words text-2xl font-bold">{friend.name}</h1>
-          <div className="truncate text-sm text-neutral-500">{friend.email}{friend.isPlaceholder ? " · invited, not signed up yet" : ""}</div>
+          <div className="flex min-w-0 text-sm text-neutral-500"><span className="min-w-0 truncate">{friend.email}</span>{friend.isPlaceholder && <span className="shrink-0 whitespace-nowrap">&nbsp;· invited, not signed up yet</span>}</div>
         </div>
       </div>
       {flashText(notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(notice, "notice")}</div>}

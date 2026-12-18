@@ -151,7 +151,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                     link — name + email name it, balance sits beside. */}
                 <Link
                   href={`/friends/${f.id}`}
-                  aria-label={`${net === 0 ? `${f.name}: settled up` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}` : `You owe ${f.name} ${formatMoney(-net, cur)}`}${scopeNote ? `. By scope: ${scopeNote}. Scopes settle separately.` : ""}`}
+                  aria-label={`${net === 0 ? `${f.name}: settled up` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}` : `You owe ${f.name} ${formatMoney(-net, cur)}`}${scopeNote ? `. By scope: ${scopeNote}. Scopes settle separately.` : ""}${f.isPlaceholder ? ". Invited, not signed up yet." : ""}`}
                   className="flex min-h-11 min-w-0 items-center gap-3 rounded-lg hover:text-brand md:flex-1 md:basis-40"
                 >
                   <span aria-hidden="true" className="shrink-0">
@@ -163,7 +163,9 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-base font-medium">{f.name}</span>
-                    <span className="block truncate text-[13px] text-neutral-500">{f.email}{f.isPlaceholder ? " · invited, not signed up yet" : ""}</span>
+                    {/* Email truncates first; the invited marker is
+                        shrink-0 so it can never truncate away (#199). */}
+                    <span className="flex min-w-0 text-[13px] text-neutral-500"><span className="min-w-0 truncate">{f.email}</span>{f.isPlaceholder && <span className="shrink-0 whitespace-nowrap">&nbsp;· invited</span>}</span>
                     {scopeNote && <span className="block break-words text-[13px] tabular-nums text-neutral-500">{scopeNote}</span>}
                   </span>
                 </Link>
