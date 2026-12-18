@@ -66,7 +66,7 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
           {state.totalInCents !== null && <> · the bill&apos;s printed total reads {formatMoney(scanMinorFromOcr(state.totalInCents, currency), currency)} — the difference is usually tax and tip, which the itemization splits equally.</>}
         </p>
         <div className="flex gap-2">
-          <button type="submit" className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Add selected items</button>
+          <button type="submit" className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-onbrand hover:bg-brand-dark">Add selected items</button>
           <button type="button" onClick={() => setState({ phase: "idle" })} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-neutral-600 ring-1 ring-neutral-300 hover:bg-app">Discard scan</button>
         </div>
       </form>
@@ -79,13 +79,13 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
         type="button"
         onClick={scan}
         disabled={state.phase === "working"}
-        className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-wait disabled:opacity-60"
+        className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-onbrand hover:bg-brand-dark disabled:cursor-wait disabled:opacity-60"
       >
         {state.phase === "working" ? `${state.label}… ${state.pct}%` : "Scan receipt for items"}
       </button>
       <span className="ml-2 text-xs text-neutral-400">Free, on-device OCR — the photo never leaves your browser for scanning.</span>
       {state.phase === "empty" && <p className="mt-2 text-sm text-neutral-500">No line items found in that photo. A straighter, well-lit shot usually works — or add the items manually below.</p>}
-      {state.phase === "error" && <p className="mt-2 text-sm text-red-600">{state.message}</p>}
+      {state.phase === "error" && <p className="mt-2 text-sm text-red-700">{state.message}</p>}
     </div>
   );
 }

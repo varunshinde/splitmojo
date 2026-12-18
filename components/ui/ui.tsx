@@ -6,11 +6,11 @@ import { formatMoney } from "@/lib/format";
 
 type Variant = "primary" | "owe" | "secondary" | "ghost" | "danger";
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-brand text-white hover:bg-brand-dark",
-  owe: "bg-owe text-white hover:bg-owe-dark",
+  primary: "bg-brand text-onbrand hover:bg-brand-dark",
+  owe: "bg-owe text-onbrand hover:bg-owe-dark",
   secondary: "bg-white text-ink border border-neutral-300 hover:bg-neutral-50",
   ghost: "bg-transparent text-ink hover:bg-neutral-100",
-  danger: "bg-white text-red-600 border border-red-200 hover:bg-red-50",
+  danger: "bg-white text-red-700 border border-red-200 hover:bg-red-50",
 };
 
 /**

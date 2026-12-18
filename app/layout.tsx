@@ -4,6 +4,10 @@ import "./globals.css";
 import { getCurrentUser } from "@/lib/auth";
 import { logoutAction } from "./auth-actions";
 import { Avatar } from "@/components/Avatar";
+import { LogoMark } from "@/components/LogoMark";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
+import { headers } from "next/headers";
 import { NavLinks } from "@/components/NavLinks";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { DesktopAddMenu } from "@/components/AddExpenseMenu";
@@ -17,12 +21,20 @@ export const metadata: Metadata = { title: "SplitMojo", description: "SplitMojo 
 
 // viewportFit cover lets the mobile tab bar pad itself with
 // env(safe-area-inset-bottom) so it clears the home indicator.
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f7f7f7" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e1316" },
+  ],
+};
 
 function Logo({ href }: { href: string }) {
   return (
     <Link href={href} aria-label="SplitMojo home" className="flex min-h-11 min-w-11 items-center gap-2 rounded-lg text-lg font-bold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0 md:min-w-0">
-      <img src="/logo-mark.svg" alt="" className="h-8 w-8 shrink-0" />
+      <LogoMark className="h-8 w-8 shrink-0 text-white" />
       <span className="hidden min-[480px]:inline">SplitMojo</span>
     </Link>
   );
@@ -30,8 +42,16 @@ function Logo({ href }: { href: string }) {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser().catch(() => null);
+  // CSP is nonce-based (proxy.ts): the pre-paint theme script needs
+  // the per-request nonce or the browser blocks it (#155 verifier).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Apply the saved/system theme before first paint (#155):
+            no flash of the wrong theme, ever. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="min-h-screen bg-app text-ink antialiased">
         {!user ? (
           <>
@@ -64,6 +84,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <div className="text-sm font-semibold">{user.name}{user.isPro ? " · Pro" : ""}</div>
                         <div className="truncate text-xs text-neutral-500">{user.email}</div>
                       </div>
+                      <div className="px-2 py-1.5">
+                        <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-400">Theme</div>
+                        <ThemeToggle compact />
+                      </div>
                       <Link href="/settings" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Settings</Link>
                       <Link href="/insights" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Insights</Link>
                       <Link href="/feedback" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Feedback</Link>
@@ -72,7 +96,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                       )}
                       <Link href="/activity" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Activity</Link>
                       <form action={logoutAction}>
-                        <button type="submit" className="flex min-h-11 w-full items-center rounded-lg px-2 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Log out</button>
+                        <button type="submit" className="flex min-h-11 w-full items-center rounded-lg px-2 py-1.5 text-left text-sm text-red-700 hover:bg-red-50 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Log out</button>
                       </form>
                     </div>
                   </details>

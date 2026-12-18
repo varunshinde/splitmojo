@@ -130,7 +130,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-neutral-500">{remainder >= 0 ? "Not itemized (tax, tip, extras — split equally)" : "Items exceed the bill by"}</span>
-              <b className={remainder < 0 ? "text-red-600" : ""}>{formatMoney(Math.abs(remainder), expense.currency)}</b>
+              <b className={remainder < 0 ? "text-red-700" : ""}>{formatMoney(Math.abs(remainder), expense.currency)}</b>
             </div>
           </>
         )}
@@ -152,7 +152,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
                 {participantIds.map((uid) => (
                   <label key={uid} className="cursor-pointer">
                     <input type="checkbox" name="assignedToUserIds" value={uid} className="peer sr-only" />
-                    <span className="inline-flex min-h-11 items-center rounded-full bg-app px-3 py-1.5 text-sm font-medium text-neutral-600 ring-1 ring-neutral-200 transition peer-checked:bg-brand peer-checked:text-white peer-checked:ring-brand md:min-h-0">{nameOf(uid)}</span>
+                    <span className="inline-flex min-h-11 items-center rounded-full bg-app px-3 py-1.5 text-sm font-medium text-neutral-600 ring-1 ring-neutral-200 transition peer-checked:bg-brand peer-checked:text-onbrand peer-checked:ring-brand md:min-h-0">{nameOf(uid)}</span>
                   </label>
                 ))}
               </div>
@@ -167,7 +167,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           <h2 className="mb-1 font-semibold">Apply itemization to the split</h2>
           <p className="mb-3 text-sm text-neutral-500">
             So far the items are notes. Applying them rewrites what each person owes for this expense: every item goes to the people who shared it, and the un-itemized remainder ({formatMoney(Math.max(remainder, 0), expense.currency)} of tax, tip and extras) splits equally across everyone.
-            {remainder < 0 && <span className="font-medium text-red-600"> The items currently add up to more than the bill — fix that first.</span>}
+            {remainder < 0 && <span className="font-medium text-red-700"> The items currently add up to more than the bill — fix that first.</span>}
           </p>
           {isPayer ? (
             <form action={applyItemizationForm}>
@@ -186,7 +186,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         <p className="mb-3 text-sm text-neutral-500">Voiding stops the expense counting toward balances for everyone, removes its receipt file, and records the change in activity. The expense stays visible as voided history — it is never silently erased.</p>
         <form action={deleteExpenseForm}>
           <input type="hidden" name="expenseId" value={id} />
-          <ConfirmButton variant="secondary" className="text-red-600" confirmMessage={`Void "${expense.description}" (${formatMoney(expense.amountInCents, expense.currency)})? It stops counting toward everyone's balances and its receipt file is removed for good. You or the payer can restore the expense later, but not the receipt.`}>Void expense</ConfirmButton>
+          <ConfirmButton variant="secondary" className="text-red-700" confirmMessage={`Void "${expense.description}" (${formatMoney(expense.amountInCents, expense.currency)})? It stops counting toward everyone's balances and its receipt file is removed for good. You or the payer can restore the expense later, but not the receipt.`}>Void expense</ConfirmButton>
         </form>
       </Card>
       )}

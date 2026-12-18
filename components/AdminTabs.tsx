@@ -26,7 +26,7 @@ export function AdminTabs() {
             href={tab.href}
             className={clsx(
               "rounded-t-lg px-3.5 py-2 text-sm font-medium",
-              active ? "bg-white text-brand-dark shadow-sm ring-1 ring-neutral-200" : "text-neutral-500 hover:bg-neutral-100 hover:text-ink",
+              active ? "bg-raised text-brand-dark shadow-sm ring-1 ring-neutral-200" : "text-neutral-500 hover:bg-neutral-100 hover:text-ink",
             )}
           >
             {tab.label}

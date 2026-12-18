@@ -140,7 +140,7 @@ export default async function InsightsPage({
   ];
   const pillClass = (active: boolean) =>
     `flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-semibold transition ${
-      active ? "bg-white text-ink shadow-sm" : "text-neutral-600 hover:text-ink"
+      active ? "bg-raised text-ink shadow-sm" : "text-neutral-600 hover:text-ink"
     }`;
 
   // Category coin parts: top categories + Other in rank order (#146).
@@ -310,7 +310,7 @@ export default async function InsightsPage({
         {storyCards.slice(0, 3).map((card) => (
           <div
             key={card.key}
-            className="min-w-0 rounded-2xl px-4 py-4 text-[15px] font-medium leading-6 text-white shadow-sm"
+            className="min-w-0 rounded-2xl px-4 py-4 text-[15px] font-medium leading-6 text-onbrand shadow-sm"
             style={{ background: `linear-gradient(135deg, ${card.from}, #1E1B4B)` }}
           >
             {card.text}
@@ -356,7 +356,7 @@ export default async function InsightsPage({
               href={lensHref({ selection: { kind: "month", month: monthKey }, withParam, category: null, day: null })}
               aria-current={selection.kind === "month" ? "page" : undefined}
               className={`flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg px-2 text-sm font-semibold ${
-                selection.kind === "month" ? "bg-white text-ink shadow-sm" : "text-neutral-600 hover:text-ink"
+                selection.kind === "month" ? "bg-raised text-ink shadow-sm" : "text-neutral-600 hover:text-ink"
               }`}
             >
               {monthKeyLabel(monthKey)}

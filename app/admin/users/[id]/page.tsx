@@ -223,7 +223,7 @@ export default async function AdminUserDetailPage({
               <li key={a.id} className="flex items-center justify-between py-2">
                 <span className="text-neutral-700">{a.kind}</span>
                 <span className="text-xs text-neutral-500">
-                  {a.ip} · {dt(a.createdAt)} · {a.succeeded ? <span className="text-emerald-600">succeeded</span> : <span className="text-red-600">failed</span>}
+                  {a.ip} · {dt(a.createdAt)} · {a.succeeded ? <span className="text-emerald-600">succeeded</span> : <span className="text-red-700">failed</span>}
                 </span>
               </li>
             ))}

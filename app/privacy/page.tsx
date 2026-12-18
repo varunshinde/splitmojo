@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogoMark } from "@/components/LogoMark";
 import type { ReactNode } from "react";
 
 export const metadata = {
@@ -22,12 +23,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export default function PrivacyPage() {
   return (
-    <div className="min-h-screen bg-[#F7F7F7]">
+    <div className="min-h-screen bg-app">
       <div className="mx-auto max-w-3xl px-5 py-10">
         <header className="mb-8 flex items-center gap-3">
           <Link href="/" className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo-mark.svg" alt="" className="h-10 w-10" />
+            <LogoMark className="h-10 w-10 text-app" />
             <span className="text-xl font-bold text-neutral-900">
               Split<span className="text-brand">Mojo</span>
             </span>

@@ -152,7 +152,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <Card className="-mb-4 border-brand/30 bg-brand-light/40 p-3">
           <h2 className="mb-1 font-semibold">
             Invitations
-            <span className="ml-2 rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">{invitations.length + friendRequests.length}</span>
+            <span className="ml-2 rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-onbrand">{invitations.length + friendRequests.length}</span>
           </h2>
           <div className="divide-y divide-brand/10">
             {invitations.map(({ group, invitedById, invitedByName }) => (
@@ -172,7 +172,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                 {invitedById && (
                   <form action={blockUserForm} className="ml-auto">
                     <input type="hidden" name="friendId" value={invitedById} />
-                    <ConfirmButton variant="ghost" className="px-2 text-red-600" confirmMessage={`Block ${invitedByName ?? "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
+                    <ConfirmButton variant="ghost" className="px-2 text-red-700" confirmMessage={`Block ${invitedByName ?? "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
                   </form>
                 )}
                 </div>

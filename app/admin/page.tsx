@@ -110,7 +110,7 @@ export default async function AdminOverviewPage() {
               {o.topFailingIps.map((f) => (
                 <li key={f.ip} className="flex items-center justify-between text-sm">
                   <span className="font-mono text-xs text-neutral-600">{f.ip}</span>
-                  <span className={f.fails >= 20 ? "font-semibold text-red-600" : "text-neutral-600"}>{f.fails} failures</span>
+                  <span className={f.fails >= 20 ? "font-semibold text-red-700" : "text-neutral-600"}>{f.fails} failures</span>
                 </li>
               ))}
               {o.topFailingIps.length === 0 && <li className="text-sm text-neutral-500">No failed logins this week.</li>}

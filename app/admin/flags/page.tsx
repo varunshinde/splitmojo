@@ -71,7 +71,7 @@ export default async function AdminFlagsPage({
                     <form action={flagRemoveUserAction}>
                       <input type="hidden" name="key" value={flag.key} />
                       <input type="hidden" name="userId" value={id} />
-                      <button type="submit" className="rounded-full bg-white px-2 py-0.5 font-medium text-red-600 ring-1 ring-neutral-200 hover:bg-red-50" aria-label={`Remove from ${flag.key}`}>
+                      <button type="submit" className="rounded-full bg-white px-2 py-0.5 font-medium text-red-700 ring-1 ring-neutral-200 hover:bg-red-50" aria-label={`Remove from ${flag.key}`}>
                         Remove
                       </button>
                     </form>

@@ -302,7 +302,7 @@ export function InsightsExplorer({
                       fillRule="evenodd"
                       fill={part.isOther ? OTHER_CATEGORY_COLOR : categoryColor(part.label)}
                       fillOpacity={dimmed ? 0.28 : 1}
-                      stroke="#FFFFFF"
+                      stroke="var(--color-white)"
                       strokeWidth={slices.length > 1 ? 1.5 : 0}
                       transform={`translate(${Math.cos(mid) * pop} ${Math.sin(mid) * pop})`}
                       role="button"
@@ -541,7 +541,7 @@ export function InsightsExplorer({
               {heatmap.map((d) => {
                 const shade =
                   d.cents === 0
-                    ? "#F5F5F4"
+                    ? "var(--color-neutral-100)"
                     : HEAT_SHADES[Math.min(HEAT_SHADES.length - 1, Math.floor((d.cents / maxHeat) * HEAT_SHADES.length))];
                 const isBiggest = biggestDayKey === d.key;
                 const cellClass = `relative flex aspect-square min-h-11 flex-col items-center justify-center rounded-lg text-[11px] font-semibold tabular-nums ${
@@ -563,7 +563,7 @@ export function InsightsExplorer({
                       aria-label={`${d.label}: future`}
                       title={`${d.label}: future`}
                       className={`${cellClass} opacity-40`}
-                      style={{ backgroundColor: shade, color: "#78716C" }}
+                      style={{ backgroundColor: shade, color: "var(--color-neutral-500)" }}
                     >
                       {inner}
                     </span>
@@ -621,7 +621,7 @@ export function InsightsExplorer({
             )}
             <div className={`order-3 flex items-center gap-1.5 text-xs text-neutral-500 ${day ? "" : "mt-3"}`}>
               <span>Less</span>
-              {["#F5F5F4", ...HEAT_SHADES].map((shade) => (
+              {["var(--color-neutral-100)", ...HEAT_SHADES].map((shade) => (
                 <span key={shade} aria-hidden="true" className="h-3 w-3 rounded" style={{ backgroundColor: shade }} />
               ))}
               <span>More</span>

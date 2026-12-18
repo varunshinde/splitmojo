@@ -41,15 +41,15 @@ export function VersionCheck({ buildId }: { buildId: string }) {
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-50 flex justify-center p-3 sm:bottom-4">
-      <div className="flex w-full max-w-md items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-white shadow-2xl">
+      <div className="flex w-full max-w-md items-center gap-3 rounded-2xl bg-panel px-4 py-3 text-onbrand shadow-2xl">
         <span className="min-w-0 flex-1 text-sm">
           <strong className="font-semibold">A new version of SplitMojo is available.</strong>{" "}
-          <span className="text-neutral-300">Reload to get the latest.</span>
+          <span className="text-onbrand/70">Reload to get the latest.</span>
         </span>
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="shrink-0 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-dark"
+          className="shrink-0 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-onbrand hover:bg-brand-dark"
         >
           Reload
         </button>
@@ -57,7 +57,7 @@ export function VersionCheck({ buildId }: { buildId: string }) {
           type="button"
           onClick={() => setDismissedId(liveId)}
           aria-label="Dismiss"
-          className="shrink-0 rounded-lg px-2 py-2 text-neutral-300 hover:bg-white/10 hover:text-white"
+          className="shrink-0 rounded-lg px-2 py-2 text-onbrand/70 hover:bg-onbrand/10 hover:text-onbrand"
         >
           ✕
         </button>

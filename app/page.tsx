@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { Avatar } from "@/components/Avatar";
+import { LogoMark } from "@/components/LogoMark";
 import { DemoPlayground } from "@/components/DemoPlayground";
 import { buttonClass, Card } from "@/components/ui/ui";
 
@@ -90,7 +91,7 @@ function HeroMock() {
             <div className="flex items-center justify-between"><span>Leo pays Priya</span><span className="font-semibold text-owe">$47.70</span></div>
             <div className="flex items-center justify-between"><span>Priya pays Maya</span><span className="font-semibold text-owe">$9.90</span></div>
           </div>
-          <div className="mt-3 rounded-lg bg-brand py-2 text-center text-sm font-semibold text-white">Settle up — 3 payments and everyone&apos;s even</div>
+          <div className="mt-3 rounded-lg bg-brand py-2 text-center text-sm font-semibold text-onbrand">Settle up — 3 payments and everyone&apos;s even</div>
         </div>
       </Card>
       <div className="absolute -right-3 top-16 hidden rotate-3 rounded-xl border border-neutral-200 bg-white px-3 py-2 shadow-lg sm:block">
@@ -113,7 +114,7 @@ export default async function Home() {
       {/* Hero */}
       <section className="grid items-center gap-10 lg:grid-cols-2">
         <div className="space-y-5 text-center lg:text-left">
-          <img src="/logo-mark.svg" alt="SplitMojo logo" className="mx-auto h-16 w-16 lg:mx-0" />
+          <LogoMark className="mx-auto h-16 w-16 text-app lg:mx-0" />
           <h1 className="text-4xl font-black leading-[1.05] tracking-tight md:text-5xl">
             Split expenses with friends, <span className="text-brand">without the awkward math.</span>
           </h1>
@@ -158,7 +159,7 @@ export default async function Home() {
             { n: "3", title: "Settle up, simply", body: "The app reduces everyone's debts to the fewest payments. Both sides confirm, and the tab is closed." },
           ].map((s) => (
             <Card key={s.n} className="text-left">
-              <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-brand text-lg font-black text-white">{s.n}</div>
+              <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-brand text-lg font-black text-onbrand">{s.n}</div>
               <div className="mb-1 font-semibold">{s.title}</div>
               <p className="text-sm text-neutral-600">{s.body}</p>
             </Card>
@@ -184,21 +185,21 @@ export default async function Home() {
       </section>
 
       {/* Settle-up spotlight */}
-      <section className="overflow-hidden rounded-2xl bg-ink text-white">
+      <section className="overflow-hidden rounded-2xl bg-panel text-onbrand">
         <div className="grid items-center gap-8 p-8 md:grid-cols-2 md:p-12">
           <div className="space-y-3">
             <h2 className="text-3xl font-black tracking-tight">Six IOUs in, two payments out.</h2>
-            <p className="text-neutral-300">
+            <p className="text-onbrand/70">
               In a busy group, everyone owes everyone a little of everything. SplitMojo&apos;s simplify-debts engine
               nets it all out, so instead of a dozen awkward payment requests, the group settles with the fewest
               transfers possible — and each payment is confirmed by both sides before it counts.
             </p>
             <Link href="/signup" className={buttonClass("primary", "px-6 py-3")}>Try it with your group</Link>
           </div>
-          <div className="space-y-2 rounded-xl bg-white/5 p-5 text-sm">
-            <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-400">Before</div>
+          <div className="space-y-2 rounded-xl bg-onbrand/5 p-5 text-sm">
+            <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-onbrand/50">Before</div>
             {["Leo → Maya $30", "Maya → Priya $18", "Priya → You $9", "You → Leo $21", "Leo → Priya $18", "You → Maya $12"].map((t) => (
-              <div key={t} className="flex justify-between rounded-lg bg-white/5 px-3 py-1.5 text-neutral-300"><span>{t.split(" $")[0]}</span><span>${t.split(" $")[1]}</span></div>
+              <div key={t} className="flex justify-between rounded-lg bg-onbrand/5 px-3 py-1.5 text-onbrand/70"><span>{t.split(" $")[0]}</span><span>${t.split(" $")[1]}</span></div>
             ))}
             <div className="mb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-brand">After — simplified</div>
             {["You → Maya $24", "Leo → Priya $27"].map((t) => (
