@@ -74,12 +74,17 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           <h2 className="px-2 pb-1 pt-2 font-semibold">Friend requests</h2>
           {requests.incoming.map((f) => (
-            <div key={f.id} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
-              <Avatar name={f.name} seed={f.email} size="balance" />
-              <div className="min-w-0 flex-1 basis-40">
-                <div className="truncate text-base font-medium">{f.name}</div>
-                <div className="truncate text-[13px] text-neutral-500">{f.email} wants to split expenses with you</div>
+            {/* Mobile: identity full first row, actions together on
+                row two (#200). md:contents restores the desktop line. */}
+            <div key={f.id} className="flex min-h-[52px] flex-col gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-row md:items-center md:gap-x-3">
+              <div className="flex min-w-0 items-center gap-3 md:contents">
+                <Avatar name={f.name} seed={f.email} size="balance" />
+                <div className="min-w-0 flex-1 basis-40">
+                  <div className="truncate text-base font-medium">{f.name}</div>
+                  <div className="truncate text-[13px] text-neutral-500">{f.email} wants to split expenses with you</div>
+                </div>
               </div>
+              <div className="flex flex-nowrap items-center gap-1 [&>*]:shrink-0 md:contents">
               <form action={acceptFriendForm}>
                 <input type="hidden" name="friendId" value={f.id} />
                 <Button type="submit" className="min-h-11 px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">Accept</Button>
@@ -92,6 +97,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                 <input type="hidden" name="friendId" value={f.id} />
                 <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Block ${f.name}? They won't be able to send you friend requests or be added to your groups. You can unblock them later from this page.`}>Block</ConfirmButton>
               </form>
+              </div>
             </div>
           ))}
         </Card>
