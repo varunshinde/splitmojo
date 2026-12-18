@@ -3,6 +3,7 @@ import { resolveSessionUser, type User } from "./auth";
 import { dashboardTotals, myNet, pairwiseNets } from "./balances";
 import { settleQueue } from "./balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "./convert";
+import { SUPPORTED_CURRENCIES } from "./currency";
 import {
   getFriendRequests,
   getFriends,
@@ -14,10 +15,13 @@ import {
 
 // Mobile API v1 shared helpers.
 //
-// Money: every amount in an API payload is an integer number of cents
-// in the currency named beside it (`currency` at the top level for
-// dashboard figures, `baseCurrency` per group). That matches storage —
-// the ledger is integer cents end to end — so no conversion or
+// Money: every amount in an API payload is an integer number of minor
+// units in the currency named beside it (`currency` at the top level
+// for dashboard figures, `baseCurrency` per group) — cents for USD,
+// whole yen for JPY, fils for KWD (#185). The bootstrap payload carries
+// the full currency registry (code, name, symbol, decimals) so clients
+// never hardcode the list or assume two decimals. That matches storage
+// — the ledger is integer minor units end to end — so no conversion or
 // rounding happens at this boundary beyond the same display-currency
 // conversion the web dashboard already performs.
 //
@@ -137,6 +141,9 @@ export function buildBootstrap(input: {
   return {
     user: publicProfile(me),
     currency,
+    currencies: SUPPORTED_CURRENCIES.map((c) => ({
+      code: c.code, name: c.name, symbol: c.symbol.trim(), decimals: c.decimals,
+    })),
     totals: {
       netCents: totals.total,
       youOweCents: totals.youOwe,

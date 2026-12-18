@@ -9,6 +9,8 @@ import { SplitModePicker, SplitParticipantRows, splitValidationError, type Split
 import { Button, Input, Label, selectClass } from "./ui/ui";
 import { SplitCoinPreview } from "./SplitCoinPreview";
 import { splitPreview } from "@/lib/split-preview";
+import { amountStep, minorToInputText } from "@/lib/currency";
+import { amountParseError, tryParseAmountCents } from "@/lib/validate";
 
 export interface GroupExpenseMember {
   id: string;
@@ -40,12 +42,12 @@ export function GroupExpenseForm({
     () => members.map((member) => ({ ...member, name: member.id === meId ? "You" : member.name })),
     [members, meId],
   );
-  const amountCents = amount.trim() === "" ? null : Math.round(Number(amount) * 100);
+  const amountCents = tryParseAmountCents(amount, currency);
   const values = mode === "exact" ? exactValues : mode === "percentage" ? percentageValues : shareValues;
   const setValues = mode === "exact" ? setExactValues : mode === "percentage" ? setPercentageValues : setShareValues;
-  const validationError = splitValidationError({ amountCents, mode, participantIds, values });
+  const validationError = amountParseError(amount, currency) ?? splitValidationError({ amountCents, mode, participantIds, values, currency });
   const previewById = new Map(
-    splitPreview({ amountCents, mode, participantIds, values }).shares.map((share) => [
+    splitPreview({ amountCents, mode, participantIds, values, currency }).shares.map((share) => [
       share.userId,
       share.amountOwedInCents,
     ]),
@@ -72,10 +74,10 @@ export function GroupExpenseForm({
             name="amount"
             type="number"
             inputMode="decimal"
-            step="0.01"
-            min="0.01"
+            step={amountStep(currency)}
+            min={amountStep(currency)}
             required
-            placeholder="0.00"
+            placeholder={minorToInputText(0, currency)}
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
             className="text-right tabular-nums"
@@ -83,7 +85,7 @@ export function GroupExpenseForm({
         </div>
         <div>
           <Label htmlFor="group-expense-currency">Currency</Label>
-          <CurrencySelect id="group-expense-currency" name="currency" value={currency} onChange={setCurrency} />
+          <CurrencySelect id="group-expense-currency" name="currency" value={currency} onChange={setCurrency} align="right" />
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

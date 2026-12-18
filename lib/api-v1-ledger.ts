@@ -6,10 +6,10 @@ import { prisma } from "./db";
 import { assertCanUpload } from "./pro";
 import { computeSplit, itemizedSplits } from "./splits";
 import { storage } from "./storage";
+import { currencyDecimals, MAX_MINOR_UNITS, maxMinorFor } from "./currency";
 import {
   assertValidUpload,
   capString,
-  MAX_AMOUNT_CENTS,
   MAX_CATEGORY_LEN,
   MAX_DESCRIPTION_LEN,
   MAX_NOTES_LEN,
@@ -86,7 +86,7 @@ const person = (u: PersonLike) => ({
 });
 
 const idSchema = z.string().min(1).max(128);
-const amountCentsSchema = z.number().int().positive().max(MAX_AMOUNT_CENTS);
+const amountCentsSchema = z.number().int().positive().max(MAX_MINOR_UNITS);
 const splitModeSchema = z.enum(["equal", "exact", "percentage", "shares"]);
 
 // One participant entry. `value` carries the mode-specific number:
@@ -95,7 +95,7 @@ const splitModeSchema = z.enum(["equal", "exact", "percentage", "shares"]);
 // API surface stay true-zero.
 const participantSchema = z.object({
   userId: idSchema,
-  value: z.number().int().min(0).max(MAX_AMOUNT_CENTS).optional(),
+  value: z.number().int().min(0).max(MAX_MINOR_UNITS).optional(),
 });
 
 export const expenseCreateSchema = z.object({
@@ -124,7 +124,7 @@ export const expensePatchSchema = z.object({
 
 export const itemCreateSchema = z.object({
   description: z.string().min(1).max(MAX_DESCRIPTION_LEN),
-  amountCents: z.number().int().min(0).max(MAX_AMOUNT_CENTS),
+  amountCents: z.number().int().min(0).max(MAX_MINOR_UNITS),
   assignedToUserIds: z.array(idSchema).max(200).optional(),
 });
 
@@ -138,6 +138,14 @@ export const settlementCreateSchema = z.object({
 
 type ExpenseCreateBody = z.infer<typeof expenseCreateSchema>;
 type ExpensePatchBody = z.infer<typeof expensePatchSchema>;
+
+/** Per-currency sanity cap (#185): the schema bounds storage, this
+ *  bounds value — about USD 1M equivalent in the named currency. */
+function assertAmountWithinCap(amountCents: number, currency: string) {
+  if (amountCents > maxMinorFor(currency)) {
+    fail(400, "amount_too_large", `Amount is too large for ${currency}.`);
+  }
+}
 
 function cleanText<T>(fn: () => T): T {
   try {
@@ -187,6 +195,7 @@ export function expenseShape(expense: ExpenseRow) {
     description: expense.description,
     amountCents: expense.amountInCents,
     currency: expense.currency,
+    currencyDecimals: currencyDecimals(expense.currency),
     category: expense.category,
     notes: expense.notes,
     date: expense.date.toISOString(),
@@ -255,6 +264,7 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
   const description = cleanText(() => requireString(body.description, MAX_DESCRIPTION_LEN, "description"));
   const category = cleanText(() => capString(body.category || "General", MAX_CATEGORY_LEN, "category")) || "General";
   const currency = cleanText(() => parseCurrency(body.currency ?? me.defaultCurrency));
+  assertAmountWithinCap(body.amountCents, currency);
   const notes = body.notes ? cleanText(() => capString(body.notes, MAX_NOTES_LEN, "notes")) : null;
   const date = cleanText(() => parseDate(body.date ?? ""));
   const paidById = body.paidById ?? me.id;
@@ -363,6 +373,7 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
   } else if (touchesMoney) {
     const amountCents = body.amountCents ?? expense.amountInCents;
     const currency = cleanText(() => parseCurrency(body.currency ?? expense.currency));
+    assertAmountWithinCap(amountCents, currency);
     const paidById = body.paidById ?? expense.paidById;
     // People already on the expense stay allowed; new participants must
     // be current group members, or the editor's friends (pending counts).
@@ -486,6 +497,7 @@ export async function addItem(me: User, expenseId: string, body: z.infer<typeof 
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
   if (expense.voidedAt) fail(409, "expense_voided", "Expense is voided.");
+  assertAmountWithinCap(body.amountCents, expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Assignments outside the expense are dropped, never charged.
   const assignedToUserIds = [...new Set((body.assignedToUserIds ?? []).filter((id) => participantIds.has(id)))];
@@ -588,6 +600,7 @@ export function settlementShape(s: SettlementRow) {
     to: person(s.toUser),
     amountCents: s.amountInCents,
     currency: s.currency,
+    currencyDecimals: currencyDecimals(s.currency),
     groupId: s.groupId,
     status: s.status,
     // Honest accounting state: a void request still counts until the
@@ -616,6 +629,7 @@ export async function createSettlement(me: User, body: z.infer<typeof settlement
   const { fromUserId, toUserId } = body;
   const groupId = body.groupId ?? null;
   const currency = cleanText(() => parseCurrency(body.currency ?? me.defaultCurrency));
+  assertAmountWithinCap(body.amountCents, currency);
   if (fromUserId === toUserId) fail(400, "settlement_invalid", "You cannot settle with yourself.");
   if (fromUserId !== me.id && toUserId !== me.id) {
     fail(403, "not_a_party", "You are not a party to this settlement.");

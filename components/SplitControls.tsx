@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import { Avatar } from "./Avatar";
 import { Input, Label } from "./ui/ui";
 import { formatMoney } from "@/lib/format";
+import { amountStep, minorToInputText } from "@/lib/currency";
 import { splitPreview, type SplitMode } from "@/lib/split-preview";
 import type { PickerPerson } from "./ParticipantPicker";
 
@@ -69,7 +70,7 @@ export function SplitParticipantRows({
   payerId?: string;
   meId?: string;
 }) {
-  const preview = splitPreview({ amountCents, mode, participantIds: selectedIds, values });
+  const preview = splitPreview({ amountCents, mode, participantIds: selectedIds, values, currency });
   const shareById = new Map(preview.shares.map((share) => [share.userId, share.amountOwedInCents]));
   const selectedPeople = people.filter((person) => selectedIds.includes(person.id));
 
@@ -117,7 +118,7 @@ export function SplitParticipantRows({
                     name={inputName}
                     type="number"
                     inputMode="decimal"
-                    step={mode === "exact" ? "0.01" : "1"}
+                    step={mode === "exact" ? amountStep(currency) : "1"}
                     min={mode === "shares" ? "1" : "0"}
                     max={mode === "percentage" ? "100" : mode === "shares" ? "1000" : undefined}
                     value={values[person.id] ?? (mode === "shares" ? "1" : "")}
@@ -129,7 +130,7 @@ export function SplitParticipantRows({
                           ? `Percentage for ${person.name}`
                           : `Shares for ${person.name}`
                     }
-                    placeholder={mode === "exact" ? "0.00" : mode === "percentage" ? "%" : "1"}
+                    placeholder={mode === "exact" ? minorToInputText(0, currency) : mode === "percentage" ? "%" : "1"}
                     className="w-24 text-right tabular-nums"
                   />
                   <span className="w-5 text-sm text-neutral-400">{mode === "percentage" ? "%" : mode === "shares" ? "×" : ""}</span>
@@ -155,11 +156,13 @@ export function splitValidationError({
   mode,
   participantIds,
   values,
+  currency = "USD",
 }: {
   amountCents: number | null;
   mode: SplitMode;
   participantIds: string[];
   values: Record<string, string>;
+  currency?: string;
 }): string | null {
-  return splitPreview({ amountCents, mode, participantIds, values }).error;
+  return splitPreview({ amountCents, mode, participantIds, values, currency }).error;
 }

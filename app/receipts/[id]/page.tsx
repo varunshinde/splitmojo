@@ -9,6 +9,7 @@ import { addItemForm, applyItemizationForm, deleteExpenseForm, deleteItemForm, r
 import { ReceiptScanner } from "@/components/ReceiptScanner";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
+import { amountStep } from "@/lib/currency";
 export const dynamic = "force-dynamic";
 // Route param is the EXPENSE id; its receipt (if any) is itemized here.
 // Access is scoped: only participants of the expense can view it (else 404).
@@ -142,7 +143,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
             <input type="hidden" name="expenseId" value={id} />
             <div className="flex flex-wrap items-end gap-2">
               <div className="w-full min-w-0 flex-1 sm:min-w-44"><Label>Description</Label><Input name="description" required maxLength={200} placeholder="e.g. Beef shawarma flatbread" /></div>
-              <div><Label>Amount</Label><Input name="amount" type="number" step="0.01" min="0" required className="w-28" /></div>
+              <div><Label>Amount</Label><Input name="amount" type="number" step={amountStep(expense.currency)} min="0" required className="w-28" /></div>
               <Button type="submit">Add item</Button>
             </div>
             <div>

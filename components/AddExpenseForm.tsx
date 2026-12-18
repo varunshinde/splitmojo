@@ -7,9 +7,11 @@ import { SplitModePicker, SplitParticipantRows, splitValidationError, type Split
 import { Button, Input, Label, selectClass } from "./ui/ui";
 import { CameraIcon, ScanReceiptButton } from "./ScanReceipt";
 import {
-  ScannedItems, newScanItemDraft, scanItemCents, scanItemsError, validScanItems,
+  ScannedItems, newScanItemDraft, scanItemCents, scanItemsError, scanMinorFromOcr, validScanItems,
   type ScanItemDraft,
 } from "./ScannedItems";
+import { amountStep, minorToInputText } from "@/lib/currency";
+import { amountParseError, tryParseAmountCents } from "@/lib/validate";
 import { takePendingScan, type PendingScan } from "@/lib/scan-handoff";
 import { SplitCoinPreview, type SplitCoinShare } from "./SplitCoinPreview";
 import { CurrencySelect } from "./CurrencySelect";
@@ -83,12 +85,12 @@ export function AddExpenseForm({
   function applyScan(next: PendingScan) {
     setScan(next);
     if (next.parsed.merchant) setDescription(next.parsed.merchant);
-    if (next.parsed.totalInCents !== null) setAmount((next.parsed.totalInCents / 100).toFixed(2));
+    if (next.parsed.totalInCents !== null) setAmount(minorToInputText(scanMinorFromOcr(next.parsed.totalInCents, currency), currency));
     if (next.parsed.date) setDate(next.parsed.date);
     // Scanned line items become individual editable rows, assigned to
     // everyone by default; item splitting starts on so assignments
     // actually drive who owes what (toggle in the items section).
-    setScanItems(next.parsed.items.map((item) => newScanItemDraft(item.description, item.amountInCents)));
+    setScanItems(next.parsed.items.map((item) => newScanItemDraft(item.description, item.amountInCents, currency)));
     setUseItemSplit(next.parsed.items.length > 0);
   }
 
@@ -113,9 +115,9 @@ export function AddExpenseForm({
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     if (scan) formData.set("receipt", scan.file);
-    const itemsToSave = validScanItems(scanItems).map((item) => ({
+    const itemsToSave = validScanItems(scanItems, currency).map((item) => ({
       description: item.description.trim(),
-      amountInCents: scanItemCents(item),
+      amountInCents: scanItemCents(item, currency),
       assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
     }));
     if (itemsToSave.length > 0) {
@@ -142,13 +144,14 @@ export function AddExpenseForm({
     email: person.email,
     note: person.isPlaceholder ? "invited" : person.pending ? "request pending" : undefined,
   }));
-  const amountCents = amount.trim() === "" ? null : Math.round(Number(amount) * 100);
+  const amountCents = tryParseAmountCents(amount, currency);
+  const amountError = amountParseError(amount, currency);
   const values = mode === "exact" ? exactValues : mode === "percentage" ? percentageValues : shareValues;
   const setValues = mode === "exact" ? setExactValues : mode === "percentage" ? setPercentageValues : setShareValues;
   const itemSplitActive = useItemSplit && scanItems.length > 0;
-  const validationError = itemSplitActive
-    ? scanItemsError({ items: scanItems, totalCents: amountCents, participantCount: participantIds.length })
-    : splitValidationError({ amountCents, mode, participantIds, values });
+  const validationError = amountError ?? (itemSplitActive
+    ? scanItemsError({ items: scanItems, totalCents: amountCents, participantCount: participantIds.length, currency })
+    : splitValidationError({ amountCents, mode, participantIds, values, currency }));
   const contextError = context === "group" && !group ? "Choose a group first." : null;
   const saveError = contextError ?? validationError;
 
@@ -161,8 +164,8 @@ export function AddExpenseForm({
       try {
         shares = itemizedSplits(
           amountCents,
-          validScanItems(scanItems).map((item) => ({
-            amountInCents: scanItemCents(item),
+          validScanItems(scanItems, currency).map((item) => ({
+            amountInCents: scanItemCents(item, currency),
             assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
           })),
           participantIds,
@@ -171,7 +174,7 @@ export function AddExpenseForm({
         shares = [];
       }
     } else {
-      shares = splitPreview({ amountCents, mode, participantIds, values }).shares;
+      shares = splitPreview({ amountCents, mode, participantIds, values, currency }).shares;
     }
     const byId = new Map(shares.map((share) => [share.userId, share.amountOwedInCents]));
     return participantIds.map((id) => ({
@@ -259,8 +262,8 @@ export function AddExpenseForm({
       <div><Label htmlFor="description">Description</Label><Input id="description" name="description" required maxLength={200} placeholder="Dinner, rent, taxi…" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
 
       <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
-        <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" required placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" /></div>
-        <div><Label htmlFor="currency">Currency</Label><CurrencySelect id="currency" name="currency" value={currency} onChange={setCurrency} /></div>
+        <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step={amountStep(currency)} min={amountStep(currency)} required placeholder={minorToInputText(0, currency)} value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" /></div>
+        <div><Label htmlFor="currency">Currency</Label><CurrencySelect id="currency" name="currency" value={currency} onChange={setCurrency} align="right" /></div>
       </div>
       <SplitCoinPreview shares={coinShares} amountCents={amountCents} currency={currency || "USD"} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -1,9 +1,11 @@
 // Strict server-side input validation, shared by all server actions.
-import { SUPPORTED_CURRENCIES, isSupportedCurrency } from "./currency";
+import {
+  amountStep, currencyDecimals, isSupportedCurrency, maxMinorFor, minorPerMajor, minorToInputText,
+} from "./currency";
 // Every action reads only the named fields it expects (extra form fields are
 // ignored by construction) and validates them through these helpers.
 
-export const MAX_AMOUNT_CENTS = 100_000_000; // $1,000,000 sanity bound
+export const MAX_AMOUNT_CENTS = 100_000_000; // USD $1,000,000 sanity bound; per-currency cap is maxMinorFor()
 export const MAX_NAME_LEN = 100;
 export const MAX_DESCRIPTION_LEN = 200;
 export const MAX_NOTES_LEN = 1000;
@@ -23,37 +25,62 @@ export function requireString(value: unknown, max: number, label: string): strin
   return s;
 }
 
-/** True when the value carries a fraction of a cent (12.345, 0.001).
- *  Trailing zeros (12.340) are exact and pass. String-based so float
- *  noise (19.99 * 100) never false-positives; exponent forms fall back
- *  to a value check. */
-export function hasSubCent(raw: unknown): boolean {
+/** True when the value carries a fraction of the currency's smallest
+ *  unit (USD 12.345, JPY 100.5, KWD 1.2345). Trailing zeros (12.340)
+ *  are exact and pass. String-based so float noise (19.99 * 100) never
+ *  false-positives; exponent forms fall back to a value check. */
+export function hasSubMinorUnit(raw: unknown, currency = "USD"): boolean {
+  const decimals = currencyDecimals(currency);
   const s = String(raw ?? "").trim();
   const m = /^-?\d+\.(\d+)$/.exec(s);
-  if (m) return m[1].length > 2 && /[1-9]/.test(m[1].slice(2));
+  if (m) return m[1].length > decimals && /[1-9]/.test(m[1].slice(decimals));
   const n = Number(s);
   if (!Number.isFinite(n)) return false;
-  return Math.abs(n * 100 - Math.round(n * 100)) > 1e-6;
+  const scale = minorPerMajor(currency);
+  return Math.abs(n * scale - Math.round(n * scale)) > 1e-6;
 }
 
-/** Parse a decimal form amount ("12.34") into positive integer cents.
- *  Sub-cent input rejects instead of silently rounding (#129): the
- *  recorded amount must be the amount the user typed. */
-export function parseAmountCents(raw: unknown): number {
+/** Back-compat name: fraction of a cent, for 2-decimal currencies. */
+export function hasSubCent(raw: unknown): boolean {
+  return hasSubMinorUnit(raw, "USD");
+}
+
+/** Parse a decimal form amount ("12.34") into positive integer minor
+ *  units of `currency` (#185: JPY "12000" -> 12000, KWD "1.234" ->
+ *  1234). Sub-minor-unit input rejects instead of silently rounding
+ *  (#129): the recorded amount must be the amount the user typed.
+ *  String-exact: no float ever touches the digits. */
+export function parseAmountCents(raw: unknown, currency = "USD"): number {
+  const decimals = currencyDecimals(currency);
+  const maxMinor = maxMinorFor(currency);
+  const range = `amount must be between ${amountStep(currency)} and ${minorToInputText(maxMinor, currency)} ${currency}`;
   let s = String(raw ?? "").trim();
   // Accept well-formed grouped input ("1,234.56") so pasting a displayed
   // amount round-trips instead of silently parsing as 1 (#131). Other
   // comma forms (1,5 / 1.234,56) still reject below.
   if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, "");
-  if (!/^-?\d+(\.\d+)?$/.test(s) || hasSubCent(s)) {
-    throw new Error(`amount must be between 0.01 and ${MAX_AMOUNT_CENTS / 100}, with at most two decimal places`);
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(s);
+  if (!m || hasSubMinorUnit(s, currency)) {
+    throw new Error(
+      decimals === 0
+        ? `${range}, with no decimal places — ${currency} has no smaller unit`
+        : `${range}, with at most ${decimals} decimal places`,
+    );
   }
-  const n = Number(s);
-  const cents = Math.round(n * 100);
-  if (!Number.isFinite(n) || !Number.isInteger(cents) || cents <= 0 || cents > MAX_AMOUNT_CENTS) {
-    throw new Error(`amount must be between 0.01 and ${MAX_AMOUNT_CENTS / 100}`);
+  const fraction = (m[3] ?? "").slice(0, decimals).padEnd(decimals, "0");
+  const minor = Number(m[2]) * minorPerMajor(currency) + (fraction ? Number(fraction) : 0);
+  if (m[1] === "-" || !Number.isSafeInteger(minor) || minor <= 0 || minor > maxMinor) {
+    throw new Error(range);
   }
-  return cents;
+  return minor;
+}
+
+/** Parse an exact-split share: like parseAmountCents but zero is a
+ *  valid share. Negative or sub-minor-unit input rejects. */
+export function parseExactMinor(raw: unknown, currency = "USD"): number {
+  const text = String(raw ?? "").trim();
+  if (text === "" || /^0+(\.0+)?$/.test(text)) return 0;
+  return parseAmountCents(text, currency);
 }
 
 /** Parse a YYYY-MM-DD date (or empty -> now). Rejects invalid dates. */
@@ -68,9 +95,7 @@ export function parseDate(raw: unknown): Date {
 export function parseCurrency(raw: unknown): string {
   const c = String(raw ?? "USD").trim().toUpperCase();
   if (!isSupportedCurrency(c)) {
-    throw new Error(
-      `currency must be one of ${SUPPORTED_CURRENCIES.map((s) => s.code).join(", ")}`,
-    );
+    throw new Error(`currency "${c}" is not a supported currency code`);
   }
   return c;
 }
@@ -135,5 +160,28 @@ export function assertValidUpload(fileName: string, data: Buffer, mimeType?: str
   const sniffed = sniffReceiptMime(data);
   if (sniffed !== mimeType) {
     throw new Error(`file contents do not match its declared type (${mimeType})`);
+  }
+}
+
+/** Non-throwing parseAmountCents for live form previews: null when the
+ *  text is empty or not a valid amount in this currency. */
+export function tryParseAmountCents(raw: unknown, currency = "USD"): number | null {
+  if (String(raw ?? "").trim() === "") return null;
+  try {
+    return parseAmountCents(raw, currency);
+  } catch {
+    return null;
+  }
+}
+
+/** The literal parse error for a non-empty amount, for form copy;
+ *  null when empty or valid. */
+export function amountParseError(raw: unknown, currency = "USD"): string | null {
+  if (String(raw ?? "").trim() === "") return null;
+  try {
+    parseAmountCents(raw, currency);
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : "Enter a valid amount.";
   }
 }

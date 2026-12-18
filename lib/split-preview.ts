@@ -1,9 +1,15 @@
 import { computeSplit, type SplitShare } from "./splits";
+import { currencyDecimals, minorPerMajor } from "./currency";
+import { hasSubMinorUnit } from "./validate";
 
-/** Grouped bare amount for exact-split errors (#131). */
-function grouped(cents: number): string {
+/** Grouped bare amount for exact-split errors (#131), in the
+ *  currency's own precision (#185). */
+function grouped(cents: number, currency: string): string {
+  const decimals = currencyDecimals(currency);
+  const scale = minorPerMajor(currency);
   const abs = Math.abs(cents);
-  return `${Math.floor(abs / 100).toLocaleString("en-US")}.${String(abs % 100).padStart(2, "0")}`;
+  const whole = Math.floor(abs / scale).toLocaleString("en-US");
+  return decimals === 0 ? whole : `${whole}.${String(abs % scale).padStart(decimals, "0")}`;
 }
 
 export type SplitMode = "equal" | "exact" | "percentage" | "shares";
@@ -27,11 +33,13 @@ export function splitPreview({
   mode,
   participantIds,
   values,
+  currency = "USD",
 }: {
   amountCents: number | null;
   mode: SplitMode;
   participantIds: string[];
   values: Record<string, string>;
+  currency?: string;
 }): SplitPreview {
   if (participantIds.length === 0) {
     return { shares: [], error: "Choose at least one person to split with." };
@@ -44,9 +52,18 @@ export function splitPreview({
   }
 
   if (mode === "exact") {
+    if (participantIds.some((userId) => hasSubMinorUnit(values[userId] ?? "", currency))) {
+      const decimals = currencyDecimals(currency);
+      return {
+        shares: [],
+        error: decimals === 0
+          ? `Exact amounts are whole ${currency} — no decimal places.`
+          : `Exact amounts can have at most ${decimals} decimal places.`,
+      };
+    }
     const shares = participantIds.map((userId) => ({
       userId,
-      amountOwedInCents: Math.round(numericValue(values[userId]) * 100),
+      amountOwedInCents: Math.round(numericValue(values[userId]) * minorPerMajor(currency)),
     }));
     const allocated = shares.reduce((sum, share) => sum + share.amountOwedInCents, 0);
     if (shares.some((share) => share.amountOwedInCents < 0)) {
@@ -58,8 +75,8 @@ export function splitPreview({
         shares,
         error:
           difference > 0
-            ? `${grouped(difference)} still needs to be assigned.`
-            : `${grouped(Math.abs(difference))} over the total.`,
+            ? `${grouped(difference, currency)} still needs to be assigned.`
+            : `${grouped(Math.abs(difference), currency)} over the total.`,
       };
     }
     return { shares: computeSplit(amountCents, mode, shares), error: null };

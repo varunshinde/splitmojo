@@ -5,6 +5,8 @@ import { Avatar } from "./Avatar";
 import { Input, Label } from "./ui/ui";
 import { formatMoney } from "@/lib/format";
 import { itemizedSplits } from "@/lib/splits";
+import { amountStep, minorPerMajor, minorToInputText } from "@/lib/currency";
+import { tryParseAmountCents } from "@/lib/validate";
 import type { PickerPerson } from "./ParticipantPicker";
 
 /* Scanned line items, individually editable in the expense form.
@@ -24,22 +26,30 @@ export interface ScanItemDraft {
   assignedIds: string[];
 }
 
-export function scanItemCents(item: ScanItemDraft): number {
-  const cents = Math.round(Number(item.amount) * 100);
-  return Number.isInteger(cents) && cents > 0 ? cents : 0;
+/** Item amount in the expense currency's minor units (#185); 0 when
+ *  the typed text is not a valid amount in that currency. */
+export function scanItemCents(item: ScanItemDraft, currency = "USD"): number {
+  return tryParseAmountCents(item.amount, currency) ?? 0;
 }
 
-export function validScanItems(items: ScanItemDraft[]): ScanItemDraft[] {
-  return items.filter((item) => item.description.trim().length >= 2 && scanItemCents(item) > 0);
+export function validScanItems(items: ScanItemDraft[], currency = "USD"): ScanItemDraft[] {
+  return items.filter((item) => item.description.trim().length >= 2 && scanItemCents(item, currency) > 0);
+}
+
+/** OCR amounts arrive as major units x100 regardless of currency;
+ *  convert to the expense currency's minor units (JPY: x1). */
+export function scanMinorFromOcr(amountInCents: number, currency: string): number {
+  return Math.round((amountInCents / 100) * minorPerMajor(currency));
 }
 
 let draftCounter = 0;
-export function newScanItemDraft(description = "", amountInCents = 0): ScanItemDraft {
+export function newScanItemDraft(description = "", amountInCents = 0, currency = "USD"): ScanItemDraft {
   draftCounter += 1;
+  const minor = scanMinorFromOcr(amountInCents, currency);
   return {
     key: `item-${draftCounter}-${description.slice(0, 12)}`,
     description,
-    amount: amountInCents > 0 ? (amountInCents / 100).toFixed(2) : "",
+    amount: minor > 0 ? minorToInputText(minor, currency) : "",
     assignedIds: [],
   };
 }
@@ -63,8 +73,8 @@ export function ScannedItems({
   onUseItemSplitChange: (value: boolean) => void;
 }) {
   const participantIds = participants.map((p) => p.id);
-  const valid = validScanItems(items);
-  const itemsSum = valid.reduce((sum, item) => sum + scanItemCents(item), 0);
+  const valid = validScanItems(items, currency);
+  const itemsSum = valid.reduce((sum, item) => sum + scanItemCents(item, currency), 0);
   const overTotal = totalCents !== null && itemsSum > totalCents;
   const remainder = totalCents !== null ? totalCents - itemsSum : null;
 
@@ -74,7 +84,7 @@ export function ScannedItems({
       preview = itemizedSplits(
         totalCents,
         valid.map((item) => ({
-          amountInCents: scanItemCents(item),
+          amountInCents: scanItemCents(item, currency),
           assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
         })),
         participantIds,
@@ -133,9 +143,9 @@ export function ScannedItems({
                   onChange={(e) => updateItem(item.key, { amount: e.target.value })}
                   type="number"
                   inputMode="decimal"
-                  step="0.01"
+                  step={amountStep(currency)}
                   min="0"
-                  placeholder="0.00"
+                  placeholder={minorToInputText(0, currency)}
                   aria-label={`Amount for ${item.description.trim() || "item"}`}
                   className="w-24 shrink-0 text-right tabular-nums"
                 />
@@ -228,17 +238,19 @@ export function scanItemsError({
   items,
   totalCents,
   participantCount,
+  currency = "USD",
 }: {
   items: ScanItemDraft[];
   totalCents: number | null;
   participantCount: number;
+  currency?: string;
 }): string | null {
-  const valid = validScanItems(items);
+  const valid = validScanItems(items, currency);
   if (valid.length === 0) return "Add at least one item, or turn off “Split by these items”.";
   if (participantCount === 0) return "Choose who is splitting this expense above.";
   if (totalCents === null) return "Enter the expense total above.";
   if (totalCents <= 0) return "Amount must be more than zero.";
-  const sum = valid.reduce((s, item) => s + scanItemCents(item), 0);
+  const sum = valid.reduce((s, item) => s + scanItemCents(item, currency), 0);
   if (sum > totalCents) return "Items add up to more than the total — fix an amount or raise the total.";
   return null;
 }

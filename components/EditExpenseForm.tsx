@@ -8,6 +8,8 @@ import { CurrencySelect } from "./CurrencySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
 import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
 import { Button, buttonClass, Input, Label, selectClass } from "./ui/ui";
+import { amountStep, minorToInputText } from "@/lib/currency";
+import { amountParseError, tryParseAmountCents } from "@/lib/validate";
 
 export interface EditExpensePerson {
   id: string;
@@ -63,13 +65,13 @@ export function EditExpenseForm({
   backHref: string;
   meId: string;
 }) {
-  const [amount, setAmount] = useState((expense.amountInCents / 100).toFixed(2));
+  const [amount, setAmount] = useState(minorToInputText(expense.amountInCents, expense.currency));
   const [currency, setCurrency] = useState(expense.currency);
   const [paidById, setPaidById] = useState(expense.paidById);
   const [participantIds, setParticipantIds] = useState<string[]>(partyIds);
   const [mode, setMode] = useState<SplitMode>(defaultMode);
   const [exactValues, setExactValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(Object.entries(splitByUser).map(([id, cents]) => [id, (cents / 100).toFixed(2)])),
+    Object.fromEntries(Object.entries(splitByUser).map(([id, cents]) => [id, minorToInputText(cents, expense.currency)])),
   );
   const [percentageValues, setPercentageValues] = useState<Record<string, string>>(() =>
     percentageDefaults(partyIds, splitByUser, expense.amountInCents),
@@ -80,12 +82,13 @@ export function EditExpenseForm({
     () => people.map((person) => ({ ...person, name: person.id === meId ? "You" : person.name })),
     [people, meId],
   );
-  const amountCents = amount.trim() === "" ? null : Math.round(Number(amount) * 100);
+  const amountCents = tryParseAmountCents(amount, currency);
   const values = mode === "exact" ? exactValues : mode === "percentage" ? percentageValues : shareValues;
   const setValues = mode === "exact" ? setExactValues : mode === "percentage" ? setPercentageValues : setShareValues;
   const validationError = hasItems
     ? null
-    : splitValidationError({ amountCents, mode, participantIds, values });
+    : amountParseError(amount, currency) ??
+      splitValidationError({ amountCents, mode, participantIds, values, currency });
 
   return (
     <form action={editExpenseForm} className="space-y-4">
@@ -102,8 +105,8 @@ export function EditExpenseForm({
             name="amount"
             type="number"
             inputMode="decimal"
-            step="0.01"
-            min="0.01"
+            step={amountStep(currency)}
+            min={amountStep(currency)}
             required
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
@@ -113,7 +116,7 @@ export function EditExpenseForm({
         </div>
         <div>
           <Label htmlFor="edit-currency">Currency</Label>
-          <CurrencySelect id="edit-currency" name="currency" value={currency} onChange={setCurrency} disabled={hasItems} />
+          <CurrencySelect id="edit-currency" name="currency" value={currency} onChange={setCurrency} disabled={hasItems} align="right" />
         </div>
       </div>
       <div>

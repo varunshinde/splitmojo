@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { formatMoney, formatMoneySymbol } from "@/lib/format";
+import { minorPerMajor } from "@/lib/currency";
 import { coinPillFontSize } from "@/lib/coin-pill"; // donut center: 109px budget = 96px hole at the helper's 88% share (#181)
 import { largestRemainderPercents, type CategoryCoinPart, type HeatmapDay, type InsightsCategoryRow } from "@/lib/insights";
 import { categoryColor, coinSlices, donutSlicePath, OTHER_CATEGORY_COLOR } from "@/lib/split-coin";
@@ -231,8 +232,8 @@ export function InsightsExplorer({
     // Compact: whole units when exact, so the subline stays one line
     // on a phone (#150); exact amounts sit in the amount column.
     const amount =
-      Math.abs(changeCents) % 100 === 0
-        ? `${currency} ${Math.abs(changeCents) / 100}`
+      Math.abs(changeCents) % minorPerMajor(currency) === 0
+        ? `${currency} ${(Math.abs(changeCents) / minorPerMajor(currency)).toLocaleString("en-US")}`
         : formatMoney(Math.abs(changeCents), currency);
     return `${base} · ${changeCents > 0 ? "up" : "down"} ${amount} vs ${previousLabel}`;
   };
