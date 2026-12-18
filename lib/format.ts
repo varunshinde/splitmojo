@@ -1,12 +1,44 @@
 // Display helpers shared by server components.
-export function formatMoney(cents: number, currency = "USD"): string {
-  const sign = cents < 0 ? "-" : "";
+function moneyParts(cents: number): { sign: string; digits: string } {
   const abs = Math.abs(cents);
   // Thousands grouping (#131), pinned en-US like formatCompactAmount so
   // server/client render identically; uniform across currencies so
   // mixed lists align in one grouping system.
   const whole = Math.floor(abs / 100).toLocaleString("en-US");
-  return `${sign}${currency} ${whole}.${String(abs % 100).padStart(2, "0")}`;
+  return { sign: cents < 0 ? "-" : "", digits: `${whole}.${String(abs % 100).padStart(2, "0")}` };
+}
+
+/**
+ * Canonical amount with ISO code ("-USD 1,234.56"). Used wherever the
+ * user decides, confirms, or hears the amount: aria-labels, confirm
+ * dialogs, pickers, forms, settings, conversion disclosure, prose.
+ */
+export function formatMoney(cents: number, currency = "USD"): string {
+  const { sign, digits } = moneyParts(cents);
+  return `${sign}${currency} ${digits}`;
+}
+
+/** Symbols for the supported currencies (lib/currency.ts); every symbol
+ *  in this set is unique, so a symbol can only mean one currency. */
+export const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  INR: "₹",
+};
+
+/**
+ * Compact amount with currency symbol ("-$1,234.56") for space-tight
+ * scanned displays (#184): coin center pills, member/avatar coin
+ * labels, mini-coin rows, tight balance/settle rows. Sign sits before
+ * the symbol; exact cents and grouping match formatMoney. Unknown
+ * codes fall back to the ISO form — never guess a symbol.
+ */
+export function formatMoneySymbol(cents: number, currency = "USD"): string {
+  const symbol = CURRENCY_SYMBOLS[currency];
+  if (!symbol) return formatMoney(cents, currency);
+  const { sign, digits } = moneyParts(cents);
+  return `${sign}${symbol}${digits}`;
 }
 
 /**

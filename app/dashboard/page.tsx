@@ -4,7 +4,7 @@ import { getFriendRequests, getFriends, getGroupInvitations, getMyExpenses, getM
 import { dashboardTotals, myNet, pairwiseNets } from "@/lib/balances";
 import { groupSettlePlan, scopeBreakdown } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { myShareEntries, summarizeInsights } from "@/lib/insights";
 import { Avatar } from "@/components/Avatar";
 import { Button, buttonClass, Card } from "@/components/ui/ui";
@@ -262,7 +262,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   if (!u) return null;
                   const scopeNote = breakdown.rows
                     .filter((row) => row.netCents !== 0)
-                    .map((row) => `${row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoney(Math.abs(row.netCents), cur)}`)
+                    .map((row) => `${row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(row.netCents), cur)}`)
                     .join(" · ");
                   return (
                     <BalanceRow
@@ -320,7 +320,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                       <span className="block text-[13px] text-neutral-500">{net > 0 ? "you are owed" : "you owe"}</span>
                     </span>
                     <span className={net > 0 ? "shrink-0 text-base font-semibold tabular-nums text-brand" : "shrink-0 text-base font-semibold tabular-nums text-owe"}>
-                      {formatMoney(Math.abs(net), group.baseCurrency)}
+                      {formatMoneySymbol(Math.abs(net), group.baseCurrency)}
                     </span>
                     <span aria-hidden="true" className="text-neutral-300">›</span>
                   </Link>
@@ -352,12 +352,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <span className="block text-base font-semibold">Insights</span>
             <span className="block break-words text-[13px] text-neutral-500">
               {insights.thisMonthTopCategory
-                ? `Your share this month · Top: ${insights.thisMonthTopCategory.name} ${formatMoney(insights.thisMonthTopCategory.cents, cur)}`
+                ? `Your share this month · Top: ${insights.thisMonthTopCategory.name} ${formatMoneySymbol(insights.thisMonthTopCategory.cents, cur)}`
                 : "No shared spending yet this month"}
             </span>
           </span>
           <span className="shrink-0 text-base font-semibold tabular-nums">
-            {formatMoney(insights.thisMonthTotalCents, cur)}
+            {formatMoneySymbol(insights.thisMonthTotalCents, cur)}
           </span>
           <span aria-hidden="true" className="text-neutral-300">›</span>
         </Link>

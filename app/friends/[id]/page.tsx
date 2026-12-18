@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { findFriendship, getMyGroups, publicUserSelect } from "@/lib/data";
 import { netBetween } from "@/lib/balances";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { confirmSettlementForm, confirmVoidSettlementForm, rejectSettlementForm, rejectVoidSettlementForm, voidSettlementForm } from "../../actions";
 import { Avatar } from "@/components/Avatar";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
@@ -186,13 +186,13 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     // readers and at md+, where there is room).
     <div className="w-32 shrink-0 text-right md:w-40">
       <div className={deltaCents > 0 ? "whitespace-nowrap text-[15px] font-semibold leading-5 tabular-nums text-brand" : deltaCents < 0 ? "whitespace-nowrap text-[15px] font-semibold leading-5 tabular-nums text-owe" : "whitespace-nowrap text-[13px] leading-5 tabular-nums text-neutral-400"}>
-        {deltaCents > 0 ? `+${formatMoney(deltaCents, cur)}` : deltaCents < 0 ? `−${formatMoney(-deltaCents, cur)}` : "no effect"}
+        {deltaCents > 0 ? `+${formatMoneySymbol(deltaCents, cur)}` : deltaCents < 0 ? `−${formatMoneySymbol(-deltaCents, cur)}` : "no effect"}
         <span className="sr-only">, balance after: </span>
       </div>
       <div className="whitespace-nowrap text-[13px] leading-5 tabular-nums text-neutral-500">
         balance{" "}
         <span className={balanceAfterCents > 0 ? "font-semibold text-brand" : balanceAfterCents < 0 ? "font-semibold text-owe" : "font-semibold text-neutral-400"}>
-          {balanceAfterCents === 0 ? formatMoney(0, cur) : formatMoney(Math.abs(balanceAfterCents), cur)}
+          {balanceAfterCents === 0 ? formatMoneySymbol(0, cur) : formatMoneySymbol(Math.abs(balanceAfterCents), cur)}
         </span>
       </div>
       <div className="whitespace-nowrap text-xs leading-4 text-neutral-400">
@@ -248,7 +248,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             ) : (
               <CoinCenterPill
                 label={net > 0 ? "Owes you" : "You owe"}
-                amount={`${net > 0 ? "+" : "−"}${formatMoney(Math.abs(net), cur)}`}
+                amount={`${net > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(net), cur)}`}
                 coinSize={144}
                 toneClass={net > 0 ? "text-brand" : "text-owe"}
               />
@@ -283,19 +283,19 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
               <p className="mx-auto mt-3 flex w-fit max-w-full flex-col items-start gap-x-3 gap-y-1 text-left text-sm md:mx-0 md:w-auto md:flex-row md:flex-wrap md:items-center">
                 <span className="inline-flex max-w-full items-start gap-1.5">
                   <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-brand" />
-                  <span className="whitespace-nowrap font-semibold tabular-nums text-brand">{formatMoney(coveredForThem, cur)}</span>
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-brand">{formatMoneySymbol(coveredForThem, cur)}</span>
                   <span className="min-w-0 break-words text-neutral-500">you covered for {friend.name}</span>
                 </span>
                 <span className="inline-flex max-w-full items-start gap-1.5">
                   <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-owe" />
-                  <span className="whitespace-nowrap font-semibold tabular-nums text-owe">{formatMoney(coveredForMe, cur)}</span>
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-owe">{formatMoneySymbol(coveredForMe, cur)}</span>
                   <span className="min-w-0 break-words text-neutral-500">{friend.name} covered for you</span>
                 </span>
                 {legendSettlements.receivedCents > 0 && (
                   <>
                     <span className="inline-flex max-w-full items-start gap-1.5">
                       <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-neutral-400" />
-                      <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(legendSettlements.receivedCents, cur)}</span>
+                      <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoneySymbol(legendSettlements.receivedCents, cur)}</span>
                       <span className="min-w-0 break-words text-neutral-500">{friend.name} paid you in settlements</span>
                     </span>
                   </>
@@ -304,7 +304,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   <>
                     <span className="inline-flex max-w-full items-start gap-1.5">
                       <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-neutral-400" />
-                      <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(legendSettlements.paidCents, cur)}</span>
+                      <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoneySymbol(legendSettlements.paidCents, cur)}</span>
                       <span className="min-w-0 break-words text-neutral-500">you paid {friend.name} in settlements</span>
                     </span>
                   </>
@@ -352,7 +352,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                     </span>
                   </span>
                   <span className={`shrink-0 whitespace-nowrap font-semibold tabular-nums ${row.netCents > 0 ? "text-brand" : row.netCents < 0 ? "text-owe" : "text-neutral-400"}`}>
-                    {row.netCents === 0 ? "settled" : formatMoney(Math.abs(row.netCents), cur)}
+                    {row.netCents === 0 ? "settled" : formatMoneySymbol(Math.abs(row.netCents), cur)}
                   </span>
                 </>
               );

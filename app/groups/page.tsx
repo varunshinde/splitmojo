@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { getFriends, getMyGroups } from "@/lib/data";
 import { myNet } from "@/lib/balances";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { Card } from "@/components/ui/ui";
 import { flashText } from "@/lib/flash";
 import { CreateGroupForm } from "@/components/GroupInviteForms";
@@ -42,7 +42,7 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
                 </span>
                 <span className="shrink-0 text-right">
                   <span className={net > 0 ? "block text-base font-semibold tabular-nums text-brand" : net < 0 ? "block text-base font-semibold tabular-nums text-owe" : "block text-base font-semibold text-neutral-400"}>
-                    {net === 0 ? "settled up" : formatMoney(Math.abs(net), g.baseCurrency)}
+                    {net === 0 ? "settled up" : formatMoneySymbol(Math.abs(net), g.baseCurrency)}
                   </span>
                   {net !== 0 && <span className="block text-[13px] text-neutral-500">{net > 0 ? "you are owed" : "you owe"}</span>}
                 </span>

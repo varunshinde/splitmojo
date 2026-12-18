@@ -3,7 +3,7 @@ import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { Avatar } from "@/components/Avatar";
 import { Card } from "@/components/ui/ui";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 
 // Shared balance language: one net number first, a short action list
 // second, plain ranked rows third. Direction is carried by words and
@@ -150,7 +150,7 @@ export function BalanceRow({
           tone === "owed" ? "text-brand" : tone === "owe" ? "text-owe" : "text-neutral-400",
         )}
       >
-        {formatMoney(Math.abs(amountCents), currency)}
+        {formatMoneySymbol(Math.abs(amountCents), currency)}
       </span>
       {href && (
         <svg
@@ -227,9 +227,9 @@ export function SettleRow({
           {fromName} <span aria-hidden="true">→</span> {toName}
         </div>
         {scopeLabel && <div className="truncate text-[13px] leading-5 text-neutral-500">{scopeLabel}</div>}
-        <div className={clsx(amountClass, "text-sm @min-[30rem]:hidden")}>{formatMoney(amountCents, currency)}</div>
+        <div className={clsx(amountClass, "text-sm @min-[30rem]:hidden")}>{formatMoneySymbol(amountCents, currency)}</div>
       </div>
-      <div className={clsx(amountClass, "hidden shrink-0 @min-[30rem]:block")}>{formatMoney(amountCents, currency)}</div>
+      <div className={clsx(amountClass, "hidden shrink-0 @min-[30rem]:block")}>{formatMoneySymbol(amountCents, currency)}</div>
       {action && <span className="ml-auto shrink-0 @min-[30rem]:ml-0">{action}</span>}
     </div>
   );

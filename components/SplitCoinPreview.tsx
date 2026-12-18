@@ -2,7 +2,7 @@
 
 import { CoinCenterPill, SegmentedCoin, type SegmentedSlice } from "./Coins";
 import { coinSlices, segmentColor } from "@/lib/split-coin";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 
 // Live split preview as a segmented coin: one slice per participant,
 // sized by their share, center pill carries the total. Read-only —
@@ -51,7 +51,7 @@ export function SplitCoinPreview({
           <CoinCenterPill
             label="Total"
             labelAfter
-            amount={amountCents !== null && amountCents > 0 ? formatMoney(amountCents, currency) : "—"}
+            amount={amountCents !== null && amountCents > 0 ? formatMoneySymbol(amountCents, currency) : "—"}
             coinSize={112}
             maxFontPx={16}
           />
@@ -77,7 +77,7 @@ export function SplitCoinPreview({
                     />
                     <span className="min-w-0 flex-1 truncate font-medium text-ink">{share.name}</span>
                     <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-ink">
-                      {share.cents > 0 ? formatMoney(share.cents, currency) : "—"}
+                      {share.cents > 0 ? formatMoneySymbol(share.cents, currency) : "—"}
                     </span>
                   </div>
                 );

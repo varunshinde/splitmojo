@@ -5,7 +5,7 @@ import { findFriendship, getMyExpenses, getMyGroups, getMySettlements } from "@/
 import { pairwiseNets } from "@/lib/balances";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { groupSettlePlan, scopeBreakdown, type ScopeKey } from "@/lib/scopes";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { safeBackPath } from "@/lib/validate";
 import { Avatar } from "@/components/Avatar";
 import { buttonClass, Card } from "@/components/ui/ui";
@@ -310,7 +310,7 @@ export default async function SettlePage({
                   )}
                 </span>
                 <span className={row.netCents > 0 ? "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-brand" : "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-owe"}>
-                  {formatMoney(Math.abs(row.netCents), cur)}
+                  {formatMoneySymbol(Math.abs(row.netCents), cur)}
                 </span>
                 <span aria-hidden="true" className="shrink-0 text-neutral-300">›</span>
               </Link>

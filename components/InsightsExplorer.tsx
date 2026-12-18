@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { coinPillFontSize } from "@/lib/coin-pill"; // donut center: 109px budget = 96px hole at the helper's 88% share (#181)
 import { largestRemainderPercents, type CategoryCoinPart, type HeatmapDay, type InsightsCategoryRow } from "@/lib/insights";
 import { categoryColor, coinSlices, donutSlicePath, OTHER_CATEGORY_COLOR } from "@/lib/split-coin";
@@ -325,7 +325,7 @@ export function InsightsExplorer({
                   <button
                     type="button"
                     onClick={clearCategory}
-                    aria-label={`Clear the ${centerLabel.name} filter`}
+                    aria-label={`Clear the ${centerLabel.name} filter, ${formatMoney(centerLabel.cents, currency)}`}
                     className="pointer-events-auto flex h-24 w-24 flex-col items-center justify-center rounded-full px-1 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
                   >
                     <span className="block max-w-full truncate text-[11px] font-bold uppercase tracking-wide text-neutral-500">
@@ -333,9 +333,9 @@ export function InsightsExplorer({
                     </span>
                     <span
                       className="block whitespace-nowrap font-semibold leading-tight tracking-tight tabular-nums text-ink"
-                      style={{ fontSize: coinPillFontSize(formatMoney(centerLabel.cents, currency), 109, 15, 0) }}
+                      style={{ fontSize: coinPillFontSize(formatMoneySymbol(centerLabel.cents, currency), 109, 15, 0) }}
                     >
-                      {formatMoney(centerLabel.cents, currency)}
+                      {formatMoneySymbol(centerLabel.cents, currency)}
                     </span>
                     <span className="block whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-400">
                       {centerLabel.percent}%
@@ -348,9 +348,9 @@ export function InsightsExplorer({
                     </div>
                     <div
                       className="whitespace-nowrap font-semibold leading-tight tracking-tight tabular-nums text-ink"
-                      style={{ fontSize: coinPillFontSize(formatMoney(totalCents, currency), 109, 15, 0) }}
+                      style={{ fontSize: coinPillFontSize(formatMoneySymbol(totalCents, currency), 109, 15, 0) }}
                     >
-                      {formatMoney(totalCents, currency)}
+                      {formatMoneySymbol(totalCents, currency)}
                     </div>
                   </div>
                 )}
