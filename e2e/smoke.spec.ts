@@ -96,7 +96,7 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   const contextB = await authedContext(browser, state.tokenB);
   const pageB = await contextB.newPage();
   await pageB.goto("/dashboard");
-  await expect(pageB.getByRole("heading", { name: "Group invitations" })).toBeVisible();
+  await expect(pageB.getByRole("heading", { name: /Invitations/ })).toBeVisible();
   await expect(pageB.getByText(state.groupName)).toBeVisible();
   await pageB.getByRole("button", { name: "Accept", exact: true }).click();
   // The accept action redirects B to the group page. Wait for that

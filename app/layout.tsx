@@ -21,7 +21,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 
 function Logo({ href }: { href: string }) {
   return (
-    <Link href={href} aria-label="SplitMojo home" className="flex min-h-11 min-w-11 items-center gap-2 text-lg font-bold tracking-tight text-ink md:min-h-0 md:min-w-0">
+    <Link href={href} aria-label="SplitMojo home" className="flex min-h-11 min-w-11 items-center gap-2 rounded-lg text-lg font-bold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0 md:min-w-0">
       <img src="/logo-mark.svg" alt="" className="h-8 w-8 shrink-0" />
       <span className="hidden min-[480px]:inline">SplitMojo</span>
     </Link>
@@ -39,7 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <div className="mx-auto flex max-w-6xl items-center justify-between p-3">
                 <Logo href="/" />
                 <div className="flex items-center gap-2">
-                  <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-semibold text-brand hover:bg-brand-light md:min-h-0">Log in</Link>
+                  <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-semibold text-brand hover:bg-brand-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0">Log in</Link>
                   <Link href="/signup" className={buttonClass()}>Sign up free</Link>
                 </div>
               </div>
@@ -56,7 +56,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   <Link href="/settle" className={buttonClass("secondary")}>Settle up</Link>
                   <DesktopAddMenu />
                   <details className="group relative">
-                    <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center md:min-h-0 md:min-w-0 [&::-webkit-details-marker]:hidden">
+                    <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0 md:min-w-0 [&::-webkit-details-marker]:hidden">
                       <Avatar name={user.name} seed={user.email} />
                     </summary>
                     <div className="absolute right-0 mt-2 w-56 rounded-xl border border-neutral-200 bg-white p-2 shadow-lg">
@@ -64,15 +64,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <div className="text-sm font-semibold">{user.name}{user.isPro ? " · Pro" : ""}</div>
                         <div className="truncate text-xs text-neutral-500">{user.email}</div>
                       </div>
-                      <Link href="/settings" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Settings</Link>
-                      <Link href="/insights" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Insights</Link>
-                      <Link href="/feedback" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Feedback</Link>
+                      <Link href="/settings" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Settings</Link>
+                      <Link href="/insights" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Insights</Link>
+                      <Link href="/feedback" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Feedback</Link>
                       {user.isAdmin && (
-                        <Link href="/admin" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:bg-brand-light md:min-h-0">Admin panel</Link>
+                        <Link href="/admin" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:bg-brand-light md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Admin panel</Link>
                       )}
-                      <Link href="/activity" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0">Activity</Link>
+                      <Link href="/activity" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Activity</Link>
                       <form action={logoutAction}>
-                        <button type="submit" className="flex min-h-11 w-full items-center rounded-lg px-2 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 md:min-h-0">Log out</button>
+                        <button type="submit" className="flex min-h-11 w-full items-center rounded-lg px-2 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Log out</button>
                       </form>
                     </div>
                   </details>

@@ -124,11 +124,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     ),
   ];
   const queue = settleQueue(queueRows, 3);
+  const queueTotal = queueRows.filter((row) => row.netCents !== 0).length;
   const settledFriends = friends.filter((friend) => {
     const breakdown = personScopes.get(friend.id);
     return !breakdown || breakdown.rows.every((row) => row.netCents === 0);
   });
   const isNewUser = expensesRaw.length === 0 && groups.length === 0;
+  // #193: truly empty = nobody to split with yet (pending outgoing
+  // requests count, they are shareable). Only then do the Scan/Add
+  // doors hide and the Start card lead.
+  const isTrulyEmpty = isNewUser && friends.length === 0 && friendReq.outgoing.length === 0;
   const insights = summarizeInsights(myShareEntries(expensesRaw, me.id, cur), "this-month");
   const groupRows = groups.map((group) => ({
     group,
@@ -143,15 +148,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       {flashText(sp.notice, "notice") && <div className="rounded-xl border border-brand/30 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
       {flashText(sp.error, "error") && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
 
-      {invitations.length > 0 && (
-        <Card className="border-brand/30 bg-brand-light/40">
-          <h2 className="mb-2 font-semibold">Group invitations</h2>
+      {(invitations.length > 0 || friendRequests.length > 0) && (
+        <Card className="-mb-4 border-brand/30 bg-brand-light/40 p-3">
+          <h2 className="mb-1 font-semibold">
+            Invitations
+            <span className="ml-2 rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">{invitations.length + friendRequests.length}</span>
+          </h2>
           <div className="divide-y divide-brand/10">
             {invitations.map(({ group, invitedById, invitedByName }) => (
-              <div key={group.id} className="flex flex-wrap items-center gap-2 py-2">
-                <span className="min-w-0 flex-1 basis-48 text-sm">
-                  <strong>{group.name}</strong>{invitedByName ? <> — invited by {invitedByName}</> : null}
+              <div key={group.id} className="py-2">
+                <span className="block break-words text-sm">
+                  Group invitation: <strong>{group.name}</strong>{invitedByName ? <> — invited by {invitedByName}</> : null}
                 </span>
+                <div className="mt-2 flex flex-nowrap items-center gap-2">
                 <form action={acceptGroupInviteForm}>
                   <input type="hidden" name="groupId" value={group.id} />
                   <Button type="submit">Accept</Button>
@@ -161,33 +170,25 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   <Button type="submit" variant="secondary">Decline</Button>
                 </form>
                 {invitedById && (
-                  <form action={blockUserForm}>
+                  <form action={blockUserForm} className="ml-auto">
                     <input type="hidden" name="friendId" value={invitedById} />
-                    <ConfirmButton variant="ghost" className="text-red-600" confirmMessage={`Block ${invitedByName ?? "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
+                    <ConfirmButton variant="ghost" className="px-2 text-red-600" confirmMessage={`Block ${invitedByName ?? "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
                   </form>
                 )}
+                </div>
               </div>
             ))}
-          </div>
-        </Card>
-      )}
 
-      {friendRequests.length > 0 && (
-        <Card className="border-brand/30 bg-brand-light/40">
-          <h2 className="mb-2 font-semibold">
-            Friend requests
-            <span className="ml-2 rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">{friendRequests.length}</span>
-          </h2>
-          <div className="divide-y divide-brand/10">
             {friendRequests.map((requester) => (
-              <div key={requester.id} className="flex flex-wrap items-center gap-2 py-2">
-                <span className="flex min-w-0 flex-1 basis-56 items-center gap-3 text-sm">
+              <div key={requester.id} className="py-2">
+                <span className="flex min-w-0 items-center gap-3 text-sm">
                   <Avatar name={requester.name} seed={requester.email} size="balance" />
                   <span className="min-w-0">
-                    <strong className="block truncate">{requester.name}</strong>
-                    <span className="block break-words text-[13px] text-neutral-500">{requester.email}</span>
+                    <strong className="block break-words">{requester.name} <span className="font-normal text-neutral-500">· friend request</span></strong>
+                    <span className="block break-all text-[13px] text-neutral-500">{requester.email}</span>
                   </span>
                 </span>
+                <div className="mt-2 flex flex-nowrap items-center gap-2">
                 <form action={acceptFriendForm}>
                   <input type="hidden" name="friendId" value={requester.id} />
                   <input type="hidden" name="back" value="/dashboard" />
@@ -198,6 +199,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   <input type="hidden" name="back" value="/dashboard" />
                   <Button type="submit" variant="secondary">Decline</Button>
                 </form>
+                </div>
               </div>
             ))}
           </div>
@@ -215,7 +217,18 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
           {/* One action cluster, two equal doors — scan is one tap
               from the top of the dashboard, no banner card below. */}
-          <ScanActionCluster />
+          {isTrulyEmpty ? (
+            <Card className="p-6">
+              <h2 className="mb-1 text-lg font-semibold">Start with a friend or a group</h2>
+              <p className="mb-4 max-w-md text-sm text-neutral-600">Add a friend by email or create a group, then record your first shared expense.</p>
+              <div className="flex flex-wrap gap-2">
+                <Link href="/friends" className={buttonClass()}>Add a friend</Link>
+                <Link href="/groups" className={buttonClass("secondary")}>Create a group</Link>
+              </div>
+            </Card>
+          ) : (
+            <ScanActionCluster />
+          )}
 
           {queue.length > 0 && (
             <section aria-label="Needs attention">
@@ -227,7 +240,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   const youPay = netCents < 0;
                   return (
                     <SettleRow
-                      key={userId}
+                      key={href}
                       fromName={youPay ? "You" : u.name}
                       fromSeed={youPay ? me.email : u.email}
                       fromAvatarName={youPay ? me.name : undefined}
@@ -245,6 +258,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   );
                 })}
               </div>
+              {queueTotal > queue.length && (
+                <p className="mt-2 px-2 text-[13px] text-neutral-500">
+                  Showing {queue.length} of {queueTotal} — the rest are in Balances below.
+                </p>
+              )}
             </section>
           )}
         </div>
@@ -262,7 +280,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   if (!u) return null;
                   const scopeNote = breakdown.rows
                     .filter((row) => row.netCents !== 0)
-                    .map((row) => `${row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(row.netCents), cur)}`)
+                    .map((row) => `${row.label === "Outside groups" ? "Outside" : row.label.startsWith("In ") ? row.label.slice(3) : row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(row.netCents), cur)}`)
                     .join(" · ");
                   return (
                     <BalanceRow
@@ -288,7 +306,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </section>
           )}
 
-      {isNewUser && (
+      {isNewUser && !isTrulyEmpty && (
         <Card className="p-6">
           <h2 className="mb-1 text-lg font-semibold">Start with a friend or a group</h2>
           <p className="mb-4 max-w-md text-sm text-neutral-600">Add a friend by email or create a group, then record your first shared expense.</p>
@@ -299,21 +317,24 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </Card>
       )}
 
+      {!isTrulyEmpty && (
       <section aria-label="Your groups">
         <div className="mb-1 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Groups</h2>
-          <Link href="/groups" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline md:min-h-0">View all</Link>
+          {groups.length > 0 && (
+            <Link href="/groups" className="inline-flex min-h-11 items-center rounded-lg px-1 text-sm font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0">View all</Link>
+          )}
         </div>
         {groups.length === 0 ? (
           <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">
-            No groups yet. <Link href="/groups" className="font-semibold text-brand hover:underline">Create a group</Link>
+            No groups yet.{!isNewUser && <> <Link href="/groups" className="inline-flex min-h-11 items-center rounded-lg px-1 font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0">Create a group</Link></>}
           </p>
         ) : (
           <>
             {activeGroups.length > 0 && (
               <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
                 {activeGroups.map(({ group, net }) => (
-                  <Link key={group.id} href={`/groups/${group.id}`} className="flex min-h-[52px] items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-neutral-50 md:min-h-12">
+                  <Link key={group.id} href={`/groups/${group.id}`} className="flex min-h-[52px] items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-12">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-light text-sm font-bold text-brand-dark">{group.name.slice(0, 1).toUpperCase()}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-base font-medium">{group.name}</span>
@@ -335,7 +356,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </>
         )}
       </section>
-
+      )}
 
       {/* #137: Insights doorway is mobile-only — at md+ the sidebar
           already links Insights, so a spending card there is an
@@ -346,7 +367,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <Link
           href="/insights"
           aria-label={`Insights: your share this month ${formatMoney(insights.thisMonthTotalCents, cur)}`}
-          className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-white px-4 py-3 transition hover:bg-neutral-50 md:hidden"
+          className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-white px-4 py-3 transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:hidden"
         >
           <span className="min-w-0 flex-1">
             <span className="block text-base font-semibold">Insights</span>
