@@ -10,6 +10,7 @@ import { Avatar } from "@/components/Avatar";
 import { CoinDisc, MiniCoin } from "@/components/Coins";
 import { Button, buttonClass, Card, Input, Label } from "@/components/ui/ui";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { SubmitButton } from "@/components/SubmitButton";
 export const dynamic = "force-dynamic";
 
 export default async function FriendsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
@@ -62,10 +63,10 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
 
       <Card>
         <h2 className="mb-1 text-lg font-semibold">Add a friend</h2>
-        <p className="mb-3 text-sm text-neutral-500">They can split expenses with you after accepting. If they don&rsquo;t have an account yet, the request waits for that email.</p>
+        <p className="mb-3 text-sm text-neutral-500">You can split expenses with them right away, even before they accept. If they don&rsquo;t have an account yet, the request waits for that email.</p>
         <form action={addFriendForm} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="w-full min-w-0 flex-1 sm:min-w-64"><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required placeholder="friend@example.com" /></div>
-          <Button type="submit" className="min-h-12 w-full sm:w-auto md:min-h-11">Send request</Button>
+          <SubmitButton pendingLabel="Sending…" className="min-h-12 w-full sm:w-auto md:min-h-11">Send request</SubmitButton>
         </form>
       </Card>
 
@@ -108,7 +109,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
               <Avatar name={f.email} seed={f.email} size="balance" />
               <div className="min-w-0 flex-1 basis-40">
                 <div className="truncate text-base font-medium">{f.email}</div>
-                <div className="truncate text-[13px] text-neutral-500">awaiting acceptance</div>
+                <div className="truncate text-[13px] text-neutral-500">awaiting acceptance · you can split now</div>
               </div>
               <form action={cancelFriendRequestForm}>
                 <input type="hidden" name="friendId" value={f.id} />
