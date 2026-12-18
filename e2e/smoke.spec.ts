@@ -65,7 +65,7 @@ test.afterAll(() => {
 test("public pages render: home shows the brand, login shows the form", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Split expenses with friends/ })).toBeVisible();
-  await expect(page.getByAltText("SplitMojo logo")).toBeVisible();
+  await expect(page.getByRole("img", { name: "SplitMojo logo" }).first()).toBeVisible();
   await expect(page.getByText("SplitMojo keeps a running tab")).toBeVisible();
 
   await page.goto("/login");
