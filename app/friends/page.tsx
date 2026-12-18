@@ -10,6 +10,7 @@ import { Avatar } from "@/components/Avatar";
 import { CoinDisc, MiniCoin } from "@/components/Coins";
 import { Button, buttonClass, Card, Input, Label } from "@/components/ui/ui";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { SubmitButton } from "@/components/SubmitButton";
 export const dynamic = "force-dynamic";
 
 export default async function FriendsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
@@ -62,10 +63,10 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
 
       <Card>
         <h2 className="mb-1 text-lg font-semibold">Add a friend</h2>
-        <p className="mb-3 text-sm text-neutral-500">They can split expenses with you after accepting. If they don&rsquo;t have an account yet, the request waits for that email.</p>
+        <p className="mb-3 text-sm text-neutral-500">You can split expenses with them right away, even before they accept. If they don&rsquo;t have an account yet, the request waits for that email.</p>
         <form action={addFriendForm} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="w-full min-w-0 flex-1 sm:min-w-64"><Label htmlFor="email">Email address</Label><Input id="email" name="email" type="email" required placeholder="friend@example.com" /></div>
-          <Button type="submit" className="min-h-12 w-full sm:w-auto md:min-h-11">Send request</Button>
+          <SubmitButton pendingLabel="Sending…" className="min-h-12 w-full sm:w-auto md:min-h-11">Send request</SubmitButton>
         </form>
       </Card>
 
@@ -73,12 +74,17 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           <h2 className="px-2 pb-1 pt-2 font-semibold">Friend requests</h2>
           {requests.incoming.map((f) => (
-            <div key={f.id} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-nowrap">
-              <Avatar name={f.name} seed={f.email} size="balance" />
-              <div className="min-w-0 flex-1 basis-40">
-                <div className="truncate text-base font-medium">{f.name}</div>
-                <div className="truncate text-[13px] text-neutral-500">{f.email} wants to split expenses with you</div>
+            <div key={f.id} className="flex min-h-[52px] flex-col gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-row md:items-center md:gap-x-3">
+              {/* Mobile: identity full first row, actions together on
+                  row two (#200). md:contents restores the desktop line. */}
+              <div className="flex min-w-0 items-center gap-3 md:contents">
+                <Avatar name={f.name} seed={f.email} size="balance" />
+                <div className="min-w-0 flex-1 basis-40">
+                  <div className="truncate text-base font-medium">{f.name}</div>
+                  <div className="truncate text-[13px] text-neutral-500">{f.email} wants to split expenses with you</div>
+                </div>
               </div>
+              <div className="flex flex-nowrap items-center gap-1 [&>*]:shrink-0 md:contents">
               <form action={acceptFriendForm}>
                 <input type="hidden" name="friendId" value={f.id} />
                 <Button type="submit" className="min-h-11 px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs">Accept</Button>
@@ -91,6 +97,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                 <input type="hidden" name="friendId" value={f.id} />
                 <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Block ${f.name}? They won't be able to send you friend requests or be added to your groups. You can unblock them later from this page.`}>Block</ConfirmButton>
               </form>
+              </div>
             </div>
           ))}
         </Card>
@@ -108,7 +115,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
               <Avatar name={f.email} seed={f.email} size="balance" />
               <div className="min-w-0 flex-1 basis-40">
                 <div className="truncate text-base font-medium">{f.email}</div>
-                <div className="truncate text-[13px] text-neutral-500">awaiting acceptance</div>
+                <div className="truncate text-[13px] text-neutral-500">awaiting acceptance · you can split now</div>
               </div>
               <form action={cancelFriendRequestForm}>
                 <input type="hidden" name="friendId" value={f.id} />
@@ -128,6 +135,15 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           {[...friends].sort((a, b) => Math.abs(nets.get(b.id) ?? 0) - Math.abs(nets.get(a.id) ?? 0)).map((f) => {
             const net = nets.get(f.id) ?? 0;
+            // Scope honesty (#196): a bare cross-scope total reads as a
+            // direct debt. When any group scope is nonzero, name each
+            // nonzero scope dashboard-style; pure outside stays bare.
+            const scopeRows = (breakdowns.get(f.id)?.rows ?? []).filter((row) => row.netCents !== 0);
+            const scopeNote = scopeRows.some((row) => row.key !== "outside")
+              ? scopeRows
+                  .map((row) => `${row.label === "Outside groups" ? "Outside" : row.label.startsWith("In ") ? row.label.slice(3) : row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(row.netCents), cur)}`)
+                  .join(" · ")
+              : null;
             // Deterministic two-line mobile row (ux-audit #66): coin +
             // identity + balance, then actions together — wrap points
             // never depend on email length. Desktop: one flex line.
@@ -141,7 +157,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                     link — name + email name it, balance sits beside. */}
                 <Link
                   href={`/friends/${f.id}`}
-                  aria-label={net === 0 ? `${f.name}: settled up` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}` : `You owe ${f.name} ${formatMoney(-net, cur)}`}
+                  aria-label={`${net === 0 ? `${f.name}: settled up` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}` : `You owe ${f.name} ${formatMoney(-net, cur)}`}${scopeNote ? `. By scope: ${scopeNote}. Scopes settle separately.` : ""}${f.isPlaceholder ? ". Invited, not signed up yet." : ""}`}
                   className="flex min-h-11 min-w-0 items-center gap-3 rounded-lg hover:text-brand md:flex-1 md:basis-40"
                 >
                   <span aria-hidden="true" className="shrink-0">
@@ -153,7 +169,10 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-base font-medium">{f.name}</span>
-                    <span className="block truncate text-[13px] text-neutral-500">{f.email}{f.isPlaceholder ? " · invited, not signed up yet" : ""}</span>
+                    {/* Email truncates first; the invited marker is
+                        shrink-0 so it can never truncate away (#199). */}
+                    <span className="flex min-w-0 text-[13px] text-neutral-500"><span className="min-w-0 truncate">{f.email}</span>{f.isPlaceholder && <span className="shrink-0 whitespace-nowrap">&nbsp;· invited</span>}</span>
+                    {scopeNote && <span className="block break-words text-[13px] tabular-nums text-neutral-500">{scopeNote}</span>}
                   </span>
                 </Link>
                 <span className="shrink-0 text-right">
@@ -161,19 +180,26 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                     {net === 0 ? "settled up" : formatMoneySymbol(Math.abs(net), cur)}
                   </span>
                   {net !== 0 && <span className="block text-[13px] text-neutral-500">{net > 0 ? "owes you" : "you owe"}</span>}
-                  {net === 0 && breakdowns.get(f.id)?.rows.some((row) => row.netCents !== 0) && (
+                  {net === 0 && scopeRows.length > 0 && !scopeNote && (
                     <span className="block text-[13px] text-neutral-500">scopes offset</span>
                   )}
                 </span>
-                <div className="col-span-2 flex flex-nowrap items-center gap-1 pl-[3.625rem] [&>*]:shrink-0 md:contents">
-                <Link href={`/expenses/new?friend=${f.id}`} className={buttonClass("secondary", "min-h-11 whitespace-nowrap px-3 text-sm md:min-h-0 md:py-1.5 md:text-xs")}>+ Expense</Link>
+                {/* Settle leads when any scope is nonzero (#197) — the
+                    ritual makes scope choice explicit, never silently
+                    settling the cross-scope total. No mobile indent:
+                    four 44px actions must fit one 390px line. */}
+                <div className="col-span-2 flex flex-nowrap items-center gap-0.5 [&>*]:shrink-0 md:contents">
+                {scopeRows.length > 0 && (
+                  <Link href={`/settle?person=${f.id}&back=/friends`} className={buttonClass("primary", "min-h-11 whitespace-nowrap px-2 text-[13px] md:min-h-0 md:px-3 md:py-1.5 md:text-xs")}>Settle</Link>
+                )}
+                <Link href={`/expenses/new?friend=${f.id}`} className={buttonClass("secondary", "min-h-11 whitespace-nowrap px-2 text-[13px] md:min-h-0 md:px-3 md:py-1.5 md:text-xs")}>+ Expense</Link>
                 <form action={removeFriendForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Remove ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Your expenses, history, and balance stay as they are — nothing is settled or deleted — but ${f.name} leaves your friends list, and you can't split new expenses until you re-add them and they accept.`}>Remove</ConfirmButton>
+                  <ConfirmButton variant="ghost" className="min-h-11 px-1.5 text-[13px] text-neutral-600 hover:text-red-600 md:min-h-0 md:px-2 md:py-1.5 md:text-xs" confirmMessage={`Remove ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Your expenses, history, and balance stay as they are — nothing is settled or deleted — but ${f.name} leaves your friends list, and you can't split new expenses until you re-add them and they accept.`}>Remove</ConfirmButton>
                 </form>
                 <form action={blockUserForm}>
                   <input type="hidden" name="friendId" value={f.id} />
-                  <ConfirmButton variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs" confirmMessage={`Block ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Blocking ends the friendship and stops them re-adding you. Your expenses, history, and balance stay as they are — nothing is settled or deleted. You can unblock them later from this page.`}>Block</ConfirmButton>
+                  <ConfirmButton variant="ghost" className="min-h-11 px-1.5 text-[13px] text-neutral-600 hover:text-red-600 md:min-h-0 md:px-2 md:py-1.5 md:text-xs" confirmMessage={`Block ${f.name}? ${net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}. ` : net < 0 ? `You owe ${f.name} ${formatMoney(-net, cur)}. ` : "You're settled up. "}Blocking ends the friendship and stops them re-adding you. Your expenses, history, and balance stay as they are — nothing is settled or deleted. You can unblock them later from this page.`}>Block</ConfirmButton>
                 </form>
                 </div>
               </div>
