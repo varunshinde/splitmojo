@@ -282,7 +282,7 @@ export function SettleRitual({
           className={clsx("h-14 text-center text-2xl font-semibold tabular-nums md:h-14", directionClass)}
         />
         {!check.ok ? (
-          <p id="settle-amount-error" role="alert" className="mt-1.5 text-center text-sm text-red-600">
+          <p id="settle-amount-error" role="alert" className="mt-1.5 text-center text-sm text-red-700">
             {check.error}
           </p>
         ) : (

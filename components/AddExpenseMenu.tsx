@@ -97,7 +97,7 @@ export function MobileAddTab() {
         <span className="flex h-full flex-col items-center justify-end gap-1 pb-2">
           <span
             className={clsx(
-              "-mt-6 flex h-12 w-12 items-center justify-center rounded-full text-white shadow-md ring-4 ring-white transition duration-150 active:scale-95",
+              "-mt-6 flex h-12 w-12 items-center justify-center rounded-full text-onbrand shadow-md ring-4 ring-white transition duration-150 active:scale-95",
               active || open ? "bg-brand-dark" : "bg-brand",
             )}
           >
@@ -115,13 +115,13 @@ export function MobileAddTab() {
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-neutral-200" aria-hidden="true" />
             <div className="space-y-2">
               <ScanReceiptButton
-                className="flex min-h-[64px] w-full items-center gap-3 rounded-2xl bg-brand px-4 py-3 text-left text-white transition duration-150 active:scale-[0.99]"
+                className="flex min-h-[64px] w-full items-center gap-3 rounded-2xl bg-brand px-4 py-3 text-left text-onbrand transition duration-150 active:scale-[0.99]"
                 onBeforeOpen={() => setOpen(false)}
               >
                 <CameraIcon className="h-7 w-7 shrink-0" />
                 <span>
                   <span className="block font-semibold">Scan receipt</span>
-                  <span className="block text-sm text-white/80">Snap the bill — we read the total and items</span>
+                  <span className="block text-sm text-onbrand/80">Snap the bill — we read the total and items</span>
                 </span>
               </ScanReceiptButton>
               <Link

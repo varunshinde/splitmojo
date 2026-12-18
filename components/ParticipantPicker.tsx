@@ -273,7 +273,7 @@ export function ParticipantPicker({
                           aria-hidden="true"
                           className={clsx(
                             "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border",
-                            isSelected ? "border-brand bg-brand text-white" : "border-neutral-300 bg-white text-transparent",
+                            isSelected ? "border-brand bg-brand text-onbrand" : "border-neutral-300 bg-white text-transparent",
                           )}
                         >
                           <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -300,7 +300,7 @@ export function ParticipantPicker({
                 <button
                   type="button"
                   onClick={() => close(true)}
-                  className="min-h-12 w-full rounded-xl bg-brand px-5 font-semibold text-white transition hover:bg-brand-dark active:scale-[0.99] md:ml-auto md:block md:min-h-10 md:w-auto"
+                  className="min-h-12 w-full rounded-xl bg-brand px-5 font-semibold text-onbrand transition hover:bg-brand-dark active:scale-[0.99] md:ml-auto md:block md:min-h-10 md:w-auto"
                 >
                   Done{selected.length ? ` (${selected.length})` : ""}
                 </button>

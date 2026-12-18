@@ -11,6 +11,7 @@ import { changePasswordAction, revokeTrustedDeviceAction } from "../auth-actions
 import { Avatar } from "@/components/Avatar";
 import { Button, Card, Input, Label, selectClass } from "@/components/ui/ui";
 import { CurrencySelect } from "@/components/CurrencySelect";
+import { ThemeToggle } from "@/components/ThemeToggle";
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ notice?: string; error?: string }> }) {
@@ -34,7 +35,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <div className="mb-3 flex items-center gap-3">
           <Avatar name={me.name} seed={me.email} size="lg" />
           <div>
-            <div className="text-lg font-semibold">{me.name}{me.isPro ? <span className="ml-2 rounded bg-brand px-1.5 py-0.5 text-xs font-bold text-white">PRO</span> : null}</div>
+            <div className="text-lg font-semibold">{me.name}{me.isPro ? <span className="ml-2 rounded bg-brand px-1.5 py-0.5 text-xs font-bold text-onbrand">PRO</span> : null}</div>
             <div className="break-all text-sm text-neutral-500">{me.email}</div>
           </div>
         </div>
@@ -51,6 +52,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Receipt storage used: {(Number(me.receiptStorageUsedBytes) / (1024 * 1024)).toFixed(1)} MB of {(Number(me.receiptStorageQuotaBytes) / (1024 * 1024 * 1024)).toFixed(0)} GB
         </div>
         <a className="mt-2 inline-flex min-h-11 items-center font-semibold text-brand hover:underline md:min-h-0" href="/api/export">Export all my data (JSON)</a>
+      </Card>
+
+      <Card>
+        <h2 className="mb-1 text-lg font-semibold">Appearance</h2>
+        <p className="mb-3 text-sm text-neutral-500">Light, dark, or follow your device. Applies right away on this device.</p>
+        <ThemeToggle />
       </Card>
 
       <Card>
@@ -89,7 +96,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 </div>
                 <form action={revokeTrustedDeviceAction} className="shrink-0">
                   <input type="hidden" name="deviceId" value={d.id} />
-                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
+                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-700 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
                 </form>
               </div>
             ))}
@@ -115,7 +122,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 <span className="min-w-0 flex-1 break-words text-sm">{s.percentage}% — {s.group ? `group ${s.group.name}` : s.otherUser ? `with ${s.otherUser.name}` : "global"}</span>
                 <form action={removeDefaultSplitForm} className="shrink-0">
                   <input type="hidden" name="defaultSplitId" value={s.id} />
-                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-600 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
+                  <Button type="submit" variant="ghost" className="min-h-11 px-2 text-sm text-neutral-600 hover:text-red-700 md:min-h-0 md:py-1.5 md:text-xs">Remove</Button>
                 </form>
               </div>
             ))}
@@ -133,7 +140,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <p className="mb-2 text-sm text-neutral-500">Permanently deletes your login, sessions, and trusted devices, and anonymizes your profile. Expenses you shared stay in other people&rsquo;s ledgers under the name &ldquo;Deleted user&rdquo; — their balances would break otherwise. This cannot be undone.</p>
         <form action={deleteAccountAction} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
           <div className="w-full sm:w-auto"><Label>Confirm with your password</Label><Input name="current_password" type="password" required autoComplete="current-password" className="w-full sm:w-64" /></div>
-          <Button type="submit" className="bg-red-600 text-white hover:bg-red-700">Delete my account</Button>
+          <Button type="submit" className="bg-red-600 text-onbrand hover:bg-red-700">Delete my account</Button>
         </form>
       </Card>
     </div>

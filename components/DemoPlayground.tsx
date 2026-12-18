@@ -163,7 +163,7 @@ export function DemoPlayground() {
   }
 
   const tabBtn = (t: Tab) =>
-    `inline-flex min-h-11 items-center rounded-full px-3.5 py-1.5 text-sm font-semibold transition md:min-h-0 ${tab === t ? "bg-brand text-white" : "bg-app text-neutral-600 hover:bg-brand-light hover:text-brand-dark"}`;
+    `inline-flex min-h-11 items-center rounded-full px-3.5 py-1.5 text-sm font-semibold transition md:min-h-0 ${tab === t ? "bg-brand text-onbrand" : "bg-app text-neutral-600 hover:bg-brand-light hover:text-brand-dark"}`;
 
   return (
     <div className="overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-xl">
@@ -190,7 +190,7 @@ export function DemoPlayground() {
           <button key={t} type="button" aria-pressed={tab === t} className={tabBtn(t)} onClick={() => setTab(t)}>
             {t}
             {t === "Settle up" && suggestions.length > 0 && (
-              <span className="ml-1.5 rounded-full bg-owe px-1.5 py-0.5 text-[0.65rem] font-bold text-white">{suggestions.length}</span>
+              <span className="ml-1.5 rounded-full bg-owe px-1.5 py-0.5 text-[0.65rem] font-bold text-onbrand">{suggestions.length}</span>
             )}
           </button>
         ))}
@@ -216,14 +216,14 @@ export function DemoPlayground() {
                 <span className="text-neutral-500">Split between</span>
                 <span className="flex flex-wrap gap-1.5">
                   {PEOPLE.map((p) => (
-                    <button key={p.id} type="button" aria-pressed={among.includes(p.id)} onClick={() => toggleAmong(p.id)} className={`inline-flex min-h-11 items-center rounded-full px-3 py-1 text-xs font-semibold md:min-h-0 md:px-2.5 ${among.includes(p.id) ? "bg-brand text-white" : "bg-white text-neutral-500 ring-1 ring-neutral-300"}`}>
+                    <button key={p.id} type="button" aria-pressed={among.includes(p.id)} onClick={() => toggleAmong(p.id)} className={`inline-flex min-h-11 items-center rounded-full px-3 py-1 text-xs font-semibold md:min-h-0 md:px-2.5 ${among.includes(p.id) ? "bg-brand text-onbrand" : "bg-white text-neutral-500 ring-1 ring-neutral-300"}`}>
                       {p.name}
                     </button>
                   ))}
                 </span>
-                <button type="submit" className="ml-auto inline-flex min-h-11 items-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark md:min-h-0">Add expense</button>
+                <button type="submit" className="ml-auto inline-flex min-h-11 items-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-onbrand hover:bg-brand-dark md:min-h-0">Add expense</button>
               </div>
-              {formError && <p className="text-sm text-red-600">{formError}</p>}
+              {formError && <p className="text-sm text-red-700">{formError}</p>}
             </form>
 
             <ul className="divide-y divide-neutral-100">
@@ -275,7 +275,7 @@ export function DemoPlayground() {
                 <div className="text-sm font-semibold">{nameOf(pending.from)} recorded a payment of {fmt(pending.cents)} to {nameOf(pending.to)}</div>
                 <p className="mt-0.5 text-sm text-neutral-600">In SplitMojo a settlement only counts once the other side confirms it — nobody can rewrite the ledger alone. Confirm it as {nameOf(pending.to)}:</p>
                 <div className="mt-3 flex gap-2">
-                  <button type="button" onClick={() => { setConfirmed((prev) => [...prev, pending]); setPending(null); }} className="inline-flex min-h-11 items-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark md:min-h-0">Confirm as {nameOf(pending.to)}</button>
+                  <button type="button" onClick={() => { setConfirmed((prev) => [...prev, pending]); setPending(null); }} className="inline-flex min-h-11 items-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-onbrand hover:bg-brand-dark md:min-h-0">Confirm as {nameOf(pending.to)}</button>
                   <button type="button" onClick={() => setPending(null)} className="inline-flex min-h-11 items-center rounded-lg bg-white px-4 py-2 text-sm font-semibold text-neutral-600 ring-1 ring-neutral-300 hover:bg-app md:min-h-0">Reject</button>
                 </div>
               </div>
@@ -284,7 +284,7 @@ export function DemoPlayground() {
               <div key={`${s.from}-${s.to}-${s.cents}`} className="flex flex-wrap items-center gap-3 rounded-2xl bg-app px-4 py-3">
                 <span className="flex items-center gap-2 text-sm"><Avatar name={nameOf(s.from)} seed={s.from} /> <strong>{nameOf(s.from)}</strong> pays <strong>{nameOf(s.to)}</strong></span>
                 <span className="text-sm font-bold text-owe">{fmt(s.cents)}</span>
-                <button type="button" disabled={!!pending} onClick={() => setPending(s)} className="ml-auto inline-flex min-h-11 items-center rounded-lg bg-owe px-4 py-2 text-sm font-semibold text-white hover:bg-owe-dark disabled:cursor-not-allowed disabled:opacity-40 md:min-h-0">
+                <button type="button" disabled={!!pending} onClick={() => setPending(s)} className="ml-auto inline-flex min-h-11 items-center rounded-lg bg-owe px-4 py-2 text-sm font-semibold text-onbrand hover:bg-owe-dark disabled:cursor-not-allowed disabled:opacity-40 md:min-h-0">
                   Record payment
                 </button>
               </div>

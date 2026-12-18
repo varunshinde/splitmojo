@@ -14,7 +14,7 @@ export const COIN_TEAL = "#1CC29F";
 export const COIN_ORANGE = "#FF652F";
 export const COIN_INK = "#2E2E2E";
 export const COIN_GRAY = "#9CA3AF";
-const SETTLED_GRAY = "#D4D4D4";
+const SETTLED_GRAY = "var(--color-neutral-300)"; // #D4D4D4 in light; follows surface in dark (#155)
 
 /**
  * The S-curve disc at a teal area fraction (null = settled gray coin
@@ -54,7 +54,7 @@ export function CoinDisc({
           <g clipPath={`url(#${clipId})`}>
             <path d={geometry.orangePath} fill={COIN_ORANGE} />
             {geometry.dividerPath && (
-              <path d={geometry.dividerPath} fill="none" stroke="#FFFFFF" strokeWidth="3.2" />
+              <path d={geometry.dividerPath} fill="none" stroke="var(--color-white)" strokeWidth="3.2" />
             )}
           </g>
         )}
@@ -62,7 +62,7 @@ export function CoinDisc({
           <path
             d="M 32 4 C 46 18 18 25 32 32 C 46 39 18 46 32 60"
             fill="none"
-            stroke="#FFFFFF"
+            stroke="var(--color-white)"
             strokeWidth="3.2"
           />
         )}
@@ -129,7 +129,7 @@ export function SegmentedCoin({
             <path
               d="M 32 4 C 46 18 18 25 32 32 C 46 39 18 46 32 60"
               fill="none"
-              stroke="#FFFFFF"
+              stroke="var(--color-white)"
               strokeWidth="3.2"
             />
           </>
@@ -140,7 +140,7 @@ export function SegmentedCoin({
               d={slicePath(slice.start, slice.end)}
               fill={slice.fill}
               fillOpacity={slice.opacity}
-              stroke="#FFFFFF"
+              stroke="var(--color-white)"
               strokeWidth={slices.length > 1 ? 1.6 : 0}
             />
           ))

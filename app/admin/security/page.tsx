@@ -57,7 +57,7 @@ export default async function AdminSecurityPage() {
         </Card>
         <Card className="p-4">
           <div className="text-xs font-medium uppercase tracking-wide text-neutral-500">Logins failed (24h)</div>
-          <div className={`mt-1 text-2xl font-bold ${fail24h > 0 ? "text-red-600" : "text-ink"}`}>{fail24h}</div>
+          <div className={`mt-1 text-2xl font-bold ${fail24h > 0 ? "text-red-700" : "text-ink"}`}>{fail24h}</div>
         </Card>
         <Card className="p-4">
           <div className="text-xs font-medium uppercase tracking-wide text-neutral-500">Pending sign-in codes</div>
@@ -80,7 +80,7 @@ export default async function AdminSecurityPage() {
             {topEmails.map((t) => (
               <li key={t.email} className="flex items-center justify-between">
                 <span className="truncate text-neutral-700">{t.email}</span>
-                <span className={t._count._all >= 20 ? "font-semibold text-red-600" : "text-neutral-600"}>{t._count._all}</span>
+                <span className={t._count._all >= 20 ? "font-semibold text-red-700" : "text-neutral-600"}>{t._count._all}</span>
               </li>
             ))}
             {topEmails.length === 0 && <li className="text-neutral-500">No failed logins this week.</li>}
@@ -93,7 +93,7 @@ export default async function AdminSecurityPage() {
             {topIps.map((t) => (
               <li key={t.ip} className="flex items-center justify-between">
                 <span className="font-mono text-xs text-neutral-700">{t.ip}</span>
-                <span className={t._count._all >= 20 ? "font-semibold text-red-600" : "text-neutral-600"}>{t._count._all}</span>
+                <span className={t._count._all >= 20 ? "font-semibold text-red-700" : "text-neutral-600"}>{t._count._all}</span>
               </li>
             ))}
             {topIps.length === 0 && <li className="text-neutral-500">No failed logins this week.</li>}

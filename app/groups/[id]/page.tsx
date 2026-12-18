@@ -82,7 +82,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             {myMembership.invitedById && (
               <form action={blockUserForm}>
                 <input type="hidden" name="friendId" value={myMembership.invitedById} />
-                <ConfirmButton variant="ghost" className="text-red-600" confirmMessage={`Block ${inviter ? inviter.name : "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
+                <ConfirmButton variant="ghost" className="text-red-700" confirmMessage={`Block ${inviter ? inviter.name : "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
               </form>
             )}
           </div>
@@ -220,7 +220,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             key={t.key}
             href={`/groups/${id}?tab=${t.key}`}
             aria-current={tab === t.key ? "page" : undefined}
-            className={`flex min-h-11 items-center justify-center rounded-lg px-2 text-sm font-semibold transition md:min-h-10 ${tab === t.key ? "bg-white text-ink shadow-sm" : "text-neutral-600 hover:text-ink"}`}
+            className={`flex min-h-11 items-center justify-center rounded-lg px-2 text-sm font-semibold transition md:min-h-10 ${tab === t.key ? "bg-raised text-ink shadow-sm" : "text-neutral-600 hover:text-ink"}`}
           >
             {t.label}
           </Link>
@@ -260,7 +260,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       {!e.voidedAt ? (
                         <form action={deleteExpenseForm}>
                           <input type="hidden" name="expenseId" value={e.id} />
-                          <ConfirmButton variant="ghost" className="min-h-11 px-0 font-medium text-red-600 hover:underline md:min-h-0 md:py-1" confirmMessage={`Void "${e.description}" (${formatMoney(e.amountInCents, e.currency)}, paid by ${e.paidById === me.id ? "you" : e.paidBy.name})? It stops counting toward everyone's balances in ${group.name}.${e.receiptId ? " Its receipt file is removed for good and does not come back if restored." : ""} You or the payer can restore it later.`}>Void</ConfirmButton>
+                          <ConfirmButton variant="ghost" className="min-h-11 px-0 font-medium text-red-700 hover:underline md:min-h-0 md:py-1" confirmMessage={`Void "${e.description}" (${formatMoney(e.amountInCents, e.currency)}, paid by ${e.paidById === me.id ? "you" : e.paidBy.name})? It stops counting toward everyone's balances in ${group.name}.${e.receiptId ? " Its receipt file is removed for good and does not come back if restored." : ""} You or the payer can restore it later.`}>Void</ConfirmButton>
                         </form>
                       ) : e.paidById === me.id || e.voidedById === me.id ? (
                         <form action={restoreExpenseForm}>
@@ -496,9 +496,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       <input type="hidden" name="settlementId" value={s.id} />
                       <input type="hidden" name="back" value={`/groups/${id}?tab=balances`} />
                       {s.status === "PENDING" ? (
-                        <ConfirmButton variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600" confirmMessage={`Cancel this entry? ${s.fromUserId === me.id ? "You" : s.fromUser.name} paid ${s.toUserId === me.id ? "you" : s.toUser.name} ${formatMoney(s.amountInCents, s.currency)}. It won't count toward balances, this can't be undone, and you'd need to record it again.`}>Cancel entry</ConfirmButton>
+                        <ConfirmButton variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-700" confirmMessage={`Cancel this entry? ${s.fromUserId === me.id ? "You" : s.fromUser.name} paid ${s.toUserId === me.id ? "you" : s.toUser.name} ${formatMoney(s.amountInCents, s.currency)}. It won't count toward balances, this can't be undone, and you'd need to record it again.`}>Cancel entry</ConfirmButton>
                       ) : (
-                        <Button type="submit" variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-600">Request void</Button>
+                        <ConfirmButton variant="ghost" className="whitespace-nowrap px-2.5 py-1 text-xs text-neutral-600 hover:text-red-700" confirmMessage={`Ask ${s.fromUserId === me.id ? s.toUser.name : s.fromUser.name} to void this settlement? ${s.fromUserId === me.id ? "You" : s.fromUser.name} paid ${s.toUserId === me.id ? "you" : s.toUser.name} ${formatMoney(s.amountInCents, s.currency)}. It keeps counting until they agree, and you can withdraw the request.`}>Request void</ConfirmButton>
                       )}
                     </form>
                   )}
@@ -507,12 +507,12 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                       <form action={confirmVoidSettlementForm}>
                         <input type="hidden" name="settlementId" value={s.id} />
                         <input type="hidden" name="back" value={`/groups/${id}?tab=balances`} />
-                        <Button type="submit" className="px-2.5 py-1 text-xs">Agree to void</Button>
+                        <Button type="submit" className="whitespace-nowrap px-2.5 py-1 text-xs">Agree to void</Button>
                       </form>
                       <form action={rejectVoidSettlementForm}>
                         <input type="hidden" name="settlementId" value={s.id} />
                         <input type="hidden" name="back" value={`/groups/${id}?tab=balances`} />
-                        <Button type="submit" variant="secondary" className="px-2.5 py-1 text-xs">Keep it</Button>
+                        <Button type="submit" variant="secondary" className="whitespace-nowrap px-2.5 py-1 text-xs">Keep it</Button>
                       </form>
                     </>
                   )}
@@ -568,7 +568,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             <p className="mb-3 text-sm text-neutral-500">You&rsquo;ll stop seeing new expenses here. Expenses you&rsquo;re already part of stay as history, and your balance here does not go away by leaving.</p>
             <form action={leaveGroupForm}>
               <input type="hidden" name="groupId" value={id} />
-              <ConfirmButton variant="secondary" className="text-red-600" confirmMessage={`Leave ${group.name}? ${myBalance < 0 ? `You owe ${formatMoney(-myBalance, group.baseCurrency)} here — leaving does not erase that. ` : myBalance > 0 ? `You're owed ${formatMoney(myBalance, group.baseCurrency)} here — leaving does not settle that. ` : "You're settled up here. "}Your past expenses stay as history, and rejoining needs a new invitation.`}>Leave group</ConfirmButton>
+              <ConfirmButton variant="secondary" className="text-red-700" confirmMessage={`Leave ${group.name}? ${myBalance < 0 ? `You owe ${formatMoney(-myBalance, group.baseCurrency)} here — leaving does not erase that. ` : myBalance > 0 ? `You're owed ${formatMoney(myBalance, group.baseCurrency)} here — leaving does not settle that. ` : "You're settled up here. "}Your past expenses stay as history, and rejoining needs a new invitation.`}>Leave group</ConfirmButton>
             </form>
           </Card>
         </div>

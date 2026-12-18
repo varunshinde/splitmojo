@@ -153,7 +153,7 @@ export function ScannedItems({
                   type="button"
                   onClick={() => onItemsChange(items.filter((i) => i.key !== item.key))}
                   aria-label={`Remove ${item.description || "item"}`}
-                  className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition duration-150 hover:bg-red-50 hover:text-red-600 active:scale-95 md:min-h-9 md:min-w-9"
+                  className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition duration-150 hover:bg-red-50 hover:text-red-700 active:scale-95 md:min-h-9 md:min-w-9"
                 >
                   <svg fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
                     <path d="M6 6l12 12M18 6L6 18" />
@@ -167,7 +167,7 @@ export function ScannedItems({
                   onClick={() => updateItem(item.key, { assignedIds: [] })}
                   className={clsx(
                     "inline-flex min-h-9 items-center rounded-full px-3 text-xs font-semibold transition duration-150 active:scale-95",
-                    assigned.length === 0 ? "bg-brand text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200",
+                    assigned.length === 0 ? "bg-brand text-onbrand" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200",
                   )}
                 >
                   Everyone
@@ -182,7 +182,7 @@ export function ScannedItems({
                       onClick={() => toggleAssignee(item, person.id)}
                       className={clsx(
                         "inline-flex min-h-9 items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-xs font-semibold transition duration-150 active:scale-95",
-                        active ? "bg-brand text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200",
+                        active ? "bg-brand text-onbrand" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200",
                       )}
                     >
                       <Avatar name={person.name} seed={person.email} size="sm" />

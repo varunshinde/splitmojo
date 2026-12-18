@@ -48,20 +48,20 @@ export function ScanActionCluster({
       <ScanReceiptButton
         destination={scanDestination}
         ariaLabel={scanAriaLabel ?? scanLabel}
-        className={`${doorClass} bg-brand text-white shadow-[0_10px_24px_rgba(28,194,159,0.35)] hover:bg-brand-dark`}
+        className={`${doorClass} bg-brand text-onbrand shadow-[0_10px_24px_rgba(28,194,159,0.35)] hover:bg-brand-dark`}
       >
         <CameraIcon className="h-6 w-6" />
         <span className="w-full truncate text-[15px] font-bold leading-tight">{scanLabel}</span>
-        <span className="w-full truncate text-xs text-white/85">{scanSublabel}</span>
+        <span className="w-full truncate text-xs text-onbrand/85">{scanSublabel}</span>
       </ScanReceiptButton>
       <Link
         href={addHref}
         aria-label={addAriaLabel ?? addLabel}
-        className={`${doorClass} bg-ink text-white hover:opacity-90`}
+        className={`${doorClass} bg-panel text-onbrand hover:opacity-90`}
       >
         <PlusIcon />
         <span className="w-full truncate text-[15px] font-bold leading-tight">{addLabel}</span>
-        <span className="w-full truncate text-xs text-white/75">{addSublabel}</span>
+        <span className="w-full truncate text-xs text-onbrand/75">{addSublabel}</span>
       </Link>
     </div>
   );

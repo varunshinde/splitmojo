@@ -425,7 +425,7 @@ export function GlobalSearch() {
               )}
 
               {error && !loading && (
-                <p className="px-4 py-4 text-sm text-red-600" role="alert">
+                <p className="px-4 py-4 text-sm text-red-700" role="alert">
                   Search didn&rsquo;t work just now. Check your connection and try again.
                 </p>
               )}

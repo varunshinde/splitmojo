@@ -212,7 +212,7 @@ export function AddExpenseForm({
               <p className="mt-1 font-medium text-owe">Heads up: the photo only attaches when you are the payer.</p>
             )}
           </div>
-          <button type="button" onClick={removeScan} className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-semibold text-neutral-500 transition duration-150 hover:bg-white hover:text-red-600 active:scale-95 md:min-h-0">
+          <button type="button" onClick={removeScan} className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-semibold text-neutral-500 transition duration-150 hover:bg-white hover:text-red-700 active:scale-95 md:min-h-0">
             Remove
           </button>
         </div>
@@ -230,8 +230,8 @@ export function AddExpenseForm({
       <div>
         <Label>Expense for</Label>
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1" role="group" aria-label="Expense context">
-          <button type="button" aria-pressed={context === "friends"} onClick={() => setContext("friends")} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "friends" ? "bg-white text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>Friends</button>
-          <button type="button" aria-pressed={context === "group"} onClick={() => setContext("group")} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "group" ? "bg-white text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>A group</button>
+          <button type="button" aria-pressed={context === "friends"} onClick={() => setContext("friends")} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "friends" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>Friends</button>
+          <button type="button" aria-pressed={context === "group"} onClick={() => setContext("group")} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "group" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>A group</button>
         </div>
         {context === "group" && (
           groups.length === 0 ? (

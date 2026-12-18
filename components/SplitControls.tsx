@@ -37,7 +37,7 @@ export function SplitModePicker({
             onClick={() => onChange(option.value)}
             className={clsx(
               "min-h-11 rounded-lg px-2 text-sm font-semibold transition active:scale-[0.98] md:min-h-9",
-              mode === option.value ? "bg-white text-ink shadow-sm" : "text-neutral-500 hover:text-ink",
+              mode === option.value ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink",
             )}
           >
             {option.label}

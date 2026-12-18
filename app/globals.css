@@ -5,7 +5,19 @@
    - Owe orange  #FF652F  "you owe" amounts and settle-up accents
    - Ink         #2E2E2E  primary text on white cards
    - App bg      #F7F7F7  light gray behind white cards
-*/
+
+   Dark mode (#155) is a token remap, not a second stylesheet: every
+   utility in the app resolves through these CSS variables (Tailwind
+   v4), so html.dark redefines the surface/text/tint tokens and the
+   whole app flips. Brand/owe FILLS never change (the Split Coin and
+   primary buttons stay exact); only surfaces, text and tints move.
+   Tokens that exist so the flip cannot break fixed-dark moments:
+   - onbrand: always white — text/icons on brand, owe, red or panel
+     fills (text-white would flip dark with the surface token).
+   - panel: always dark — landing/AuthShell/toast/scan-door panels
+     that are brand moments in both themes (bg-ink would flip light).
+   - raised: segmented-control active segment — white in light,
+     lighter than its track in dark. */
 @theme {
   --color-brand: #1cc29f;
   --color-brand-dark: #14a585;
@@ -14,6 +26,9 @@
   --color-owe-dark: #e04e1d;
   --color-ink: #2e2e2e;
   --color-app: #f7f7f7;
+  --color-onbrand: #ffffff;
+  --color-panel: #2e2e2e;
+  --color-raised: #ffffff;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
@@ -21,4 +36,59 @@ body {
   background: var(--color-app);
   color: var(--color-ink);
   font-family: var(--font-sans);
+}
+
+/* Near-black blue-gray (owner-approved mockups, Dec 18 2026): cards
+   sit one step above the app bg, borders carry elevation since
+   shadows vanish on dark, muted text stays readable on cards. The
+   coin S-gap follows the surface token, so it matches the card in
+   both themes. */
+html.dark {
+  color-scheme: dark;
+  --color-app: #0e1316;
+  --color-white: #182027;
+  --color-ink: #e9eef1;
+  --color-raised: #2a3740;
+  --color-panel: #1d262d;
+  --color-brand-dark: #1db894;
+  --color-brand-light: #10332a;
+  --color-neutral-50: #1e282f;
+  --color-neutral-100: #222e36;
+  --color-neutral-200: #2e3b44;
+  --color-neutral-300: #41525d;
+  --color-neutral-400: #8fa0aa;
+  --color-neutral-500: #a9b8c0;
+  --color-neutral-600: #c2ced5;
+  --color-neutral-700: #d9e2e7;
+  --color-neutral-800: #e9eef1;
+  --color-neutral-900: #f4f8fa;
+  --color-red-50: #331b1b;
+  --color-red-100: #452222;
+  --color-red-200: #63302f;
+  --color-red-500: #f87171;
+  --color-red-700: #fca5a5;
+  --color-amber-50: #33270f;
+  --color-amber-100: #453311;
+  --color-amber-200: #63501f;
+  --color-amber-600: #fbbf24;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+  --color-violet-50: #241b3d;
+  --color-violet-100: #2e2150;
+  --color-violet-200: #4c3575;
+  --color-violet-300: #6d4fa1;
+  --color-violet-700: #c4b5fd;
+  --color-violet-900: #ddd6fe;
+  --color-emerald-100: #0f3325;
+  --color-emerald-600: #34d399;
+  --color-emerald-700: #6ee7b7;
+  --color-sky-100: #0c2d40;
+  --color-sky-700: #7dd3fc;
+  --color-pink-100: #3d1226;
+  --color-pink-700: #f9a8d4;
+  --color-orange-100: #3d2008;
+  --color-orange-700: #fdba74;
+  --color-indigo-100: #1e1b4b;
+  --color-indigo-700: #a5b4fc;
 }

@@ -95,7 +95,7 @@ export function SplitCoin({
             <g clipPath={`url(#${clipId})`}>
               <path d={geometry.orangePath} fill={ORANGE} />
               {geometry.dividerPath && (
-                <path d={geometry.dividerPath} fill="none" stroke="#FFFFFF" strokeWidth="3.2" />
+                <path d={geometry.dividerPath} fill="none" stroke="var(--color-white)" strokeWidth="3.2" />
               )}
             </g>
           )}

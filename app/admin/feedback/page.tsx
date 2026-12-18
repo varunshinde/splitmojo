@@ -30,8 +30,8 @@ export default async function AdminFeedbackPage({
   return (
     <div className="space-y-4">
       <div className="flex gap-2 text-sm">
-        <a href="/admin/feedback?status=OPEN" className={`rounded-lg px-3 py-1.5 font-medium ${status === "OPEN" ? "bg-brand text-white" : "border border-neutral-300 bg-white"}`}>Open ({openCount})</a>
-        <a href="/admin/feedback?status=RESOLVED" className={`rounded-lg px-3 py-1.5 font-medium ${status === "RESOLVED" ? "bg-brand text-white" : "border border-neutral-300 bg-white"}`}>Resolved ({resolvedCount})</a>
+        <a href="/admin/feedback?status=OPEN" className={`rounded-lg px-3 py-1.5 font-medium ${status === "OPEN" ? "bg-brand text-onbrand" : "border border-neutral-300 bg-white"}`}>Open ({openCount})</a>
+        <a href="/admin/feedback?status=RESOLVED" className={`rounded-lg px-3 py-1.5 font-medium ${status === "RESOLVED" ? "bg-brand text-onbrand" : "border border-neutral-300 bg-white"}`}>Resolved ({resolvedCount})</a>
       </div>
       {items.length === 0 ? (
         <Card className="p-6 text-center text-sm text-neutral-500">No {status.toLowerCase()} feedback.</Card>
