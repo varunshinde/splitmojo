@@ -74,9 +74,9 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           <h2 className="px-2 pb-1 pt-2 font-semibold">Friend requests</h2>
           {requests.incoming.map((f) => (
-            {/* Mobile: identity full first row, actions together on
-                row two (#200). md:contents restores the desktop line. */}
             <div key={f.id} className="flex min-h-[52px] flex-col gap-y-2 px-2 py-2.5 md:min-h-12 md:flex-row md:items-center md:gap-x-3">
+              {/* Mobile: identity full first row, actions together on
+                  row two (#200). md:contents restores the desktop line. */}
               <div className="flex min-w-0 items-center gap-3 md:contents">
                 <Avatar name={f.name} seed={f.email} size="balance" />
                 <div className="min-w-0 flex-1 basis-40">
