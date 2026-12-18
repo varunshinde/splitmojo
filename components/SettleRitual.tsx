@@ -6,7 +6,7 @@ import { clsx } from "clsx";
 import { Avatar } from "./Avatar";
 import { Button, Input, Label } from "./ui/ui";
 import { recordSettlementForm } from "@/app/actions";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { checkSettleAmount, settleButtonLabel, settleSentence } from "@/lib/settle";
 import { allocateScopes, type ScopeKey, type ScopeRow } from "@/lib/scopes";
 import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
@@ -203,7 +203,7 @@ export function SettleRitual({
                   </span>
                 </span>
                 <span className={clsx("shrink-0 whitespace-nowrap text-sm font-bold tabular-nums", row.netCents < 0 ? "text-owe" : "text-brand")}>
-                  {formatMoney(Math.abs(row.netCents), currency)}
+                  {formatMoneySymbol(Math.abs(row.netCents), currency)}
                 </span>
               </label>
             ))}
@@ -238,7 +238,7 @@ export function SettleRitual({
               </span>
               {totalCents !== 0 && (
                 <span className={clsx("shrink-0 whitespace-nowrap text-sm font-bold tabular-nums", totalCents < 0 ? "text-owe" : "text-brand")}>
-                  {formatMoney(Math.abs(totalCents), currency)}
+                  {formatMoneySymbol(Math.abs(totalCents), currency)}
                 </span>
               )}
             </label>

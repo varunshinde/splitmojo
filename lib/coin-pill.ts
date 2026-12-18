@@ -16,6 +16,12 @@ const CHAR_EM: Record<string, number> = {
   "+": 0.6,
   "-": 0.6,
   "−": 0.6,
+  // Currency symbols (#184): conservative widths, ₹ especially —
+  // it often renders from a fallback font wider than the digits.
+  "$": 0.62,
+  "€": 0.68,
+  "£": 0.62,
+  "₹": 0.74,
 };
 
 /** Estimated rendered width of `text` in ems at bold tabular numerals. */
