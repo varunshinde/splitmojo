@@ -128,6 +128,15 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
         <Card className="divide-y divide-neutral-100 p-2">
           {[...friends].sort((a, b) => Math.abs(nets.get(b.id) ?? 0) - Math.abs(nets.get(a.id) ?? 0)).map((f) => {
             const net = nets.get(f.id) ?? 0;
+            // Scope honesty (#196): a bare cross-scope total reads as a
+            // direct debt. When any group scope is nonzero, name each
+            // nonzero scope dashboard-style; pure outside stays bare.
+            const scopeRows = (breakdowns.get(f.id)?.rows ?? []).filter((row) => row.netCents !== 0);
+            const scopeNote = scopeRows.some((row) => row.key !== "outside")
+              ? scopeRows
+                  .map((row) => `${row.label === "Outside groups" ? "Outside" : row.label.startsWith("In ") ? row.label.slice(3) : row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(row.netCents), cur)}`)
+                  .join(" · ")
+              : null;
             // Deterministic two-line mobile row (ux-audit #66): coin +
             // identity + balance, then actions together — wrap points
             // never depend on email length. Desktop: one flex line.
@@ -141,7 +150,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                     link — name + email name it, balance sits beside. */}
                 <Link
                   href={`/friends/${f.id}`}
-                  aria-label={net === 0 ? `${f.name}: settled up` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}` : `You owe ${f.name} ${formatMoney(-net, cur)}`}
+                  aria-label={`${net === 0 ? `${f.name}: settled up` : net > 0 ? `${f.name} owes you ${formatMoney(net, cur)}` : `You owe ${f.name} ${formatMoney(-net, cur)}`}${scopeNote ? `. By scope: ${scopeNote}. Scopes settle separately.` : ""}`}
                   className="flex min-h-11 min-w-0 items-center gap-3 rounded-lg hover:text-brand md:flex-1 md:basis-40"
                 >
                   <span aria-hidden="true" className="shrink-0">
@@ -154,6 +163,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                   <span className="min-w-0">
                     <span className="block truncate text-base font-medium">{f.name}</span>
                     <span className="block truncate text-[13px] text-neutral-500">{f.email}{f.isPlaceholder ? " · invited, not signed up yet" : ""}</span>
+                    {scopeNote && <span className="block break-words text-[13px] tabular-nums text-neutral-500">{scopeNote}</span>}
                   </span>
                 </Link>
                 <span className="shrink-0 text-right">
@@ -161,7 +171,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Prom
                     {net === 0 ? "settled up" : formatMoneySymbol(Math.abs(net), cur)}
                   </span>
                   {net !== 0 && <span className="block text-[13px] text-neutral-500">{net > 0 ? "owes you" : "you owe"}</span>}
-                  {net === 0 && breakdowns.get(f.id)?.rows.some((row) => row.netCents !== 0) && (
+                  {net === 0 && scopeRows.length > 0 && !scopeNote && (
                     <span className="block text-[13px] text-neutral-500">scopes offset</span>
                   )}
                 </span>
