@@ -96,7 +96,7 @@ export function MonthlyTrend({ data, currency }: { data: MonthAmount[]; currency
               className={`h-5 whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs ${showMobileLabel ? "block" : "hidden md:block"}`}
               aria-hidden="true"
             >
-              <span className="md:hidden">{formatCompactAmount(month.cents)}</span>
+              <span className="md:hidden">{formatCompactAmount(month.cents, currency)}</span>
               <span className="hidden md:inline">{formatMoney(month.cents, currency)}</span>
             </div>
             <div

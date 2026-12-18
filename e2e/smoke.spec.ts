@@ -860,3 +860,34 @@ test("ux-audit regression 9: rhythm day panel stays beside heatmap, donut coin (
     await context.close();
   }
 });
+
+test("currencies (#185): searchable picker, whole-yen expense, no mobile overflow", async ({ browser }) => {
+  const context = await authedContext(browser, state.tokenA);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/groups/${state.groupId}?tab=expenses`);
+  const form = page.locator('form:has(input[name="description"])');
+  await form.locator('input[name="description"]').fill("Tokyo dinner e2e");
+  // Open the currency picker and search by name fragment.
+  await form.locator("#group-expense-currency").click();
+  await page.getByLabel("Search currencies").fill("yen");
+  const jpy = page.getByRole("option", { name: /JPY.*Japanese Yen/ });
+  await expect(jpy).toBeVisible();
+  const box = await jpy.boundingBox();
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await jpy.click();
+  await expect(form.locator('input[name="currency"]')).toHaveValue("JPY");
+  // Whole-yen input: step 1, no decimal places.
+  const amount = form.locator('input[name="amount"]');
+  await expect(amount).toHaveAttribute("step", "1");
+  await amount.fill("12000");
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+  await form.getByRole("button", { name: "Add expense" }).click();
+  await expect(page.getByRole("heading", { name: "Tokyo dinner e2e" })).toBeVisible();
+  await expect(page.getByText("JP¥12,000")).toBeVisible();
+  await expect(page.getByText(/Split: You JPY 6,000/)).toBeVisible();
+  await context.close();
+});

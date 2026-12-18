@@ -9,8 +9,9 @@ import { recordSettlementForm } from "@/app/actions";
 import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { checkSettleAmount, settleButtonLabel, settleSentence } from "@/lib/settle";
 import { allocateScopes, type ScopeKey, type ScopeRow } from "@/lib/scopes";
-import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
-import { effectiveRateScaled, formatRateLine, type RateQuote } from "@/lib/live-rates";
+import { amountStep, convertCurrency, minorToInputText } from "@/lib/currency";
+import { CurrencySelect } from "./CurrencySelect";
+import { effectiveRateScaled, formatRateLine, quoteIsLiveFor, type RateQuote } from "@/lib/live-rates";
 import { shortNameFor } from "@/lib/avatar";
 
 /* The settle-up ritual: two large avatars, a dotted arrow from debtor
@@ -75,7 +76,7 @@ export function SettleRitual({
   const [selected, setSelected] = useState<ScopeKey | "everything">(initialScope);
   const [amount, setAmount] = useState(() => {
     const row = scopes.find((r) => r.key === initialScope);
-    return ((row ? Math.abs(row.netCents) : Math.abs(totalCents)) / 100).toFixed(2);
+    return minorToInputText(row ? Math.abs(row.netCents) : Math.abs(totalCents), currency);
   });
 
   const [payCurrency, setPayCurrency] = useState(currency);
@@ -83,7 +84,7 @@ export function SettleRitual({
   const targetCents = selected === "everything" ? totalCents : selectedRow?.netCents ?? 0;
   const youPay = targetCents < 0;
   const balanceCents = Math.abs(targetCents);
-  const check = checkSettleAmount(amount, balanceCents);
+  const check = checkSettleAmount(amount, balanceCents, currency);
 
   const allocation = useMemo(() => {
     if (selected !== "everything" || !check.ok) return null;
@@ -97,7 +98,7 @@ export function SettleRitual({
   function chooseScope(next: ScopeKey | "everything") {
     setSelected(next);
     const nextTarget = next === "everything" ? totalCents : scopes.find((row) => row.key === next)?.netCents ?? 0;
-    setAmount((Math.abs(nextTarget) / 100).toFixed(2));
+    setAmount(minorToInputText(Math.abs(nextTarget), currency));
   }
 
   const shortOther = shortNameFor(otherName);
@@ -272,8 +273,8 @@ export function SettleRitual({
           name="amount"
           type="number"
           inputMode="decimal"
-          step="0.01"
-          min="0.01"
+          step={amountStep(currency)}
+          min={amountStep(currency)}
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           aria-invalid={!check.ok}
@@ -298,16 +299,7 @@ export function SettleRitual({
       {liveConversion && (
         <div className="mx-auto max-w-xs">
           <Label htmlFor="pay-currency">Pay in</Label>
-          <select
-            id="pay-currency"
-            value={payCurrency}
-            onChange={(e) => setPayCurrency(e.target.value)}
-            className="min-h-11 w-full rounded-xl border border-neutral-200 bg-white px-3 text-base text-ink"
-          >
-            {SUPPORTED_CURRENCIES.map((c) => (
-              <option key={c.code} value={c.code}>{c.code} — {c.name}</option>
-            ))}
-          </select>
+          <CurrencySelect id="pay-currency" value={payCurrency} onChange={setPayCurrency} />
           {paidCents !== null ? (
             <p className="mt-1.5 text-center text-sm text-ink" aria-live="polite">
               {youPay ? "You pay" : `${shortOther} pays`}{" "}
@@ -316,9 +308,15 @@ export function SettleRitual({
               <span className="whitespace-nowrap tabular-nums">{formatMoney(check.ok ? check.cents : 0, currency)}</span>
               <span className="block text-[13px] text-neutral-500">
                 {formatRateLine(currency, payCurrency, effectiveRateScaled(currency, payCurrency, liveConversion.rates))}
-                {" · "}{liveConversion.source}
-                {liveConversion.date ? `, ${liveConversion.date}` : ""}
-                {liveConversion.live ? " · approximate" : " · live rate unavailable, approximate"}
+                {quoteIsLiveFor(liveConversion, currency, payCurrency) ? (
+                  <>
+                    {" · "}{liveConversion.source}
+                    {liveConversion.date ? `, ${liveConversion.date}` : ""}
+                    {" · approximate"}
+                  </>
+                ) : (
+                  <>{" · built-in estimate, approximate"}</>
+                )}
               </span>
             </p>
           ) : (

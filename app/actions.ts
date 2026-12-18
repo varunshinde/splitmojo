@@ -9,8 +9,8 @@ import { FormValidationError } from "@/lib/form-errors";
 import { netBetween } from "@/lib/balances";
 import { allocateScopes, scopeBreakdown, type ScopeKey } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
-import { convertCurrency } from "@/lib/currency";
-import { allocatePaidAmounts, effectiveRateScaled, getRateQuote } from "@/lib/live-rates";
+import { convertCurrency, MAX_MINOR_UNITS } from "@/lib/currency";
+import { allocatePaidAmounts, effectiveRateScaled, getRateQuote, quoteIsLiveFor } from "@/lib/live-rates";
 import { assertCanUpload, canGrantTripPass, tripPassExpiry } from "@/lib/pro";
 import { storage } from "@/lib/storage";
 import { ocrReceipt } from "@/lib/ocr";
@@ -21,7 +21,7 @@ import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, gr
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
 import {
-  assertValidUpload, capString, parseAmountCents, parseCurrency, parseDate, requireString, safeBackPath,
+  assertValidUpload, capString, parseAmountCents, parseCurrency, parseDate, parseExactMinor, requireString, safeBackPath, tryParseAmountCents,
   MAX_CATEGORY_LEN, MAX_DESCRIPTION_LEN, MAX_GROUP_INVITEES, MAX_GROUP_NAME_LEN, MAX_NOTES_LEN, MAX_NAME_LEN,
 } from "@/lib/validate";
 
@@ -32,8 +32,8 @@ import {
 // and are validated against the session user's groups/friendships.
 // ---------------------------------------------------------------------------
 
-function parseAmountToCents(raw: FormDataEntryValue | null): number {
-  return parseAmountCents(raw);
+function parseAmountToCents(raw: FormDataEntryValue | null, currency = "USD"): number {
+  return parseAmountCents(raw, currency);
 }
 
 /** Currency from a form: an unsupported code is a user-correctable
@@ -598,10 +598,17 @@ export async function addExpenseForm(formData: FormData) {
   if (participantIds.length === 0) {
     redirect(flashUrl("/expenses/new", "error", "pick_participant"));
   }
+  const currency = parseCurrencyForm(formData.get("currency"), "/expenses/new");
   const splitMode = (String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares");
   const splitValues: Record<string, number> = {};
   for (const pid of participantIds) {
-    if (splitMode === "exact") splitValues[pid] = Math.round(parseFloat(String(formData.get(`exact_${pid}`) ?? "0")) * 100) || 0;
+    if (splitMode === "exact") {
+      try {
+        splitValues[pid] = parseExactMinor(formData.get(`exact_${pid}`), currency);
+      } catch {
+        redirect(flashUrl("/expenses/new", "error", "expense_invalid"));
+      }
+    }
     else if (splitMode === "percentage") splitValues[pid] = parseInt(String(formData.get(`pct_${pid}`) ?? "0"), 10) || 0;
     else if (splitMode === "shares") splitValues[pid] = parseInt(String(formData.get(`share_${pid}`) ?? "1"), 10) || 1;
   }
@@ -610,7 +617,7 @@ export async function addExpenseForm(formData: FormData) {
   // an empty assignment means everyone shares the item.
   const scannedItems = parseScannedItems(formData.get("scannedItems"), participantIds);
   const useItemSplit = String(formData.get("useItemSplit") ?? "") === "1" && scannedItems.length > 0;
-  const amountInCents = parseAmountToCents(formData.get("amount"));
+  const amountInCents = parseAmountToCents(formData.get("amount"), currency);
   let itemSplits: { userId: string; amountOwedInCents: number }[] | undefined;
   if (useItemSplit) {
     try {
@@ -625,7 +632,7 @@ export async function addExpenseForm(formData: FormData) {
       groupId,
       description: String(formData.get("description") ?? ""),
       amountInCents,
-      currency: parseCurrencyForm(formData.get("currency"), "/expenses/new"),
+      currency,
       paidById,
       category: String(formData.get("category") ?? "General") || "General",
       date: parseDate(formData.get("date")),
@@ -683,16 +690,17 @@ export async function addGroupExpenseForm(formData: FormData) {
   const paidById = String(formData.get("paidById") ?? me.id);
   if (!memberIds.has(paidById)) throw new Error("payer must be a group member");
   const mode = (String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares");
-  const amountInCents = parseAmountToCents(formData.get("amount"));
-  const payload = mode === "exact"
-    ? participantIds.map((userId) => ({ userId, amountOwedInCents: Math.round(parseFloat(String(formData.get(`exact_${userId}`) ?? "0")) * 100) }))
-    : mode === "percentage"
-      ? participantIds.map((userId) => ({ userId, percentage: parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) }))
-      : mode === "shares"
-        ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
-        : participantIds;
+  const currency = parseCurrencyForm(formData.get("currency"), `/groups/${groupId}?tab=expenses`);
+  const amountInCents = parseAmountToCents(formData.get("amount"), currency);
   let splits;
   try {
+    const payload = mode === "exact"
+      ? participantIds.map((userId) => ({ userId, amountOwedInCents: parseExactMinor(formData.get(`exact_${userId}`), currency) }))
+      : mode === "percentage"
+        ? participantIds.map((userId) => ({ userId, percentage: parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) }))
+        : mode === "shares"
+          ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
+          : participantIds;
     splits = computeSplit(amountInCents, mode, payload);
   } catch {
     redirect(flashUrl(`/groups/${groupId}?tab=expenses`, "error", "expense_invalid"));
@@ -700,7 +708,7 @@ export async function addGroupExpenseForm(formData: FormData) {
   const expense = await prisma.expense.create({
     data: {
       groupId, description: requireString(formData.get("description"), MAX_DESCRIPTION_LEN, "description"), amountInCents,
-      currency: parseCurrencyForm(formData.get("currency"), `/groups/${groupId}?tab=expenses`),
+      currency,
       paidById, category: capString(formData.get("category") || "General", MAX_CATEGORY_LEN, "category") || "General",
       splits: { create: splits },
     },
@@ -747,8 +755,8 @@ export async function editExpenseForm(formData: FormData) {
   if (itemCount > 0) {
     await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
   } else {
-    const amountInCents = parseAmountToCents(formData.get("amount"));
     const currency = parseCurrencyForm(formData.get("currency"), `/expenses/${expenseId}/edit`);
+    const amountInCents = parseAmountToCents(formData.get("amount"), currency);
     const paidById = String(formData.get("paidById") ?? expense.paidById);
     const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((s) => s.userId)]);
     if (expense.groupId) {
@@ -768,15 +776,15 @@ export async function editExpenseForm(formData: FormData) {
       redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "pick_participant"));
     }
     const mode = String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares";
-    const payload = mode === "exact"
-      ? participantIds.map((userId) => ({ userId, amountOwedInCents: Math.round(parseFloat(String(formData.get(`exact_${userId}`) ?? "0")) * 100) }))
-      : mode === "percentage"
-        ? participantIds.map((userId) => ({ userId, percentage: parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) }))
-        : mode === "shares"
-          ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
-          : participantIds;
     let splits;
     try {
+      const payload = mode === "exact"
+        ? participantIds.map((userId) => ({ userId, amountOwedInCents: parseExactMinor(formData.get(`exact_${userId}`), currency) }))
+        : mode === "percentage"
+          ? participantIds.map((userId) => ({ userId, percentage: parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) }))
+          : mode === "shares"
+            ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
+            : participantIds;
       splits = computeSplit(amountInCents, mode, payload);
     } catch {
       redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_invalid"));
@@ -858,8 +866,7 @@ export async function addItemForm(formData: FormData) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense is voided");
-  const amountInCents = Math.round(parseFloat(String(formData.get("amount") ?? "")) * 100);
-  if (!Number.isInteger(amountInCents) || amountInCents < 0) throw new Error("item amount must be integer cents >= 0");
+  const amountInCents = parseExactMinor(formData.get("amount"), expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Itemization v2: an item may be shared by a SUBSET of participants
   // (checkboxes named assignedToUserIds). None checked = everyone shares
@@ -970,8 +977,8 @@ export async function addOcrItemsForm(formData: FormData) {
   for (let i = 0; i < Math.min(descs.length, amounts.length, 60); i++) {
     if (!included.has(String(i))) continue;
     const description = descs[i].trim().slice(0, 200);
-    const amountInCents = Math.round(parseFloat(amounts[i]) * 100);
-    if (description.length < 2 || !Number.isInteger(amountInCents) || amountInCents <= 0) continue;
+    const amountInCents = tryParseAmountCents(amounts[i], expense.currency) ?? 0;
+    if (description.length < 2 || amountInCents <= 0) continue;
     rows.push({ expenseId, description, amountInCents, assignedToUserIds: [] });
   }
   if (rows.length === 0) {
@@ -1063,12 +1070,16 @@ async function paidMetadata(
   const quote = await getRateQuote();
   const totalLedger = legCents.reduce((a, b) => a + b, 0);
   const totalPaid = convertCurrency(totalLedger, ledgerCurrency, paidCurrency, quote.rates);
+  if (!Number.isSafeInteger(totalPaid) || totalPaid > MAX_MINOR_UNITS) {
+    throw new Error(`converted amount is too large to record in ${paidCurrency} — settle in ${ledgerCurrency} instead`);
+  }
+  const live = quoteIsLiveFor(quote, ledgerCurrency, paidCurrency);
   return {
     paidCurrency,
     paidAmounts: allocatePaidAmounts(totalPaid, legCents),
     rateScaled: effectiveRateScaled(ledgerCurrency, paidCurrency, quote.rates),
-    rateSource: quote.source,
-    rateDate: quote.date,
+    rateSource: live ? quote.source : "built-in estimate",
+    rateDate: live ? quote.date : null,
   };
 }
 
@@ -1077,8 +1088,9 @@ export async function recordSettlementForm(formData: FormData) {
   const fromUserId = String(formData.get("fromUserId") ?? "");
   const toUserId = String(formData.get("toUserId") ?? "");
   const groupId = String(formData.get("groupId") ?? "") || null;
-  const amountInCents = parseAmountToCents(formData.get("amount"));
   const back = safeBackPath(formData.get("back"));
+  const currency = parseCurrencyForm(formData.get("currency"), back);
+  const amountInCents = parseAmountToCents(formData.get("amount"), currency);
   if (fromUserId === toUserId) throw new Error("cannot settle with yourself");
   if (fromUserId !== me.id && toUserId !== me.id) throw new Error("you are not a party to this settlement");
   const scopeParam = String(formData.get("scope") ?? "");
@@ -1088,7 +1100,6 @@ export async function recordSettlementForm(formData: FormData) {
     // here from the database — balances may have moved since page load,
     // and a tampered scope/group field must never become "everything".
     const otherId = fromUserId === me.id ? toUserId : fromUserId;
-    const currency = parseCurrencyForm(formData.get("currency"), back);
     const eligible = (await areFriends(me.id, otherId)) ||
       !!(await prisma.groupMember.findFirst({ where: { userId: me.id, status: "MEMBER", group: { members: { some: { userId: otherId, status: "MEMBER" } } } } })) ||
       !!(await prisma.expense.findFirst({
@@ -1202,7 +1213,7 @@ export async function recordSettlementForm(formData: FormData) {
   // N3: a settlement starts PENDING and moves no balances until the OTHER
   // party confirms it — recording "you paid me" can no longer rewrite
   // someone else's ledger unilaterally.
-  const ledgerCurrency = parseCurrencyForm(formData.get("currency"), back);
+  const ledgerCurrency = currency;
   const paid = await paidMetadata(me, formData, ledgerCurrency, [amountInCents]);
   const settlement = await prisma.settlement.create({
     data: { fromUserId, toUserId, amountInCents, groupId, currency: ledgerCurrency, status: "PENDING", recordedById: me.id,

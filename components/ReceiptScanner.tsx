@@ -5,6 +5,8 @@ import { parseReceiptText, type OcrSuggestion } from "@/lib/ocr-parse";
 import { formatMoney } from "@/lib/format";
 import { addOcrItemsForm } from "@/app/actions";
 import { startReceiptOcr } from "@/lib/ocr-client";
+import { amountStep, minorToInputText } from "@/lib/currency";
+import { scanMinorFromOcr } from "./ScannedItems";
 
 /* Receipt scanning with Tesseract.js — the OCR runs ENTIRELY in the
    browser (WASM, assets served same-origin from /ocr/). The receipt image
@@ -47,7 +49,7 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
   }
 
   if (state.phase === "review") {
-    const itemsSum = state.items.reduce((s, i) => s + i.amountInCents, 0);
+    const itemsSum = state.items.reduce((s, i) => s + scanMinorFromOcr(i.amountInCents, currency), 0);
     return (
       <form action={addOcrItemsForm} className="mt-3 space-y-2">
         <input type="hidden" name="expenseId" value={expenseId} />
@@ -56,12 +58,12 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
           <div key={i} className="flex items-center gap-2">
             <input type="checkbox" name="includeIdx" value={i} defaultChecked className="h-4 w-4 accent-[#1cc29f]" />
             <input name="itemDesc" defaultValue={item.description} maxLength={200} className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm outline-none focus:border-brand" />
-            <input name="itemAmount" type="number" step="0.01" min="0" defaultValue={(item.amountInCents / 100).toFixed(2)} className="w-24 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm outline-none focus:border-brand" />
+            <input name="itemAmount" type="number" step={amountStep(currency)} min="0" defaultValue={minorToInputText(scanMinorFromOcr(item.amountInCents, currency), currency)} className="w-24 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm outline-none focus:border-brand" />
           </div>
         ))}
         <p className="text-xs text-neutral-500">
           Items found: {formatMoney(itemsSum, currency)}
-          {state.totalInCents !== null && <> · the bill&apos;s printed total reads {formatMoney(state.totalInCents, currency)} — the difference is usually tax and tip, which the itemization splits equally.</>}
+          {state.totalInCents !== null && <> · the bill&apos;s printed total reads {formatMoney(scanMinorFromOcr(state.totalInCents, currency), currency)} — the difference is usually tax and tip, which the itemization splits equally.</>}
         </p>
         <div className="flex gap-2">
           <button type="submit" className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Add selected items</button>

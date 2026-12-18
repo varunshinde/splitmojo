@@ -40,7 +40,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
         <form action={updateProfileForm} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
           <div className="w-full min-w-0 flex-1 sm:min-w-52"><Label htmlFor="name">Name</Label><Input id="name" name="name" defaultValue={me.name} required maxLength={100} /></div>
-          <div className="w-44"><Label htmlFor="defaultCurrency">Default currency</Label><CurrencySelect id="defaultCurrency" name="defaultCurrency" defaultValue={me.defaultCurrency} /></div>
+          <div className="w-full sm:w-64"><Label htmlFor="defaultCurrency">Default currency</Label><CurrencySelect id="defaultCurrency" name="defaultCurrency" defaultValue={me.defaultCurrency} /></div>
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-ink">
             <input type="checkbox" name="liveCurrencyConversion" defaultChecked={me.liveCurrencyConversion} className="h-5 w-5 accent-[#1CC29F]" />
             Live currency conversion at settle time
@@ -125,7 +125,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <Card>
         <h2 className="text-lg font-semibold">Currency conversion</h2>
-        <p className="text-sm text-neutral-500">Balances convert with the built-in rate table. With live currency conversion on (above), the settle screen also lets you pick the currency you actually pay in: it shows the equivalent at the day&rsquo;s ECB reference rate (via Frankfurter), records both amounts, and still clears the balance exactly in its own currency. If the live rate can&rsquo;t be fetched, the built-in estimate is used and labeled approximate. Example: {formatMoney(10000, "USD")} in an EUR group converts at the seeded rates.</p>
+        <p className="text-sm text-neutral-500">50 currencies are supported, each with its own symbol and decimal places (yen and won have no smaller unit; Kuwaiti dinar goes to three places). Balances convert with the built-in rate table. With live currency conversion on (above), the settle screen also lets you pick the currency you actually pay in: where the ECB publishes a reference rate it shows the equivalent at the day&rsquo;s rate (via Frankfurter); other currencies use the built-in estimate, labeled approximate. Either way it records both amounts and still clears the balance exactly in its own currency. Example: {formatMoney(10000, "USD")} in an EUR group converts at the seeded rates.</p>
       </Card>
 
       <Card>

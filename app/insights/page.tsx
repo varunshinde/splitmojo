@@ -243,7 +243,7 @@ export default async function InsightsPage({
                 {bucket.shortLabel}
               </div>
               <div data-bucket-amount className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-600 sm:text-xs">
-                {bucket.isFuture ? "future" : formatCompactAmount(bucket.cents)}
+                {bucket.isFuture ? "future" : formatCompactAmount(bucket.cents, currency)}
               </div>
             </div>
           ))}

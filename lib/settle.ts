@@ -1,4 +1,5 @@
-import { hasSubCent, MAX_AMOUNT_CENTS } from "./validate";
+import { hasSubMinorUnit, parseAmountCents } from "./validate";
+import { amountStep, currencyDecimals, maxMinorFor, minorToInputText } from "./currency";
 import { formatMoney } from "./format";
 
 // Pure logic for the settle-up ritual surface: amount validation and
@@ -27,18 +28,28 @@ export type SettleAmountCheck =
  * sanity bound. Partial and overpay are allowed and classified so the
  * copy can say exactly what will happen.
  */
-export function checkSettleAmount(raw: string, balanceCents: number): SettleAmountCheck {
+export function checkSettleAmount(raw: string, balanceCents: number, currency = "USD"): SettleAmountCheck {
   const trimmed = raw.trim();
   if (!trimmed) return { ok: false, error: "Enter an amount." };
   const n = Number(trimmed);
-  if (!Number.isFinite(n)) return { ok: false, error: "Enter an amount like 42.50." };
-  if (hasSubCent(trimmed)) {
-    return { ok: false, error: "Enter an amount with at most two decimal places — the smallest amount is 0.01." };
+  const example = minorToInputText(Math.abs(balanceCents) || 4250, currency);
+  if (!Number.isFinite(n)) return { ok: false, error: `Enter an amount like ${example}.` };
+  const decimals = currencyDecimals(currency);
+  if (hasSubMinorUnit(trimmed, currency)) {
+    return {
+      ok: false,
+      error: decimals === 0
+        ? `Enter a whole amount — ${currency} has no smaller unit, so no decimal places.`
+        : `Enter an amount with at most ${decimals === 2 ? "two" : decimals} decimal places — the smallest amount is ${amountStep(currency)}.`,
+    };
   }
-  const cents = Math.round(n * 100);
-  if (cents <= 0) return { ok: false, error: "Amount must be more than zero." };
-  if (cents > MAX_AMOUNT_CENTS) {
-    return { ok: false, error: `Amount must be at most ${formatMoney(MAX_AMOUNT_CENTS)}.` };
+  let cents: number;
+  try {
+    cents = parseAmountCents(trimmed, currency);
+  } catch {
+    return n <= 0
+      ? { ok: false, error: "Amount must be more than zero." }
+      : { ok: false, error: `Amount must be at most ${formatMoney(maxMinorFor(currency), currency)}.` };
   }
   const balance = Math.abs(balanceCents);
   const kind: SettleAmountKind = cents === balance ? "exact" : cents < balance ? "partial" : "overpay";

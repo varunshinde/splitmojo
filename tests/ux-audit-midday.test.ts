@@ -9,7 +9,9 @@ import { splitPreview } from "../lib/split-preview";
 
 describe("#100 currency allowlist", () => {
   it("supports exactly the currencies with conversion rates", () => {
-    expect(SUPPORTED_CURRENCIES.map((c) => c.code)).toEqual(["USD", "EUR", "GBP", "INR"]);
+    // #185 expanded the allowlist to 50; every entry has a static rate.
+    expect(SUPPORTED_CURRENCIES).toHaveLength(50);
+    expect(SUPPORTED_CURRENCIES.slice(0, 4).map((c) => c.code)).toEqual(["USD", "EUR", "GBP", "INR"]);
     for (const c of SUPPORTED_CURRENCIES) expect(isSupportedCurrency(c.code)).toBe(true);
     expect(isSupportedCurrency("ZZZ")).toBe(false);
   });
@@ -19,7 +21,7 @@ describe("#100 currency allowlist", () => {
     expect(parseCurrency(" EUR ")).toBe("EUR");
     expect(() => parseCurrency("ZZ")).toThrow(/currency/);
     expect(() => parseCurrency("ZZZ")).toThrow(/currency/);
-    expect(() => parseCurrency("JPY")).toThrow(/currency/);
+    expect(parseCurrency("JPY")).toBe("JPY"); // supported since #185
   });
 
   it("no free-text currency inputs remain in expense/profile/group forms", () => {
