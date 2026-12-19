@@ -12,6 +12,7 @@ import { Avatar } from "@/components/Avatar";
 import { Button, Card, Input, Label, selectClass } from "@/components/ui/ui";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { LocalDate } from "@/components/LocalDate";
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ notice?: string; error?: string }> }) {
@@ -91,7 +92,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   {/* #168: location/IP/last-seen are the evidence for
                       "is this device mine?" — wrap, never truncate. */}
                   <div className="break-words text-[13px] text-neutral-500">
-                    {locationLabel({ city: d.city, region: d.region, country: d.country })} · IP <span className="break-all">{d.ipAddress}</span> · last seen {d.lastSeenAt.toISOString().slice(0, 10)}
+                    {locationLabel({ city: d.city, region: d.region, country: d.country })} · IP <span className="break-all">{d.ipAddress}</span> · last seen <LocalDate iso={d.lastSeenAt.toISOString()} />
                   </div>
                 </div>
                 <form action={revokeTrustedDeviceAction} className="shrink-0">

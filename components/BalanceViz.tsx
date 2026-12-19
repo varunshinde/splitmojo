@@ -122,6 +122,7 @@ export function BalanceRow({
   currency,
   tone,
   href,
+  wrapName = false,
 }: {
   name: string;
   /** Real name for initials when the label is "You". */
@@ -133,12 +134,14 @@ export function BalanceRow({
   currency: string;
   tone: "owed" | "owe" | "settled";
   href?: string;
+  /** Long names wrap instead of truncating (#212, group Everyone). */
+  wrapName?: boolean;
 }) {
   const inner = (
     <>
       <Avatar name={avatarName ?? name} seed={seed} size="balance" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-base font-medium leading-5 text-ink">
+        <span className={wrapName ? "block break-words text-base font-medium leading-5 text-ink" : "block truncate text-base font-medium leading-5 text-ink"}>
           {name}
           {note ? <span className="ml-1 text-[13px] font-normal text-neutral-400">{note}</span> : null}
         </span>

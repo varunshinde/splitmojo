@@ -124,7 +124,7 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   await pageA.getByRole("button", { name: /Done/ }).click();
   await form.getByRole("button", { name: "Add expense" }).click();
   await expect(pageA.getByRole("heading", { name: state.expenseDesc })).toBeVisible();
-  await expect(pageA.getByText(new RegExp(`You.re owed USD 30\\.00 in ${state.groupName}`))).toBeVisible();
+  await expect(pageA.getByText(/You.re owed USD 30\.00 in this group/)).toBeVisible();
 
   // Balances tab: settle plan first, then Everyone — B owes half,
   // A gets half back. (Tab links are href-scoped: the global nav has
@@ -157,8 +157,8 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
 
   // The group is settled: header and balances both say so.
   await pageA.goto(`/groups/${groupId}`);
-  await expect(pageA.getByText(new RegExp(`You.re settled up in ${state.groupName}`))).toBeVisible();
-  await expect(pageA.getByText(new RegExp(`All settled in ${state.groupName}`))).toBeVisible();
+  await expect(pageA.getByText(/You.re settled up in this group/)).toBeVisible();
+  await expect(pageA.getByText(/All settled in this group/)).toBeVisible();
   // Split Coin theme: group coin + everyone's mini coins announce in words.
   await expect(pageA.getByRole("img", { name: `You're settled up in ${state.groupName}.` })).toBeVisible();
   await expect(pageA.getByText("Everyone’s coin")).toBeVisible();

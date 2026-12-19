@@ -18,6 +18,7 @@ import { RESET_TTL_MS, tokenExpiry, tokenState } from "./tokens";
 import { capString, MAX_NAME_LEN, parseCurrency } from "./validate";
 import { getMyExpenses } from "./data";
 import { myShareEntries, summarizeInsights, type InsightsPeriod } from "./insights";
+import { calendarDateInZone, calendarDateKey, validTimeZone, viewerCalendarNow } from "./viewer-time";
 import { searchForUser } from "./search-data";
 import { areFriends } from "./data";
 import { FEEDBACK_CATEGORIES, FEEDBACK_DAILY_LIMIT, FEEDBACK_MAX_CHARS } from "./feedback";
@@ -78,10 +79,20 @@ export async function insightsResponse(request: Request): Promise<Response> {
   const period = (raw ?? "this-month") as InsightsPeriod;
   const currency = me.defaultCurrency;
   const expenses = await getMyExpenses(me.id);
-  const summary = summarizeInsights(myShareEntries(expenses, me.id, currency), period);
+  // #146: mobile sends its IANA zone so "this month" is the device's
+  // local month; absent/invalid falls back to UTC (old clients).
+  const timeZone = validTimeZone(request.headers.get("x-time-zone"));
+  const now = new Date();
+  const summary = summarizeInsights(
+    myShareEntries(expenses, me.id, currency),
+    period,
+    viewerCalendarNow(now, timeZone),
+  );
   return apiJson({
     currency,
     period: summary.period,
+    timeZone: timeZone ?? "UTC",
+    today: calendarDateKey(calendarDateInZone(now, timeZone)),
     totalCents: summary.totalCents,
     previousTotalCents: summary.previousTotalCents,
     deltaCents: summary.deltaCents,

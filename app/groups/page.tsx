@@ -35,9 +35,9 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
               <Link key={g.id} href={`/groups/${g.id}`} className="flex min-h-[52px] items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-neutral-50 md:min-h-12">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-light text-sm font-bold text-brand-dark">{g.name.slice(0, 1).toUpperCase()}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-base font-medium">{g.name}</span>
-                  <span className="block truncate text-[13px] text-neutral-500">
-                    {GROUP_TYPES.find((t) => t.value === g.type)?.label ?? g.type} · {g.members.filter((m) => m.status === "MEMBER").length} members · {g.expenses.length} expenses
+                  <span className="block break-words text-base font-medium">{g.name}</span>
+                  <span className="block break-words text-[13px] text-neutral-500">
+                    {GROUP_TYPES.find((t) => t.value === g.type)?.label ?? g.type} · {g.members.filter((m) => m.status === "MEMBER").length} member{g.members.filter((m) => m.status === "MEMBER").length === 1 ? "" : "s"}{g.members.some((m) => m.status === "INVITED") ? ` · ${g.members.filter((m) => m.status === "INVITED").length} invited` : ""} · {g.expenses.length} expense{g.expenses.length === 1 ? "" : "s"}
                   </span>
                 </span>
                 <span className="shrink-0 text-right">

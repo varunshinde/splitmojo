@@ -42,7 +42,7 @@ describe("pending payments are disclosed, not netted (#84)", () => {
   it("pending line sits with the settle plan, dates unbreakable, You naming", () => {
     expect(group).toContain("counted in these balances or this plan yet");
     expect(group).toContain("confirm or reject");
-    expect(group).toContain('<span className="whitespace-nowrap">{s.createdAt');
+    expect(group).toContain('<span className="whitespace-nowrap"><LocalDate iso={s.createdAt');
     expect(group).toContain('s.fromUserId === me.id ? "You" : s.fromUser.name} paid');
   });
 });
