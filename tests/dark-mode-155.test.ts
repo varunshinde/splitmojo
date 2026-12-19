@@ -45,7 +45,7 @@ describe("dark token remap (#155)", () => {
   it("layout applies the theme before paint and offers the toggle", () => {
     expect(layout).toContain("THEME_INIT_SCRIPT");
     expect(layout).toContain("suppressHydrationWarning");
-    expect(layout).toContain("<ThemeToggle compact />");
+    expect(layout).toContain("<ThemeToggle iconsOnly />"); // #216: header on desktop, icon row in phone account menu
     // CSP is nonce-based: without the nonce the browser blocks the
     // pre-paint script and logged-out pages never go dark.
     expect(layout).toContain('headers()).get("x-nonce")');
