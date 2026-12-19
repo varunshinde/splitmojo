@@ -119,20 +119,25 @@ export function SplitCoin({
         <p className="mt-4 text-sm text-neutral-500">No outstanding balances with anyone.</p>
       ) : (
         <>
-          <p className="mt-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm">
-            <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-brand" />
-              <span className="whitespace-nowrap font-semibold tabular-nums text-brand">{formatMoneySymbol(owedCents, currency)}</span>
-              <span className="text-neutral-500">owed to you</span>
+          {/* Two mirrored cells (#238): symmetry comes from the grid,
+              not from text lengths fitting one line in the rail. */}
+          <div className="mt-4 grid w-full max-w-[19rem] grid-cols-2 divide-x divide-neutral-100 text-sm">
+            <span className="flex flex-col items-center gap-0.5 px-3">
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand" />
+                <span className="whitespace-nowrap font-semibold tabular-nums text-brand">{formatMoneySymbol(owedCents, currency)}</span>
+              </span>
+              <span className="text-[13px] text-neutral-500">owed to you</span>
             </span>
-            <span aria-hidden="true" className="text-neutral-300">·</span>
-            <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-owe" />
-              <span className="whitespace-nowrap font-semibold tabular-nums text-owe">{formatMoneySymbol(oweCents, currency)}</span>
-              <span className="text-neutral-500">you owe</span>
+            <span className="flex flex-col items-center gap-0.5 px-3">
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full bg-owe" />
+                <span className="whitespace-nowrap font-semibold tabular-nums text-owe">{formatMoneySymbol(oweCents, currency)}</span>
+              </span>
+              <span className="text-[13px] text-neutral-500">you owe</span>
             </span>
-          </p>
-          <p className="mt-1.5 text-[13px] text-neutral-400">Teal is owed to you, orange is what you owe.</p>
+          </div>
+          <p className="mt-3 text-[13px] text-neutral-400">Teal is owed to you, orange is what you owe.</p>
         </>
       )}
     </div>

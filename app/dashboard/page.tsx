@@ -210,9 +210,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
       {/* Split Coin hero + settle queue in a left rail on desktop;
           balances and groups in the right column. On phones
-          the columns stack in the same reading order. */}
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
-        <div className="min-w-0 space-y-8">
+          the columns stack in the same reading order. One alignment
+          system (#238): all four blocks are headed cards, column gap
+          32px, section gap 24px, coin + actions attached at 12px. */}
+      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
+        <div className="min-w-0 space-y-6">
+          <div className="space-y-3">
           <Card className="px-5 py-6">
             <SplitCoin owedCents={totals.youAreOwed} oweCents={totals.youOwe} currency={cur} />
           </Card>
@@ -231,11 +234,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           ) : (
             <ScanActionCluster />
           )}
+          </div>
 
           {queue.length > 0 && (
-            <section aria-label="Needs attention">
-              <h2 className="mb-1 text-lg font-semibold">Needs attention</h2>
-              <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
+            <section aria-label="Needs attention" className="rounded-2xl border border-neutral-200/80 bg-white px-2 pb-2">
+              <div className="flex min-h-[52px] items-center justify-between gap-3 border-b border-neutral-100 px-2">
+                <h2 className="text-lg font-semibold leading-7">Needs attention</h2>
+              </div>
+              <div className="divide-y divide-neutral-100">
                 {queue.map(({ userId, netCents, scopeLabel, href }) => {
                   const u = userById.get(userId);
                   if (!u) return null;
@@ -261,7 +267,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                 })}
               </div>
               {queueTotal > queue.length && (
-                <p className="mt-2 px-2 text-[13px] text-neutral-500">
+                <p className="border-t border-neutral-100 px-2 pb-1 pt-3 text-[13px] text-neutral-500">
                   Showing {queue.length} of {queueTotal} — the rest are in Balances below.
                 </p>
               )}
@@ -269,28 +275,33 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           )}
         </div>
 
-        <div className="min-w-0 space-y-8">
+        <div className="min-w-0 space-y-6">
           {!isNewUser && (
-          <section aria-label="Balances">
-            <h2 className="mb-1 text-lg font-semibold">Balances</h2>
+          <section aria-label="Balances" className="rounded-2xl border border-neutral-200/80 bg-white px-2 pb-2">
+            <div className="flex min-h-[52px] items-center justify-between gap-3 border-b border-neutral-100 px-2">
+              <h2 className="text-lg font-semibold leading-7">Balances</h2>
+            </div>
             {balanceRows.length === 0 ? (
-              <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">You&rsquo;re all settled up.</p>
+              <p className="px-2 py-4 text-sm text-neutral-500">You&rsquo;re all settled up.</p>
             ) : (
-              <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
+              <div className="divide-y divide-neutral-100">
                 {balanceRows.map(({ userId, netCents, breakdown }) => {
                   const u = userById.get(userId);
                   if (!u) return null;
-                  const scopeNote = breakdown.rows
+                  const scopeSegments = breakdown.rows
                     .filter((row) => row.netCents !== 0)
-                    .map((row) => `${row.label === "Outside groups" ? "Outside" : row.label.startsWith("In ") ? row.label.slice(3) : row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(row.netCents), cur)}`)
-                    .join(" · ");
+                    .map((row) => `${row.label === "Outside groups" ? "Outside" : row.label.startsWith("In ") ? row.label.slice(3) : row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(row.netCents), cur)}`);
+                  const scopeNote = scopeSegments.join(" · ");
+                  const lead = netCents > 0 ? "owes you" : netCents < 0 ? "you owe" : "scopes offset";
                   return (
                     <BalanceRow
                       key={userId}
                       name={u.name}
                       seed={u.email}
                       note={u.isPlaceholder ? "(invited)" : undefined}
-                      direction={netCents > 0 ? `owes you · ${scopeNote}` : netCents < 0 ? `you owe · ${scopeNote}` : `scopes offset · ${scopeNote}`}
+                      direction={`${lead} · ${scopeNote}`}
+                      directionSegments={[lead, ...scopeSegments]}
+                      reserveDirection
                       amountCents={netCents}
                       currency={cur}
                       tone={netCents > 0 ? "owed" : netCents < 0 ? "owe" : "settled"}
@@ -301,7 +312,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </div>
             )}
             {settledFriends.length > 0 && balanceRows.length > 0 && (
-              <p className="mt-2 px-2 text-[13px] text-neutral-400">
+              <p className="border-t border-neutral-100 px-2 pb-1 pt-3 text-[13px] text-neutral-400">
                 Settled up with {settledFriends.length <= 3 ? settledFriends.map((friend) => friend.name).join(", ") : `${settledFriends.length} friends`}
               </p>
             )}
@@ -320,27 +331,27 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       )}
 
       {!isTrulyEmpty && (
-      <section aria-label="Your groups">
-        <div className="mb-1 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Groups</h2>
+      <section aria-label="Your groups" className="rounded-2xl border border-neutral-200/80 bg-white px-2 pb-2">
+        <div className="flex min-h-[52px] items-center justify-between gap-3 border-b border-neutral-100 px-2">
+          <h2 className="text-lg font-semibold leading-7">Groups</h2>
           {groups.length > 0 && (
-            <Link href="/groups" className="inline-flex min-h-11 items-center rounded-lg px-1 text-sm font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0">View all</Link>
+            <Link href="/groups" className="inline-flex min-h-11 items-center rounded-lg px-1 text-sm font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">View all</Link>
           )}
         </div>
         {groups.length === 0 ? (
-          <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">
+          <p className="px-2 py-4 text-sm text-neutral-500">
             No groups yet.{!isNewUser && <> <Link href="/groups" className="inline-flex min-h-11 items-center rounded-lg px-1 font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0">Create a group</Link></>}
           </p>
         ) : (
           <>
             {activeGroups.length > 0 && (
-              <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
+              <div className="divide-y divide-neutral-100">
                 {activeGroups.map(({ group, net }) => (
-                  <Link key={group.id} href={`/groups/${group.id}`} className="flex min-h-[52px] items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-12">
+                  <Link key={group.id} href={`/groups/${group.id}`} className="flex min-h-[76px] items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-light text-sm font-bold text-brand-dark">{group.name.slice(0, 1).toUpperCase()}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-base font-medium">{group.name}</span>
-                      <span className="block text-[13px] text-neutral-500">{net > 0 ? "you are owed" : "you owe"}</span>
+                      <span className="block truncate text-base font-medium leading-5">{group.name}</span>
+                      <span className="block text-[13px] leading-5 text-neutral-500">{net > 0 ? "you are owed" : "you owe"}</span>
                     </span>
                     <span className={net > 0 ? "shrink-0 text-base font-semibold tabular-nums text-brand" : "shrink-0 text-base font-semibold tabular-nums text-owe"}>
                       {formatMoneySymbol(Math.abs(net), group.baseCurrency)}
@@ -351,7 +362,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </div>
             )}
             {settledGroups.length > 0 && (
-              <p className="mt-2 px-2 text-[13px] text-neutral-400">
+              <p className={`${activeGroups.length > 0 ? "border-t border-neutral-100 " : ""}px-2 pb-1 pt-3 text-[13px] text-neutral-400`}>
                 Settled up in {settledGroups.length <= 3 ? settledGroups.map(({ group }) => group.name).join(", ") : `${settledGroups.length} groups`}
               </p>
             )}
@@ -369,7 +380,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <Link
           href="/insights"
           aria-label={`Insights: your share this month ${formatMoney(insights.thisMonthTotalCents, cur)}`}
-          className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-white px-4 py-3 transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:hidden"
+          className="flex min-h-[76px] items-center gap-3 rounded-2xl border border-neutral-200/80 bg-white px-4 py-3 transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:hidden"
         >
           <span className="min-w-0 flex-1">
             <span className="block text-base font-semibold">Insights</span>

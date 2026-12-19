@@ -123,6 +123,8 @@ export function BalanceRow({
   tone,
   href,
   wrapName = false,
+  directionSegments,
+  reserveDirection = false,
 }: {
   name: string;
   /** Real name for initials when the label is "You". */
@@ -136,6 +138,13 @@ export function BalanceRow({
   href?: string;
   /** Long names wrap instead of truncating (#212, group Everyone). */
   wrapName?: boolean;
+  /** Direction as scope segments (#238): each segment's trailing
+   *  amount token never breaks; names wrap freely. */
+  directionSegments?: string[];
+  /** Reserve two direction lines so every row is the same height
+   *  regardless of subline wrap (#238, dashboard Balances only).
+   *  A third line grows by one leading-5 step, never clips. */
+  reserveDirection?: boolean;
 }) {
   const inner = (
     <>
@@ -145,11 +154,35 @@ export function BalanceRow({
           {name}
           {note ? <span className="ml-1 text-[13px] font-normal text-neutral-400">{note}</span> : null}
         </span>
-        <span className="block break-words text-[13px] leading-5 text-neutral-500">{direction}</span>
+        <span className={clsx("block break-words text-[13px] leading-5 text-neutral-500", reserveDirection && "min-h-10")}>
+          {directionSegments
+            ? directionSegments.map((segment, i) => {
+                // Keep the trailing amount token unbroken; the scope
+                // name itself wraps freely (segment units orphaned
+                // amounts on phones).
+                const cut = segment.lastIndexOf(" ");
+                const label = cut > 0 ? segment.slice(0, cut) : segment;
+                const amount = cut > 0 ? segment.slice(cut + 1) : "";
+                return (
+                  <span key={i}>
+                    {i > 0 && " · "}
+                    {amount ? (
+                      <>
+                        {label} <span className="whitespace-nowrap">{amount}</span>
+                      </>
+                    ) : (
+                      segment
+                    )}
+                  </span>
+                );
+              })
+            : direction}
+        </span>
       </span>
       <span
         className={clsx(
           "shrink-0 whitespace-nowrap text-right text-base font-semibold tabular-nums",
+          reserveDirection && "leading-5",
           tone === "owed" ? "text-brand" : tone === "owe" ? "text-owe" : "text-neutral-400",
         )}
       >
@@ -171,7 +204,7 @@ export function BalanceRow({
       )}
     </>
   );
-  const classes = "flex min-h-[52px] items-center gap-3 rounded-lg px-2 py-2 md:min-h-12";
+  const classes = clsx("flex min-h-[52px] gap-3 rounded-lg px-2 py-2 md:min-h-12", reserveDirection ? "items-start" : "items-center");
   return href ? (
     <Link href={href} className={clsx(classes, "transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:bg-neutral-100")}>
       {inner}
@@ -226,7 +259,7 @@ export function SettleRow({
         <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} size="balance" />
       </span>
       <div className="min-w-0 flex-1">
-        <div data-settle-name className="break-words text-base font-medium text-ink @min-[30rem]:truncate">
+        <div data-settle-name className="break-words text-base font-medium leading-5 text-ink @min-[30rem]:truncate">
           {fromName} <span aria-hidden="true">→</span> {toName}
         </div>
         {scopeLabel && <div className="truncate text-[13px] leading-5 text-neutral-500">{scopeLabel}</div>}
