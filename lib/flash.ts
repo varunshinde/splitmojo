@@ -18,6 +18,7 @@ export const FLASH_MESSAGES = {
   // the user's credentials.
   service_unavailable: "Sign-in hit a problem on our side, so your password wasn't checked. Please try again in a few minutes.",
   name_required: "Please enter your name.",
+  payment_handle_invalid: "One of those payment handles doesn't look right — check it and try again. Nothing was saved.",
   name_too_long: "That name is too long (maximum 100 characters).",
   invalid_email: "Please enter a valid email address.",
   disposable_email: "That email provider is a temporary/disposable service, so it can't be used to sign up. Please use a regular email address.",
@@ -57,6 +58,7 @@ export const FLASH_MESSAGES = {
   device_removed: "Device removed. It will need a sign-in code next time it logs in.",
   account_deleted: "Your account has been deleted. Your shared expense history now shows 'Deleted user'.",
   profile_updated: "Profile updated.",
+  payment_handles_updated: "Payment handles updated. People who owe you will see them on the settle screen.",
   default_split_saved: "Default split saved. Saving the same scope again replaces it.",
   default_split_removed: "Default split removed.",
   already_friends: "You are already friends with this person.",

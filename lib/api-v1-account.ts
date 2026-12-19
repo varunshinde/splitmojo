@@ -23,6 +23,7 @@ import { searchForUser } from "./search-data";
 import { areFriends } from "./data";
 import { FEEDBACK_CATEGORIES, FEEDBACK_DAILY_LIMIT, FEEDBACK_MAX_CHARS } from "./feedback";
 import { apiError, apiJson, publicProfile, requireBearerUser } from "./api-v1";
+import { normalizePaymentHandle, type PaymentProvider } from "./payment-handoff";
 import { reportAuthFailure } from "./report-error";
 
 // Mobile API v1 account surface (chunk 1d): insights, search, push
@@ -203,15 +204,33 @@ const profilePatchSchema = z
   .object({
     name: z.string().min(1).max(MAX_NAME_LEN).optional(),
     defaultCurrency: z.string().min(3).max(3).optional(),
+    // #217: own payment handles; null or "" clears, absent = untouched.
+    paymentHandles: z
+      .object({
+        venmo: z.string().max(254).nullable().optional(),
+        cashApp: z.string().max(254).nullable().optional(),
+        paypal: z.string().max(254).nullable().optional(),
+        zelle: z.string().max(254).nullable().optional(),
+      })
+      .optional(),
   })
-  .refine((v) => v.name !== undefined || v.defaultCurrency !== undefined);
+  .refine(
+    (v) => v.name !== undefined || v.defaultCurrency !== undefined || v.paymentHandles !== undefined,
+  );
 
 export async function patchProfileResponse(request: Request): Promise<Response> {
   const me = await bearerOr401(request.headers);
   if (isResponse(me)) return me;
   const parsed = profilePatchSchema.safeParse(await readJson(request));
-  if (!parsed.success) return invalidBody("name and/or defaultCurrency");
-  const data: { name?: string; defaultCurrency?: string } = {};
+  if (!parsed.success) return invalidBody("name, defaultCurrency and/or paymentHandles");
+  const data: {
+    name?: string;
+    defaultCurrency?: string;
+    venmoHandle?: string | null;
+    cashAppHandle?: string | null;
+    paypalHandle?: string | null;
+    zelleHandle?: string | null;
+  } = {};
   if (parsed.data.name !== undefined) {
     const name = capString(parsed.data.name, MAX_NAME_LEN, "name");
     if (!name) return apiError(400, "name_required", "Name is required.");
@@ -222,6 +241,23 @@ export async function patchProfileResponse(request: Request): Promise<Response> 
       data.defaultCurrency = parseCurrency(parsed.data.defaultCurrency);
     } catch {
       return apiError(400, "invalid_currency", "Currency must be a 3-letter code.");
+    }
+  }
+  if (parsed.data.paymentHandles !== undefined) {
+    const fields: [PaymentProvider, "venmoHandle" | "cashAppHandle" | "paypalHandle" | "zelleHandle"][] = [
+      ["venmo", "venmoHandle"],
+      ["cashApp", "cashAppHandle"],
+      ["paypal", "paypalHandle"],
+      ["zelle", "zelleHandle"],
+    ];
+    for (const [provider, column] of fields) {
+      const raw = parsed.data.paymentHandles[provider];
+      if (raw === undefined) continue;
+      const normalized = normalizePaymentHandle(provider, raw ?? "");
+      if (normalized === undefined) {
+        return apiError(400, "payment_handle_invalid", `That ${provider} handle doesn't look right.`);
+      }
+      data[column] = normalized;
     }
   }
   const updated = await prisma.user.update({ where: { id: me.id }, data });

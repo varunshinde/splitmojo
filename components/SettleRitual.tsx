@@ -13,6 +13,7 @@ import { amountStep, convertCurrency, minorToInputText } from "@/lib/currency";
 import { CurrencySelect } from "./CurrencySelect";
 import { effectiveRateScaled, formatRateLine, quoteIsLiveFor, type RateQuote } from "@/lib/live-rates";
 import { shortNameFor } from "@/lib/avatar";
+import { paymentHandoffOptions, type PaymentHandles } from "@/lib/payment-handoff";
 
 /* The settle-up ritual: two large avatars, a dotted arrow from debtor
    to creditor, one plain sentence, an editable amount defaulting to
@@ -50,6 +51,8 @@ export function SettleRitual({
   scopes,
   defaultScopeKey,
   liveConversion,
+  paymentHandles,
+  viewerCountry,
 }: {
   meId: string;
   meName: string;
@@ -65,6 +68,10 @@ export function SettleRitual({
   defaultScopeKey: ScopeKey;
   /** #126 server rate quote when the user enabled live conversion. */
   liveConversion?: RateQuote | null;
+  /** #217 recipient handles, passed only when the viewer owes them. */
+  paymentHandles?: PaymentHandles | null;
+  /** #217 viewer country from IP geo; unknown hides every provider. */
+  viewerCountry?: string | null;
 }) {
   const nonzero = scopes.filter((row) => row.netCents !== 0);
   const totalCents = scopes.reduce((sum, row) => sum + row.netCents, 0);
@@ -131,6 +138,20 @@ export function SettleRitual({
     : selected === "everything"
       ? `${buttonBase} — everything`
       : `${buttonBase} — ${scopePhrase}`;
+
+  // #217 payment handoff: payer only, live edited amount, and never
+  // when a different pay-in currency is selected (the link would
+  // carry the ledger amount into an app expecting the paid amount).
+  const handoff =
+    youPay && check.ok && paymentHandles && payCurrency === currency
+      ? paymentHandoffOptions({
+          handles: paymentHandles,
+          viewerCountry,
+          currency,
+          amountCents: check.cents,
+        })
+      : [];
+  const [copiedZelle, setCopiedZelle] = useState(false);
 
   return (
     <form action={recordSettlementForm} className="min-w-0 space-y-5" noValidate>
@@ -333,6 +354,62 @@ export function SettleRitual({
         {shortOther} confirms it before balances move.
         {selectedRow && nonzero.length > 1 ? " Other scopes stay exactly as they are." : ""}
       </p>
+
+      {handoff.length > 0 && check.ok && (
+        <div className="rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-4">
+          <p className="text-sm font-semibold text-ink">
+            Pay {shortOther} in an app first (optional)
+          </p>
+          <p className="mt-1 text-[13px] leading-5 text-neutral-500">
+            Opens the app with {formatMoney(check.cents, currency)} filled in. SplitMojo doesn&rsquo;t
+            send this payment — after paying, come back and record it above so {shortOther} can confirm
+            it. Check the name in the app matches {otherName} before you send.
+          </p>
+          <div className="mt-3 grid gap-2">
+            {handoff.map((option) =>
+              option.href ? (
+                <a
+                  key={option.provider}
+                  href={option.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:border-neutral-400"
+                >
+                  <span className="min-w-0 break-words">
+                    Pay {formatMoneySymbol(check.cents, currency)} with {option.label}
+                  </span>
+                  <span className="shrink-0 break-all text-[13px] font-medium text-neutral-500">
+                    {option.displayHandle} ↗
+                  </span>
+                </a>
+              ) : (
+                <button
+                  key={option.provider}
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(option.copyValue ?? "");
+                      setCopiedZelle(true);
+                    } catch {
+                      setCopiedZelle(false);
+                    }
+                  }}
+                  className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-left text-sm font-semibold text-ink transition hover:border-neutral-400"
+                >
+                  <span className="min-w-0 break-words">
+                    {copiedZelle
+                      ? `Copied — pay ${formatMoneySymbol(check.cents, currency)} with Zelle in your bank app`
+                      : `Copy Zelle details to pay ${formatMoneySymbol(check.cents, currency)}`}
+                  </span>
+                  <span className="shrink-0 break-all text-[13px] font-medium text-neutral-500">
+                    {option.displayHandle}
+                  </span>
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+      )}
     </form>
   );
 }

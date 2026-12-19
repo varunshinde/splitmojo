@@ -11,6 +11,8 @@ import { Avatar } from "@/components/Avatar";
 import { buttonClass, Card } from "@/components/ui/ui";
 import { SettleRitual } from "@/components/SettleRitual";
 import { getRateQuote } from "@/lib/live-rates";
+import { headers } from "next/headers";
+import { parseGeo } from "@/lib/device";
 export const dynamic = "force-dynamic";
 
 // Settle up, scope-aware (#125). Without parameters: one row per
@@ -113,6 +115,26 @@ export default async function SettlePage({
     if (other) {
       const defaultScopeKey: ScopeKey = originGroup ? `group:${originGroup.id}` : "outside";
       const originRow = rows.find((row) => row.key === defaultScopeKey);
+      // #217: fetch the counterparty's payment handles ONLY when the
+      // viewer owes them in some scope (the handoff is payer-only),
+      // and only for this already-validated person. Handles never
+      // ride general user payloads. Viewer country comes from the
+      // platform IP-geo header; unknown hides every provider.
+      const viewerOwes = nonzeroRows.some((row) => row.netCents < 0);
+      const paymentHandles = viewerOwes
+        ? await prisma.user
+            .findUnique({
+              where: { id: personId },
+              select: { venmoHandle: true, cashAppHandle: true, paypalHandle: true, zelleHandle: true },
+            })
+            .then((u) =>
+              u
+                ? { venmo: u.venmoHandle, cashApp: u.cashAppHandle, paypal: u.paypalHandle, zelle: u.zelleHandle }
+                : null,
+            )
+            .catch(() => null)
+        : null;
+      const viewerCountry = parseGeo(await headers()).country;
       const pending = settlementsRaw.filter(
         (s) =>
           s.status === "PENDING" &&
@@ -197,6 +219,8 @@ export default async function SettlePage({
                 scopes={rows}
                 defaultScopeKey={defaultScopeKey}
                 liveConversion={me.liveCurrencyConversion ? await getRateQuote() : null}
+                paymentHandles={paymentHandles}
+                viewerCountry={viewerCountry}
               />
             </Card>
           )}
