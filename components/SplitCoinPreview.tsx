@@ -46,7 +46,7 @@ export function SplitCoinPreview({
 
   return (
     <div className="rounded-2xl border border-neutral-200 bg-white px-4 py-3">
-      <div className="flex items-center gap-4 sm:gap-6">
+      <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-6">
         <SegmentedCoin slices={slices} size={112} ariaLabel={ariaLabel}>
           <CoinCenterPill
             label="Total"
@@ -75,7 +75,7 @@ export function SplitCoinPreview({
                       className="h-3.5 w-3.5 shrink-0 rounded"
                       style={{ backgroundColor: color.fill, opacity: color.opacity }}
                     />
-                    <span className="min-w-0 flex-1 truncate font-medium text-ink">{share.name}</span>
+                    <span className="min-w-0 flex-1 break-words font-medium text-ink">{share.name}</span>
                     <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-ink">
                       {share.cents > 0 ? formatMoneySymbol(share.cents, currency) : "—"}
                     </span>
