@@ -106,10 +106,10 @@ export function SplitParticipantRows({
                       ? "Share appears once you enter an amount"
                       : "Share appears once the split is valid"
                     : mode === "equal"
-                      ? person.id === payerId
+                      ? person.id === meId
                         ? "your share"
                         : "their share"
-                      : `${person.id === payerId ? "your" : "their"} share ${formatMoney(share, currency)}`}
+                      : `${person.id === meId ? "your" : "their"} share ${formatMoney(share, currency)}`}
                 </div>
               </div>
               {inputName ? (
@@ -148,6 +148,32 @@ export function SplitParticipantRows({
         {preview.error ?? `Shares add up to ${formatMoney(amountCents ?? 0, currency)}.`}
       </p>
     </div>
+  );
+}
+
+/** Literal consequence line when the payer is not one of the split
+ *  participants (#226): the payer is marked nowhere in the split rows,
+ *  so without this the balance saving creates is invisible. Neutral
+ *  ink: orange/teal stay reserved for money direction. */
+export function PayerNotInSplitNote({
+  payerName,
+  isMe,
+  pending,
+  invited,
+}: {
+  payerName: string;
+  isMe?: boolean;
+  pending?: boolean;
+  invited?: boolean;
+}) {
+  return (
+    <p className="mt-1.5 text-sm text-neutral-600">
+      {isMe
+        ? "You paid and are not in this split, so everyone in the split owes you."
+        : `${payerName} paid and is not in this split, so everyone in the split owes ${payerName}.`}
+      {pending && <> {payerName}&rsquo;s friend request is still pending. Saving still creates this balance.</>}
+      {invited && <> {payerName} has not signed up yet. Saving still creates this balance.</>}
+    </p>
   );
 }
 

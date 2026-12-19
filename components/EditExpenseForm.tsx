@@ -6,7 +6,7 @@ import { editExpenseForm } from "@/app/actions";
 import { CategorySelect } from "./CategorySelect";
 import { CurrencySelect } from "./CurrencySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
-import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
+import { PayerNotInSplitNote, SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
 import { Button, buttonClass, Input, Label, selectClass } from "./ui/ui";
 import { amountStep, minorToInputText } from "@/lib/currency";
 import { amountParseError, tryParseAmountCents } from "@/lib/validate";
@@ -15,6 +15,8 @@ export interface EditExpensePerson {
   id: string;
   name: string;
   email?: string;
+  isPlaceholder?: boolean;
+  pending?: boolean;
 }
 
 function percentageDefaults(
@@ -145,10 +147,13 @@ export function EditExpenseForm({
         >
           {people.map((person) => (
             <option key={person.id} value={person.id}>
-              {person.id === meId ? "You" : person.name}
+              {person.id === meId ? "You" : person.name}{person.pending ? " · request pending" : person.isPlaceholder ? " · invited" : ""}
             </option>
           ))}
         </select>
+        {!participantIds.includes(paidById) && (
+          <PayerNotInSplitNote payerName={people.find((person) => person.id === paidById)?.name ?? "Someone"} isMe={paidById === meId} pending={people.find((person) => person.id === paidById)?.pending} invited={people.find((person) => person.id === paidById)?.isPlaceholder} />
+        )}
       </div>
 
       {!hasItems && (

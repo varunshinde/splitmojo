@@ -5,7 +5,7 @@ import { addGroupExpenseForm } from "@/app/actions";
 import { CategorySelect } from "./CategorySelect";
 import { CurrencySelect } from "./CurrencySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
-import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
+import { PayerNotInSplitNote, SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
 import { Button, Input, Label, selectClass } from "./ui/ui";
 import { SplitCoinPreview } from "./SplitCoinPreview";
 import { splitPreview } from "@/lib/split-preview";
@@ -104,6 +104,9 @@ export function GroupExpenseForm({
               </option>
             ))}
           </select>
+          {!participantIds.includes(paidById) && (
+            <PayerNotInSplitNote payerName={members.find((m) => m.id === paidById)?.name ?? "Someone"} isMe={paidById === meId} />
+          )}
         </div>
         <div>
           <Label htmlFor="group-expense-category">Category</Label>

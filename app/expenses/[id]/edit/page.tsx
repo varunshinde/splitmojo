@@ -51,7 +51,7 @@ export default async function EditExpensePage({
   }
 
   const [splits, itemCount] = await Promise.all([
-    prisma.expenseSplit.findMany({ where: { expenseId: id }, include: { user: { select: { id: true, name: true, email: true } } } }),
+    prisma.expenseSplit.findMany({ where: { expenseId: id }, include: { user: { select: { id: true, name: true, email: true, isPlaceholder: true } } } }),
     prisma.expenseItem.count({ where: { expenseId: id } }),
   ]);
   const hasItems = itemCount > 0;
@@ -59,29 +59,29 @@ export default async function EditExpensePage({
 
   // People who may appear on this expense: existing parties always; plus
   // current group members (group) or my accepted/pending friends (friend expense).
-  const people = new Map<string, { id: string; name: string; email?: string }>();
-  for (const s of splits) people.set(s.user.id, { id: s.user.id, name: s.user.name, email: s.user.email });
+  const people = new Map<string, { id: string; name: string; email?: string; isPlaceholder?: boolean; pending?: boolean }>();
+  for (const s of splits) people.set(s.user.id, { id: s.user.id, name: s.user.name, email: s.user.email, isPlaceholder: s.user.isPlaceholder });
   if (!people.has(expense.paidById)) {
-    const payer = await prisma.user.findUnique({ where: { id: expense.paidById }, select: { id: true, name: true, email: true } });
+    const payer = await prisma.user.findUnique({ where: { id: expense.paidById }, select: { id: true, name: true, email: true, isPlaceholder: true } });
     if (payer) people.set(payer.id, payer);
   }
   if (expense.groupId) {
     const members = await prisma.groupMember.findMany({
       where: { groupId: expense.groupId, status: "MEMBER" },
-      include: { user: { select: { id: true, name: true, email: true } } },
+      include: { user: { select: { id: true, name: true, email: true, isPlaceholder: true } } },
     });
-    for (const m of members) people.set(m.user.id, { id: m.user.id, name: m.user.name, email: m.user.email });
+    for (const m of members) people.set(m.user.id, { id: m.user.id, name: m.user.name, email: m.user.email, isPlaceholder: m.user.isPlaceholder });
   } else {
     const rows = await prisma.friendship.findMany({
       where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
       include: {
-        userA: { select: { id: true, name: true, email: true } },
-        userB: { select: { id: true, name: true, email: true } },
+        userA: { select: { id: true, name: true, email: true, isPlaceholder: true } },
+        userB: { select: { id: true, name: true, email: true, isPlaceholder: true } },
       },
     });
     for (const r of rows) {
       const other = r.userAId === me.id ? r.userB : r.userA;
-      people.set(other.id, { id: other.id, name: other.name, email: other.email });
+      people.set(other.id, { id: other.id, name: other.name, email: other.email, isPlaceholder: other.isPlaceholder, pending: r.status === "PENDING" });
     }
   }
   if (!people.has(me.id)) people.set(me.id, { id: me.id, name: me.name, email: me.email });

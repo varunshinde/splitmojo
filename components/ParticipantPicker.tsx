@@ -182,7 +182,7 @@ export function ParticipantPicker({
                     type="button"
                     onClick={() => close(true)}
                     aria-label={`Close ${label}`}
-                    className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-100 text-neutral-600 active:scale-95"
+                    className="flex h-11 w-11 items-center justify-center rounded-full bg-neutral-100 text-neutral-600 active:scale-95"
                   >
                     <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
                       <path d="m6 6 12 12M18 6 6 18" />
@@ -222,14 +222,14 @@ export function ParticipantPicker({
                     {selected.length} selected
                   </span>
                   <span className="flex gap-1">
-                    <button type="button" onClick={selectFiltered} className="min-h-10 rounded-lg px-2 font-semibold text-brand-dark hover:bg-brand-light active:scale-95 md:min-h-8">
+                    <button type="button" onClick={selectFiltered} className="min-h-11 rounded-lg px-2 font-semibold text-brand-dark hover:bg-brand-light active:scale-95 md:min-h-8">
                       {query ? "Select shown" : selectAllLabel}
                     </button>
                     <button
                       type="button"
                       onClick={() => onChange([])}
                       disabled={selected.length === 0}
-                      className="min-h-10 rounded-lg px-2 font-semibold text-neutral-500 hover:bg-neutral-100 active:scale-95 disabled:opacity-40 md:min-h-8"
+                      className="min-h-11 rounded-lg px-2 font-semibold text-neutral-500 hover:bg-neutral-100 active:scale-95 disabled:opacity-40 md:min-h-8"
                     >
                       Clear
                     </button>
@@ -285,7 +285,7 @@ export function ParticipantPicker({
                           <span className="block truncate font-medium text-ink">{person.name}</span>
                           {(person.email || person.note) && (
                             <span className="block truncate text-xs text-neutral-500">
-                              {[person.email, person.note].filter(Boolean).join(" · ")}
+                              {[person.note, person.email].filter(Boolean).join(" · ")}
                             </span>
                           )}
                         </span>

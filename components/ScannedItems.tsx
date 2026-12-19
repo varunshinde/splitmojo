@@ -207,7 +207,9 @@ export function ScannedItems({
       </button>
       <p aria-live="polite" className={clsx("mt-1 text-sm", overTotal ? "font-medium text-owe" : "text-neutral-500")}>
         {valid.length === 0
-          ? "No items yet — add them above, or turn off item splitting."
+          ? useItemSplit
+            ? "No items yet. Add at least one item, or turn off “Split by these items”."
+            : "No items yet. Add an item if you want to split by items."
           : totalCents === null
             ? `Items add up to ${formatMoney(itemsSum, currency)}. Enter the expense total above to reconcile.`
             : overTotal

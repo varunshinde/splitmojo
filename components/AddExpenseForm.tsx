@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { addExpenseForm } from "@/app/actions";
 import { CategorySelect } from "./CategorySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
-import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
+import { PayerNotInSplitNote, SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
 import { Button, Input, Label, selectClass } from "./ui/ui";
 import { CameraIcon, ScanReceiptButton } from "./ScanReceipt";
 import {
@@ -138,6 +138,7 @@ export function AddExpenseForm({
   const setParticipantIds = context === "group" ? setGroupParticipantIds : setFriendParticipantIds;
   const payerOptions = candidates.length > 0 ? candidates : [me];
   const effectivePayer = payerOptions.some((p) => p.id === paidById) ? paidById : me.id;
+  const payerPerson = payerOptions.find((p) => p.id === effectivePayer);
   const pickerPeople: PickerPerson[] = candidates.map((person) => ({
     id: person.id,
     name: person.id === me.id ? "You" : person.name,
@@ -269,13 +270,28 @@ export function AddExpenseForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div><Label htmlFor="paidById">Paid by</Label>
           <select id="paidById" name="paidById" value={effectivePayer} onChange={(e) => setPaidById(e.target.value)} className={`${selectClass} w-full`}>
-            {payerOptions.map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? "You" : p.name}</option>)}
-          </select></div>
+            {payerOptions.map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? "You" : p.name}{p.pending ? " · request pending" : p.isPlaceholder ? " · invited" : ""}</option>)}
+          </select>
+          {payerPerson && !participantIds.includes(effectivePayer) && (
+            <PayerNotInSplitNote payerName={payerPerson.name} isMe={effectivePayer === me.id} pending={payerPerson.pending} invited={payerPerson.isPlaceholder} />
+          )}</div>
         <div><Label htmlFor="date">Date</Label><Input id="date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
       </div>
       <div><Label htmlFor="category">Category</Label><CategorySelect id="category" /></div>
 
-      {(scan || scanItems.length > 0) && (
+      {scan && scanItems.length === 0 && !useItemSplit ? (
+        // OCR read no items (#228): the full Items section would
+        // contradict the receipt card above ("turn off item splitting"
+        // that is already off). One quiet door keeps manual
+        // itemization reachable without the dead controls.
+        <button
+          type="button"
+          onClick={() => setScanItems([newScanItemDraft()])}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-brand-dark transition duration-150 hover:bg-brand-light active:scale-[0.98] md:min-h-9"
+        >
+          Add items manually
+        </button>
+      ) : (scan || scanItems.length > 0) && (
         <ScannedItems
           items={scanItems}
           onItemsChange={setScanItems}
