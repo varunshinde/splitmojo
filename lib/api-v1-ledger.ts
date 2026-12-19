@@ -285,6 +285,13 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
       where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
     });
     allowedIds = new Set([me.id, ...friendships.map((f) => (f.userAId === me.id ? f.userBId : f.userAId))]);
+    // #226: pending payer must be in the split (see app/actions.ts).
+    const pendingIds = new Set(
+      friendships.filter((f) => f.status === "PENDING").map((f) => (f.userAId === me.id ? f.userBId : f.userAId)),
+    );
+    if (pendingIds.has(paidById) && !participants.some((p) => p.userId === paidById)) {
+      fail(400, "payer_pending_not_participant", "The payer has a pending friend request and is not in the split.");
+    }
   }
   for (const id of [...participants.map((p) => p.userId), paidById]) {
     if (!allowedIds.has(id)) {

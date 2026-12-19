@@ -136,8 +136,19 @@ export function AddExpenseForm({
   }, [context, group, friends, me]);
   const participantIds = context === "group" ? groupParticipantIds : friendParticipantIds;
   const setParticipantIds = context === "group" ? setGroupParticipantIds : setFriendParticipantIds;
-  const payerOptions = candidates.length > 0 ? candidates : [me];
-  const effectivePayer = payerOptions.some((p) => p.id === paidById) ? paidById : me.id;
+  // A pending friend can be split with, but is never offered as payer
+  // from outside the split (#226): that silently created a balance owed
+  // to someone whose request was never accepted. Accepted friends (and
+  // you) may still pay without sharing.
+  const payerOptions = candidates.filter(
+    (p) => !p.pending || participantIds.includes(p.id),
+  );
+  const effectivePayer = payerOptions.some((p) => p.id === paidById)
+    ? paidById
+    : payerOptions.some((p) => p.id === me.id)
+      ? me.id
+      : (payerOptions[0]?.id ?? me.id);
+  const payerPerson = payerOptions.find((p) => p.id === effectivePayer);
   const pickerPeople: PickerPerson[] = candidates.map((person) => ({
     id: person.id,
     name: person.id === me.id ? "You" : person.name,
@@ -269,16 +280,35 @@ export function AddExpenseForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div><Label htmlFor="paidById">Paid by</Label>
           <select id="paidById" name="paidById" value={effectivePayer} onChange={(e) => setPaidById(e.target.value)} className={`${selectClass} w-full`}>
-            {payerOptions.map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? "You" : p.name}</option>)}
-          </select></div>
+            {payerOptions.map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? "You" : p.name}{p.pending ? " (request pending)" : p.isPlaceholder ? " (invited)" : ""}</option>)}
+          </select>
+          {payerPerson && !participantIds.includes(effectivePayer) && (
+            <p className="mt-1.5 text-xs text-neutral-500">
+              {effectivePayer === me.id ? "You paid" : `${payerPerson.name} paid`} and {effectivePayer === me.id ? "are" : "is"} not in the split — everyone in the split owes {effectivePayer === me.id ? "you" : payerPerson.name}.
+            </p>
+          )}
+          {payerPerson?.pending && (
+            <p className="mt-1.5 text-xs text-neutral-500">
+              {payerPerson.name} has not accepted your friend request yet — saving still records this balance.
+            </p>
+          )}
+          </div>
         <div><Label htmlFor="date">Date</Label><Input id="date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
       </div>
       <div><Label htmlFor="category">Category</Label><CategorySelect id="category" /></div>
 
-      {(scan || scanItems.length > 0) && (
+      {scan && scanItems.length === 0 ? (
+        <button
+          type="button"
+          onClick={() => { setScanItems([newScanItemDraft()]); setUseItemSplit(true); }}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-brand-dark transition duration-150 hover:bg-brand-light active:scale-[0.98] md:min-h-9"
+        >
+          Add items manually
+        </button>
+      ) : scanItems.length > 0 && (
         <ScannedItems
           items={scanItems}
-          onItemsChange={setScanItems}
+          onItemsChange={(next) => { setScanItems(next); if (next.length === 0) setUseItemSplit(false); }}
           participants={pickerPeople.filter((person) => participantIds.includes(person.id))}
           totalCents={amountCents}
           currency={currency || "USD"}

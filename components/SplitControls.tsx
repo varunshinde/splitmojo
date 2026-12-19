@@ -106,10 +106,10 @@ export function SplitParticipantRows({
                       ? "Share appears once you enter an amount"
                       : "Share appears once the split is valid"
                     : mode === "equal"
-                      ? person.id === payerId
+                      ? person.id === meId
                         ? "your share"
                         : "their share"
-                      : `${person.id === payerId ? "your" : "their"} share ${formatMoney(share, currency)}`}
+                      : `${person.id === meId ? "your" : "their"} share ${formatMoney(share, currency)}`}
                 </div>
               </div>
               {inputName ? (

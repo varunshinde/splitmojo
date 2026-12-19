@@ -506,6 +506,15 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
     // friendship row) and BLOCKED rows grant no rights.
     const friendships = await prisma.friendship.findMany({ where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: meId }, { userBId: meId }] } });
     allowedIds = new Set([meId, ...friendships.map((f) => (f.userAId === meId ? f.userBId : f.userAId))]);
+    // #226: a pending friend may share (and then may pay), but may not
+    // be the payer from outside the split — that silently created a
+    // balance owed to someone whose request was never accepted.
+    const pendingIds = new Set(
+      friendships.filter((f) => f.status === "PENDING").map((f) => (f.userAId === meId ? f.userBId : f.userAId)),
+    );
+    if (pendingIds.has(input.paidById) && !input.participantIds.includes(input.paidById)) {
+      throw new FormValidationError("expense_invalid", "payer has a pending friend request and is not in the split");
+    }
   }
   for (const id of [...input.participantIds, input.paidById]) {
     if (!allowedIds.has(id)) throw new Error("participant is not in scope for this expense");
