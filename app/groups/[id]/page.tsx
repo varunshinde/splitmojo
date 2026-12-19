@@ -21,6 +21,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { CoinCenterPill, CoinDisc, MiniCoin } from "@/components/Coins";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
+import { LocalDate } from "@/components/LocalDate";
 import { coinFraction } from "@/lib/split-coin";
 import { groupCoinSubline } from "@/lib/group-subline";
 export const dynamic = "force-dynamic";
@@ -200,13 +201,13 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-light text-xl font-bold text-brand-dark">{group.name.slice(0, 1).toUpperCase()}</span>
         <div className="min-w-0 flex-1 basis-56">
-          <h1 className="break-words text-2xl font-bold">{group.name}</h1>
+          <h1 title={group.name} className="line-clamp-2 break-words text-2xl font-bold md:line-clamp-none">{group.name}</h1>
           <p className={myBalance > 0 ? "mt-0.5 text-base font-semibold tabular-nums text-brand" : myBalance < 0 ? "mt-0.5 text-base font-semibold tabular-nums text-owe" : "mt-0.5 text-base text-neutral-500"}>
             {myBalance === 0
-              ? `You’re settled up in ${group.name}`
+              ? "You’re settled up in this group"
               : myBalance > 0
-                ? `You’re owed ${formatMoney(myBalance, group.baseCurrency)} in ${group.name}`
-                : `You owe ${formatMoney(-myBalance, group.baseCurrency)} in ${group.name}`}
+                ? `You’re owed ${formatMoney(myBalance, group.baseCurrency)} in this group`
+                : `You owe ${formatMoney(-myBalance, group.baseCurrency)} in this group`}
           </p>
           <p className="text-[13px] text-neutral-400">Base currency {group.baseCurrency}</p>
         </div>
@@ -310,7 +311,25 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         </div>
       )}
 
-      {tab === "balances" && (
+      {tab === "balances" && group.members.filter((m) => m.status === "MEMBER").length === 1 && !group.members.some((m) => m.status === "INVITED") && group.expenses.length === 0 && group.settlements.length === 0 && (
+        <div className="space-y-8">
+          <Card>
+            <h2 className="mb-1 text-lg font-semibold">Invite people to split with</h2>
+            <p className="mb-4 text-sm text-neutral-500">This group is just you so far. Invite someone and balances, the coin, and the settle plan appear here. They become members only when they accept.</p>
+            <InviteMembersForm groupId={id} friends={inviteFriends} />
+          </Card>
+          <ScanActionCluster
+            scanLabel="Scan a receipt"
+            scanAriaLabel={`Scan a receipt into ${group.name}`}
+            scanDestination={`/expenses/new?scan=1&group=${id}`}
+            addLabel="Add expense"
+            addAriaLabel={`Add an expense to ${group.name}`}
+            addHref={`/expenses/new?group=${id}`}
+          />
+        </div>
+      )}
+
+      {tab === "balances" && !(group.members.filter((m) => m.status === "MEMBER").length === 1 && !group.members.some((m) => m.status === "INVITED") && group.expenses.length === 0 && group.settlements.length === 0) && (
         <div className="space-y-8">
           <Card className="px-5 py-5">
             <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
@@ -336,7 +355,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 )}
               </CoinDisc>
               <div className="min-w-0 flex-1">
-                <div className="text-xs font-bold uppercase tracking-widest text-neutral-400">Your share of {group.name}</div>
+                <div className="text-xs font-bold uppercase tracking-widest text-neutral-400">Your share of this group</div>
                 <div className={`mt-1 text-2xl font-semibold tracking-tight tabular-nums ${myBalance > 0 ? "text-brand" : myBalance < 0 ? "text-owe" : "text-ink"}`}>
                   {myBalance === 0
                     ? "You're settled up"
@@ -367,7 +386,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                             : `${uid === me.id ? "You owe" : `${nameOf(uid)} owes`} ${formatMoney(-value, group.baseCurrency)} in ${group.name}.`
                       }
                     />
-                    <div className="mt-1.5 max-w-24 truncate text-xs font-semibold">{uid === me.id ? "You" : nameOf(uid)}</div>
+                    <div className="mt-1.5 min-h-8 max-w-24 break-words text-xs font-semibold leading-4">{uid === me.id ? "You" : nameOf(uid)}</div>
                     <div className={`whitespace-nowrap text-xs font-bold tabular-nums ${value > 0 ? "text-brand" : value < 0 ? "text-owe" : "text-neutral-400"}`}>
                       {value === 0 ? "settled" : `${value > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(value), group.baseCurrency)}`}
                     </div>
@@ -376,7 +395,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 {group.members.filter((m) => m.status === "INVITED").map((m) => (
                   <div key={m.userId} className="flex min-w-16 flex-col items-center text-center opacity-70">
                     <CoinDisc fraction={null} size={52} ariaLabel={`${m.user.email}: invitation pending.`} />
-                    <div className="mt-1.5 max-w-24 truncate text-xs font-semibold">{m.user.email}</div>
+                    <div className="mt-1.5 min-h-8 max-w-24 break-all text-xs font-semibold leading-4">{m.user.email}</div>
                     <div className="text-xs font-bold text-neutral-400">invited</div>
                   </div>
                 ))}
@@ -396,7 +415,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
           <section aria-label="Settle this group">
             <h2 className="text-lg font-semibold">Settle this group</h2>
             <p className="mb-2 text-sm text-neutral-500">
-              The simplest way to settle {group.name} on its own — fewer payments, everyone&rsquo;s total stays the same,
+              The simplest way to settle this group on its own — fewer payments, everyone&rsquo;s total stays the same,
               and balances outside this group are untouched.
             </p>
             {group.settlements.some((s) => s.status === "PENDING") && (
@@ -406,13 +425,13 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             )}
             {debts.length === 0 ? (
               <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">
-                All settled in {group.name}. Any balances with these people outside the group stay separate.
+                All settled in this group. Any balances with these people outside the group stay separate.
               </p>
             ) : (
               <>
               {myBalance === 0 && (
                 <p className="mb-2 rounded-xl bg-neutral-100 px-3 py-2 text-sm text-neutral-700">
-                  You&rsquo;re settled in {group.name} — the payments below are between other members.
+                  You&rsquo;re settled in this group — the payments below are between other members.
                 </p>
               )}
               <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-2">
@@ -448,6 +467,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     name={uid === me.id ? "You" : nameOf(uid)}
                     avatarName={uid === me.id ? nameOf(me.id) : undefined}
                     seed={seedOf(uid)}
+                    wrapName
                     direction={value > 0 ? "gets back" : "owes"}
                     amountCents={value}
                     currency={group.baseCurrency}
@@ -550,8 +570,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     </>
                   ) : (
                     <>
-                      <div className="truncate text-base font-medium">{m.userId === me.id ? "You" : m.user.name}{m.user.isPro ? " · Pro" : ""}</div>
-                      <div className="truncate text-[13px] text-neutral-500">{m.userId === me.id ? m.user.email : `Joined ${m.joinedAt.toISOString().slice(0, 10)}`}</div>
+                      <div className="break-words text-base font-medium">{m.userId === me.id ? "You" : m.user.name}{m.user.isPro ? " · Pro" : ""}</div>
+                      <div className="text-[13px] text-neutral-500">Joined <LocalDate iso={m.joinedAt.toISOString()} />{m.user.isPlaceholder ? " · not signed up yet" : ""}</div>
                     </>
                   )}
                 </div>

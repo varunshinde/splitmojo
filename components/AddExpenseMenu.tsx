@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { clsx } from "clsx";
@@ -24,7 +25,9 @@ const menuRowClass =
   "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition duration-150 hover:bg-neutral-100 active:scale-[0.99]";
 
 export function DesktopAddMenu() {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [pathname]);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -74,6 +77,7 @@ export function MobileAddTab() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const active = pathname.startsWith("/expenses/new");
+  useEffect(() => { setOpen(false); }, [pathname]);
 
   useEffect(() => {
     if (!open) return;
@@ -108,7 +112,12 @@ export function MobileAddTab() {
           </span>
         </span>
       </button>
-      {open && (
+      {open &&
+        // Portal to body (#216 verifier): the tab bar's backdrop-blur
+        // makes it the containing block for fixed descendants, so an
+        // in-tree inset-0 covered only the 60px bar and backdrop taps
+        // never closed the sheet.
+        createPortal(
         <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Add expense">
           <button type="button" aria-label="Close" className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
           <div className="absolute inset-x-0 bottom-0 rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
@@ -144,8 +153,9 @@ export function MobileAddTab() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body,
+        )}
     </>
   );
 }
