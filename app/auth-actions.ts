@@ -686,6 +686,12 @@ export async function deleteAccountAction(formData: FormData) {
     data: {
       name: "Deleted user",
       email: `deleted-${user.id}@deleted.splitmojo.invalid`,
+      // #217: payment handles are personal identifiers — wiped with
+      // the rest of the identity on anonymization.
+      venmoHandle: null,
+      cashAppHandle: null,
+      paypalHandle: null,
+      zelleHandle: null,
       passwordHash: null,
       emailVerifiedAt: null,
       isPlaceholder: true,

@@ -58,8 +58,11 @@ export async function requireBearerUser(
   return resolveSessionUser(bearerToken(headersList));
 }
 
-/** The profile shape every endpoint returns. Never includes password
- *  material, admin flags, or geo stamps. */
+/** The OWN-profile shape endpoints return to the session user.
+ *  Never includes password material, admin flags, or geo stamps.
+ *  #217 payment handles appear here only because every caller is
+ *  the account owner; they must never be added to friend/group
+ *  payloads. */
 export function publicProfile(user: User) {
   return {
     id: user.id,
@@ -69,6 +72,12 @@ export function publicProfile(user: User) {
     isPro: user.isPro,
     emailVerified: user.emailVerifiedAt !== null,
     createdAt: user.createdAt.toISOString(),
+    paymentHandles: {
+      venmo: user.venmoHandle,
+      cashApp: user.cashAppHandle,
+      paypal: user.paypalHandle,
+      zelle: user.zelleHandle,
+    },
   };
 }
 

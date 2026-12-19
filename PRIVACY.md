@@ -61,10 +61,19 @@ updates itself when you travel. There are
 trackers** anywhere in the app. Error reporting (above) is not tracking —
 it sends data only when something actually goes wrong.
 
+**Payment handles (optional).** If you save a Venmo, Cash App, PayPal.me, or
+Zelle handle in Settings, we store that handle so the settle screen can offer
+someone who owes you a button that opens their payment app with the amount
+filled in. Your handle is shown only to a person who currently owes you, on
+that settle screen — never in friend lists, groups, or search. You can remove
+a handle any time by clearing the field, and deleting your account erases
+them. We cannot verify a handle belongs to you.
+
 **What we never collect.** We do not process payments and never see your bank,
-card, or payment-app details — a "settlement" in SplitMojo is a record that
-money changed hands, not a transfer. We do not sell personal data. We do not
-run ads.
+card, or payment-app credentials or balances — a "settlement" in SplitMojo is
+a record that money changed hands, not a transfer, and a payment-handoff
+button only opens the other app; the payment itself happens there. We do not
+sell personal data. We do not run ads.
 
 ## The Android app
 

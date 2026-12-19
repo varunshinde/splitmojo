@@ -5,7 +5,7 @@ import { getFriends, getMyGroupSummaries, publicUserSelect } from "@/lib/data";
 import { describeDevice, hashDeviceToken, locationLabel, DEVICE_TOKEN_COOKIE } from "@/lib/device";
 import { formatMoney } from "@/lib/format";
 import { cookies } from "next/headers";
-import { removeDefaultSplitForm, setDefaultSplitForm, updateProfileForm } from "../actions";
+import { removeDefaultSplitForm, setDefaultSplitForm, updatePaymentHandlesForm, updateProfileForm } from "../actions";
 import { deleteAccountAction } from "../auth-actions";
 import { changePasswordAction, revokeTrustedDeviceAction } from "../auth-actions";
 import { Avatar } from "@/components/Avatar";
@@ -53,6 +53,38 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Receipt storage used: {(Number(me.receiptStorageUsedBytes) / (1024 * 1024)).toFixed(1)} MB of {(Number(me.receiptStorageQuotaBytes) / (1024 * 1024 * 1024)).toFixed(0)} GB
         </div>
         <a className="mt-2 inline-flex min-h-11 items-center font-semibold text-brand hover:underline md:min-h-0" href="/api/export">Export all my data (JSON)</a>
+      </Card>
+
+      <Card>
+        <h2 className="mb-1 text-lg font-semibold">Payment handles</h2>
+        <p className="mb-3 text-sm text-neutral-500">
+          Optional. When someone owes you, the settle screen can offer a button that opens their payment
+          app with the amount filled in for your handle — SplitMojo never sends the payment, and they
+          still record it here for you to confirm. Handles are shown only to a person who owes you, on
+          that settle screen. Check the spelling: money goes to whoever owns the handle, and we can&rsquo;t
+          verify it&rsquo;s yours. Leave a field blank to remove that handle.
+        </p>
+        <form action={updatePaymentHandlesForm} className="grid gap-3 sm:grid-cols-2">
+          <div className="min-w-0">
+            <Label htmlFor="venmoHandle">Venmo username</Label>
+            <Input id="venmoHandle" name="venmoHandle" defaultValue={me.venmoHandle ?? ""} placeholder="@your-name" autoComplete="off" maxLength={60} />
+          </div>
+          <div className="min-w-0">
+            <Label htmlFor="cashAppHandle">Cash App $Cashtag</Label>
+            <Input id="cashAppHandle" name="cashAppHandle" defaultValue={me.cashAppHandle ?? ""} placeholder="$yourname" autoComplete="off" maxLength={60} />
+          </div>
+          <div className="min-w-0">
+            <Label htmlFor="paypalHandle">PayPal.me name</Label>
+            <Input id="paypalHandle" name="paypalHandle" defaultValue={me.paypalHandle ?? ""} placeholder="paypal.me/yourname" autoComplete="off" maxLength={60} />
+          </div>
+          <div className="min-w-0">
+            <Label htmlFor="zelleHandle">Zelle email or US phone</Label>
+            <Input id="zelleHandle" name="zelleHandle" defaultValue={me.zelleHandle ?? ""} placeholder="you@example.com" autoComplete="off" maxLength={254} />
+          </div>
+          <div className="sm:col-span-2">
+            <Button type="submit" variant="secondary">Save payment handles</Button>
+          </div>
+        </form>
       </Card>
 
       <Card>
