@@ -6,6 +6,7 @@ import { logoutAction } from "./auth-actions";
 import { Avatar } from "@/components/Avatar";
 import { LogoMark } from "@/components/LogoMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { AccountMenu } from "@/components/AccountMenu";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { headers } from "next/headers";
 import { NavLinks } from "@/components/NavLinks";
@@ -14,6 +15,7 @@ import { DesktopAddMenu } from "@/components/AddExpenseMenu";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { ScanProvider } from "@/components/ScanReceipt";
 import { VersionCheck } from "@/components/VersionCheck";
+import { TimeZoneSync } from "@/components/TimeZoneSync";
 import { BUILD_ID } from "@/lib/version";
 import { buttonClass } from "@/components/ui/ui";
 
@@ -75,31 +77,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <div className="ml-auto flex shrink-0 items-center gap-2">
                   <Link href="/settle" className={buttonClass("secondary")}>Settle up</Link>
                   <DesktopAddMenu />
-                  <details className="group relative">
-                    <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0 md:min-w-0 [&::-webkit-details-marker]:hidden">
-                      <Avatar name={user.name} seed={user.email} />
-                    </summary>
-                    <div className="absolute right-0 mt-2 w-56 rounded-xl border border-neutral-200 bg-white p-2 shadow-lg">
-                      <div className="px-2 py-1.5">
-                        <div className="text-sm font-semibold">{user.name}{user.isPro ? " · Pro" : ""}</div>
-                        <div className="truncate text-xs text-neutral-500">{user.email}</div>
-                      </div>
-                      <div className="px-2 py-1.5">
-                        <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-400">Theme</div>
-                        <ThemeToggle compact />
-                      </div>
-                      <Link href="/settings" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Settings</Link>
-                      <Link href="/insights" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Insights</Link>
-                      <Link href="/feedback" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Feedback</Link>
-                      {user.isAdmin && (
-                        <Link href="/admin" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:bg-brand-light md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Admin panel</Link>
-                      )}
-                      <Link href="/activity" className="flex min-h-11 items-center rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-100 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Activity</Link>
-                      <form action={logoutAction}>
-                        <button type="submit" className="flex min-h-11 w-full items-center rounded-lg px-2 py-1.5 text-left text-sm text-red-700 hover:bg-red-50 md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Log out</button>
-                      </form>
-                    </div>
-                  </details>
+                  <div className="hidden md:block">
+                    <ThemeToggle iconsOnly />
+                  </div>
+                  <AccountMenu name={user.name} email={user.email} isPro={user.isPro} isAdmin={user.isAdmin} logoutAction={logoutAction} />
                 </div>
               </div>
             </header>
@@ -118,6 +99,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </div>
             <MobileTabBar />
             <VersionCheck buildId={BUILD_ID} />
+            <TimeZoneSync />
           </ScanProvider>
         )}
       </body>

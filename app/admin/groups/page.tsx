@@ -62,7 +62,7 @@ export default async function AdminGroupsPage({
                   <div className="text-xs text-neutral-500">base currency {g.baseCurrency}</div>
                 </td>
                 <td className="px-4 py-3 text-neutral-600">{g.type}</td>
-                <td className="px-4 py-3 text-neutral-600">{g.createdAt.toISOString().slice(0, 10)}</td>
+                <td className="px-4 py-3 text-neutral-600">{g.createdAt.toISOString().slice(0, 10)} UTC</td>
                 <td className="px-4 py-3 text-right text-neutral-600">{g._count.members}</td>
                 <td className="px-4 py-3 text-right text-neutral-600">{g._count.expenses}</td>
                 <td className="px-4 py-3 text-right text-neutral-600">{g._count.settlements}</td>

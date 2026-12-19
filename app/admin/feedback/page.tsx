@@ -46,7 +46,7 @@ export default async function AdminFeedbackPage({
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${f.category === "bug" ? "bg-red-100 text-red-700" : f.category === "idea" ? "bg-brand-light text-brand-dark" : "bg-neutral-100 text-neutral-600"}`}>
                   {CATEGORY_LABEL[f.category] ?? f.category}
                 </span>
-                <span className="ml-auto text-xs text-neutral-400">{f.createdAt.toISOString().slice(0, 10)}</span>
+                <span className="ml-auto text-xs text-neutral-400">{f.createdAt.toISOString().slice(0, 10)} UTC</span>
               </div>
               <p className="whitespace-pre-wrap text-sm text-neutral-700">{f.message}</p>
               <form action={setFeedbackStatusForm} className="mt-3">

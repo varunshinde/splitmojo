@@ -10,6 +10,7 @@ import { ReceiptScanner } from "@/components/ReceiptScanner";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
 import { amountStep } from "@/lib/currency";
+import { LocalDate } from "@/components/LocalDate";
 export const dynamic = "force-dynamic";
 // Route param is the EXPENSE id; its receipt (if any) is itemized here.
 // Access is scoped: only participants of the expense can view it (else 404).
@@ -45,7 +46,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       </p>
       {expense.voidedAt && (
         <div className="rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
-          This expense was <strong>voided</strong>{expense.voidedById ? <> by <strong>{expense.voidedById === me.id ? "you" : participants.get(expense.voidedById) ?? "a participant"}</strong></> : null} on {expense.voidedAt.toISOString().slice(0, 10)} — it no longer counts toward anyone&rsquo;s balances. It is kept here as history.
+          This expense was <strong>voided</strong>{expense.voidedById ? <> by <strong>{expense.voidedById === me.id ? "you" : participants.get(expense.voidedById) ?? "a participant"}</strong></> : null} on <LocalDate iso={expense.voidedAt.toISOString()} /> — it no longer counts toward anyone&rsquo;s balances. It is kept here as history.
           {(isPayer || expense.voidedById === me.id) && (
             <form action={restoreExpenseForm} className="mt-2">
               <input type="hidden" name="expenseId" value={expense.id} />
@@ -63,7 +64,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         {expense.receipt ? (
           <p className="text-sm text-neutral-500">
             <a className="font-medium text-brand underline" href={`/api/receipts/${expense.receipt.id}`} target="_blank" rel="noreferrer">View receipt image</a>
-            {" "}· {(Number(expense.receipt.fileSizeBytes) / 1024).toFixed(0)} KB · uploaded {expense.receipt.uploadedAt.toISOString().slice(0, 10)} (full resolution, private — only expense participants can open it)
+            {" "}· {(Number(expense.receipt.fileSizeBytes) / 1024).toFixed(0)} KB · uploaded <LocalDate iso={expense.receipt.uploadedAt.toISOString()} /> (full resolution, private — only expense participants can open it)
           </p>
         ) : (
           <p className="text-sm text-neutral-500">No receipt uploaded yet. Start from the real bill: add a photo of it, then itemize below.</p>

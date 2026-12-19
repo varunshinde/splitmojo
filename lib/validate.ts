@@ -83,12 +83,29 @@ export function parseExactMinor(raw: unknown, currency = "USD"): number {
   return parseAmountCents(text, currency);
 }
 
-/** Parse a YYYY-MM-DD date (or empty -> now). Rejects invalid dates. */
+/**
+ * Parse an expense calendar date (#146). Strict YYYY-MM-DD only,
+ * stored at UTC midnight: an expense date is a timezone-free
+ * calendar date that must never shift by viewer. Datetimes/offsets
+ * are rejected (they would move the calendar day), and impossible
+ * dates (2026-02-31) are rejected instead of rolling into March.
+ * Empty defaults to today's UTC calendar date for API compatibility
+ * (the web form always sends the viewer's local date; API clients
+ * should send the date explicitly).
+ */
 export function parseDate(raw: unknown): Date {
   const s = String(raw ?? "").trim();
-  if (!s) return new Date();
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) throw new Error("invalid date");
+  if (!s) {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!match) throw new Error("invalid date");
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) {
+    throw new Error("invalid date");
+  }
   return d;
 }
 

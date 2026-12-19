@@ -179,7 +179,7 @@ export default async function AdminUserDetailPage({
             {memberships.map((m) => (
               <li key={m.groupId} className="flex items-center justify-between py-2">
                 <Link href={`/admin/groups/${m.group.id}`} className="text-brand-dark hover:underline">{m.group.name}</Link>
-                <span className="text-xs text-neutral-500">{m.status} · joined {m.joinedAt.toISOString().slice(0, 10)}</span>
+                <span className="text-xs text-neutral-500">{m.status} · joined {m.joinedAt.toISOString().slice(0, 10)} UTC</span>
               </li>
             ))}
             {memberships.length === 0 && <li className="py-2 text-neutral-500">No groups.</li>}

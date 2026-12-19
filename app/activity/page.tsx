@@ -7,6 +7,7 @@ import { formatMoney } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
 import { Card } from "@/components/ui/ui";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
+import { LocalDate } from "@/components/LocalDate";
 export const dynamic = "force-dynamic";
 
 // Global activity feed: every expense and settlement the session user is
@@ -96,7 +97,7 @@ export default async function ActivityPage() {
                     : <>You declined a friend request from {nameOf.get(item.decline.otherId ?? "")?.name ?? "a user"}</>}
                 </div>
                 <div className="break-words text-[13px] text-neutral-500">
-                  {item.decline.createdAt.toISOString().slice(0, 10)} · friend request
+                  <LocalDate iso={item.decline.createdAt.toISOString()} /> · friend request
                   {item.decline.iAmRequester && " · expenses you already split together are unchanged"}
                 </div>
               </div>
@@ -116,7 +117,7 @@ export default async function ActivityPage() {
                   {item.settlement.status === "VOID_REQUESTED" && <span className="ml-2 inline-block whitespace-nowrap rounded bg-red-50 px-1.5 py-0.5 align-middle text-xs font-semibold text-red-700">Void requested</span>}
                 </div>
                 <div className="break-words text-[13px] text-neutral-500">
-                  {item.settlement.createdAt.toISOString().slice(0, 10)} · settlement
+                  <LocalDate iso={item.settlement.createdAt.toISOString()} /> · settlement
                   {item.settlement.status === "PENDING" && " · doesn't count until confirmed"}
                   {item.settlement.status === "VOIDED" && " · voided — doesn't count"}
                   {item.settlement.status === "VOID_REQUESTED" && " · still counts until the other person agrees to void it"}
