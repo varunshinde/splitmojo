@@ -21,7 +21,8 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { CoinCenterPill, CoinDisc, MiniCoin } from "@/components/Coins";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
-import { LocalDate } from "@/components/LocalDate";
+import { LocalDate, LocalDateTime } from "@/components/LocalDate";
+import { getViewerCalendarNow } from "@/lib/viewer-time-server";
 import { coinFraction } from "@/lib/split-coin";
 import { groupCoinSubline } from "@/lib/group-subline";
 export const dynamic = "force-dynamic";
@@ -164,8 +165,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       .map(([name, cents]) => ({ name, cents, percent: total > 0 ? Math.round((cents / total) * 100) : 0 }))
       .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
   };
-  const now = new Date();
-  const currentMonthIndex = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  // #146: month coins end at the viewer's local current month.
+  const calendarNow = await getViewerCalendarNow();
+  const currentMonthIndex = calendarNow.getUTCFullYear() * 12 + calendarNow.getUTCMonth();
   const byMonth = Array.from({ length: 6 }, (_, offset) => {
     const index = currentMonthIndex - 5 + offset;
     const year = Math.floor(index / 12);
@@ -252,7 +254,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     </p>
                     <p className="text-[13px] leading-5 text-neutral-400">
                       Split: {e.splits.map((split) => `${split.userId === me.id ? "You" : nameOf(split.userId)} ${formatMoney(split.amountOwedInCents, e.currency)}`).join(" · ")}
-                      {e.voidedAt ? ` · voided by ${e.voidedById ? nameOf(e.voidedById) : "a participant"} on ${e.voidedAt.toISOString().slice(0, 10)}` : ""}
+                      {e.voidedAt ? <> · voided by {e.voidedById ? nameOf(e.voidedById) : "a participant"} on <LocalDate iso={e.voidedAt.toISOString()} /></> : ""}
                     </p>
                     {e.notes && <p className="mt-1 text-sm text-neutral-500">{e.notes}</p>}
                     <div className="mt-1 flex flex-wrap items-center gap-x-4 text-sm">
@@ -489,7 +491,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
               <h2 className="mb-1 text-lg font-semibold">Recorded payments</h2>
               {group.settlements.map((s) => (
                 <div key={s.id} className="flex min-h-[52px] flex-wrap items-center gap-2 border-t border-neutral-100 py-2 text-sm text-neutral-600 first:border-t-0 md:min-h-12">
-                  <span className="min-w-0 flex-1 basis-48">{s.fromUserId === me.id ? "You" : s.fromUser.name} paid {s.toUserId === me.id ? "you" : s.toUser.name} <b className="whitespace-nowrap tabular-nums">{formatMoney(s.amountInCents, s.currency)}</b>{s.paidCurrency && s.paidAmountInCents !== null ? <> · paid <b className="whitespace-nowrap tabular-nums">{formatMoney(s.paidAmountInCents, s.paidCurrency)}</b>{s.rateSource ? ` (${s.rateSource}${s.rateDate ? `, ${s.rateDate}` : ""})` : ""}</> : null} · <span className="whitespace-nowrap">{s.createdAt.toISOString().slice(0, 10)}</span>
+                  <span className="min-w-0 flex-1 basis-48">{s.fromUserId === me.id ? "You" : s.fromUser.name} paid {s.toUserId === me.id ? "you" : s.toUser.name} <b className="whitespace-nowrap tabular-nums">{formatMoney(s.amountInCents, s.currency)}</b>{s.paidCurrency && s.paidAmountInCents !== null ? <> · paid <b className="whitespace-nowrap tabular-nums">{formatMoney(s.paidAmountInCents, s.paidCurrency)}</b>{s.rateSource ? ` (${s.rateSource}${s.rateDate ? `, ${s.rateDate}` : ""})` : ""}</> : null} · <span className="whitespace-nowrap"><LocalDate iso={s.createdAt.toISOString()} /></span>
                     {s.status === "PENDING" && <span className="ml-2 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Pending confirmation</span>}
                     {s.status === "VOIDED" && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                     {s.status === "VOID_REQUESTED" && <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
@@ -605,7 +607,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 {group.activities.map((a) => (
                   <div key={a.id} className="flex min-h-[52px] flex-col justify-center py-2 md:min-h-12">
                     <span className="text-sm text-ink">{renderActivity(a, activityLabelOf)}</span>
-                    <span className="text-[13px] tabular-nums text-neutral-400">{a.createdAt.toISOString().slice(0, 16).replace("T", " ")}</span>
+                    <span className="text-[13px] tabular-nums text-neutral-400"><LocalDateTime iso={a.createdAt.toISOString()} /></span>
                   </div>
                 ))}
               </div>

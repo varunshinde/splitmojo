@@ -18,6 +18,7 @@ import { Avatar } from "@/components/Avatar";
 import { categoryColor } from "@/lib/split-coin";
 import { InsightsExplorer } from "@/components/InsightsExplorer";
 import { Card } from "@/components/ui/ui";
+import { getViewerCalendarNow } from "@/lib/viewer-time-server";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +58,10 @@ export default async function InsightsPage({
 }) {
   const me = await requireUser();
   const sp = await searchParams;
-  const selection = parseInsightsSelection(sp.period, sp.month);
+  // #146: "today / this month" follow the viewer's local calendar
+  // (browser IANA zone cookie), not UTC.
+  const calendarNow = await getViewerCalendarNow();
+  const selection = parseInsightsSelection(sp.period, sp.month, calendarNow);
   const currency = me.defaultCurrency;
   const expenses = await getMyExpenses(me.id);
   const entries = myShareEntries(expenses, me.id, currency);
@@ -99,7 +103,7 @@ export default async function InsightsPage({
     withKind = "group";
   }
 
-  const summary = summarizeInsightsRange(entries, selection, spentWith, me.id);
+  const summary = summarizeInsightsRange(entries, selection, spentWith, me.id, calendarNow);
   const { range } = summary;
   const category = sp.category && summary.categories.some((row) => row.name === sp.category)
     ? sp.category
@@ -131,7 +135,7 @@ export default async function InsightsPage({
       })),
   ];
 
-  const monthKey = selection.kind === "month" && selection.month ? selection.month : currentMonthKey();
+  const monthKey = selection.kind === "month" && selection.month ? selection.month : currentMonthKey(calendarNow);
   const periodPills: { label: string; href: string; active: boolean }[] = [
     { label: "7D", href: lensHref({ selection: { kind: "7d", month: null }, withParam, category: null, day: null }), active: selection.kind === "7d" },
     { label: "30D", href: lensHref({ selection: { kind: "30d", month: null }, withParam, category: null, day: null }), active: selection.kind === "30d" },
@@ -361,7 +365,7 @@ export default async function InsightsPage({
             >
               {monthKeyLabel(monthKey)}
             </Link>
-            {monthKey < currentMonthKey() ? (
+            {monthKey < currentMonthKey(calendarNow) ? (
               <Link
                 href={lensHref({ selection: { kind: "month", month: shiftMonthKey(monthKey, 1) }, withParam, category: null, day: null })}
                 aria-label="Next month"

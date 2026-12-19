@@ -6,6 +6,7 @@ import { groupSettlePlan, scopeBreakdown } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { myShareEntries, summarizeInsights } from "@/lib/insights";
+import { getViewerCalendarNow } from "@/lib/viewer-time-server";
 import { Avatar } from "@/components/Avatar";
 import { Button, buttonClass, Card } from "@/components/ui/ui";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -134,7 +135,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // requests count, they are shareable). Only then do the Scan/Add
   // doors hide and the Start card lead.
   const isTrulyEmpty = isNewUser && friends.length === 0 && friendReq.outgoing.length === 0;
-  const insights = summarizeInsights(myShareEntries(expensesRaw, me.id, cur), "this-month");
+  // #146: dashboard "this month" must agree with Insights — viewer-local calendar.
+  const insights = summarizeInsights(myShareEntries(expensesRaw, me.id, cur), "this-month", await getViewerCalendarNow());
   const groupRows = groups.map((group) => ({
     group,
     net: myNet(me.id, group.expenses.map((e) => expenseToCurrency(e, group.baseCurrency)), group.settlements.map((x) => settlementToCurrency(x, group.baseCurrency))),

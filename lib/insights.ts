@@ -178,7 +178,13 @@ export function summarizeInsights(
     const index = monthIndex(entry.date);
     return index >= start && index <= end;
   };
-  const currentEntries = entries.filter((entry) => inRange(entry, range.start, range.end));
+  // Cap at the viewer's today (#146): a future-dated expense in the
+  // current month must not inflate the dashboard/API total while the
+  // Insights page (range core, capped at today) excludes it — the
+  // two surfaces have to agree. `now` is the viewer calendar date.
+  const tomorrowStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) + 86_400_000;
+  const notFuture = (entry: MyShareEntry) => entry.date.getTime() < tomorrowStart;
+  const currentEntries = entries.filter((entry) => inRange(entry, range.start, range.end) && notFuture(entry));
   const previousEntries = entries.filter((entry) => inRange(entry, range.previousStart, range.previousEnd));
   const totalCents = currentEntries.reduce((sum, entry) => sum + entry.cents, 0);
   const previousTotalCents = previousEntries.reduce((sum, entry) => sum + entry.cents, 0);
@@ -189,13 +195,13 @@ export function summarizeInsights(
     return {
       ...labels,
       cents: entries
-        .filter((entry) => monthIndex(entry.date) === index)
+        .filter((entry) => monthIndex(entry.date) === index && notFuture(entry))
         .reduce((sum, entry) => sum + entry.cents, 0),
       isCurrent: index === currentMonth,
     };
   });
 
-  const thisMonthEntries = entries.filter((entry) => monthIndex(entry.date) === currentMonth);
+  const thisMonthEntries = entries.filter((entry) => monthIndex(entry.date) === currentMonth && notFuture(entry));
   const thisMonthCategories = rankedCategories(thisMonthEntries);
 
   return {
@@ -288,9 +294,14 @@ export function parseInsightsPeriod(value: string | undefined): InsightsPeriod {
 // periods untouched; the Insights page reads from here. One filtered
 // entry set feeds every section, so hero = categories = bars =
 // who-covered, in cents, under every period x Spent-with combination.
-// Dates bucket in UTC (expense dates are instants; the legacy core
-// already month-indexes in UTC), periods cap at today so a
-// future-dated expense never inflates the current lens.
+// Dates bucket as calendar dates (#146): expense dates are
+// timezone-free calendar dates stored at UTC midnight, so UTC
+// month/day math on them is calendar arithmetic that never shifts
+// by viewer. The `now` arguments below must be the viewer's local
+// calendar date (lib/viewer-time.ts viewerCalendarNow), not a raw
+// instant — that is what makes "today / this month / elapsed days"
+// follow the viewer's zone. Periods cap at today so a future-dated
+// expense never inflates the current lens.
 
 export type InsightsSelectionKind = "7d" | "30d" | "month" | "6m" | "all";
 

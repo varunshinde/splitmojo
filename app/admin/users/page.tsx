@@ -126,9 +126,9 @@ export default async function AdminUsersPage({
                 <td className="px-4 py-3"><UserBadges u={u} /></td>
                 <td className="px-4 py-3 text-neutral-600">
                   {u.lastLoginCity && u.lastLoginCity !== "Unknown" ? `${u.lastLoginCity}, ${u.lastLoginCountry}` : u.signupCountry && u.signupCountry !== "Unknown" ? u.signupCountry : "—"}
-                  {u.lastLoginAt && <div className="text-xs text-neutral-400">last login {u.lastLoginAt.toISOString().slice(0, 10)}</div>}
+                  {u.lastLoginAt && <div className="text-xs text-neutral-400">last login {u.lastLoginAt.toISOString().slice(0, 10)} UTC</div>}
                 </td>
-                <td className="px-4 py-3 text-neutral-600">{u.createdAt.toISOString().slice(0, 10)}</td>
+                <td className="px-4 py-3 text-neutral-600">{u.createdAt.toISOString().slice(0, 10)} UTC</td>
                 <td className="px-4 py-3 text-right text-neutral-600">{u._count.memberships}</td>
                 <td className="px-4 py-3 text-right text-neutral-600">{u._count.paidExpenses}</td>
                 <td className="px-4 py-3 text-right text-neutral-600">{u._count.sessions}</td>

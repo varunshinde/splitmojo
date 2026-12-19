@@ -15,6 +15,7 @@ import { DesktopAddMenu } from "@/components/AddExpenseMenu";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { ScanProvider } from "@/components/ScanReceipt";
 import { VersionCheck } from "@/components/VersionCheck";
+import { TimeZoneSync } from "@/components/TimeZoneSync";
 import { BUILD_ID } from "@/lib/version";
 import { buttonClass } from "@/components/ui/ui";
 
@@ -98,6 +99,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </div>
             <MobileTabBar />
             <VersionCheck buildId={BUILD_ID} />
+            <TimeZoneSync />
           </ScanProvider>
         )}
       </body>

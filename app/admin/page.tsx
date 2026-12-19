@@ -73,7 +73,7 @@ export default async function AdminOverviewPage() {
                   <div className="truncate text-xs text-neutral-500">{u.email}</div>
                 </div>
                 <div className="shrink-0 text-right">
-                  <div className="text-xs text-neutral-500">{u.createdAt.toISOString().slice(0, 10)}</div>
+                  <div className="text-xs text-neutral-500">{u.createdAt.toISOString().slice(0, 10)} UTC</div>
                   <div className="text-xs">
                     {u.isPlaceholder ? (
                       <span className="text-amber-600">placeholder</span>

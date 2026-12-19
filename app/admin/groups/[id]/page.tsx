@@ -66,7 +66,7 @@ export default async function AdminGroupDetailPage({
                   <div className="truncate text-xs text-neutral-500">{m.user.email}</div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-xs text-neutral-500">{m.status} · {m.joinedAt.toISOString().slice(0, 10)}</span>
+                  <span className="text-xs text-neutral-500">{m.status} · {m.joinedAt.toISOString().slice(0, 10)} UTC</span>
                   <form action={removeGroupMemberAction}>
                     <input type="hidden" name="groupId" value={group.id} />
                     <input type="hidden" name="userId" value={m.userId} />

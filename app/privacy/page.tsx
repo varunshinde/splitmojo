@@ -104,7 +104,11 @@ export default function PrivacyPage() {
             <p>
               <strong>Cookies.</strong> SplitMojo uses only functional cookies: a session cookie
               that keeps you signed in, a trusted-device cookie that remembers browsers you&apos;ve
-              approved, and a short-lived cookie used during sign-in verification. There are{" "}
+              approved, a short-lived cookie used during sign-in verification, and a
+              time-zone cookie holding only your browser&apos;s IANA time zone name (for
+              example America/Denver) so &quot;today&quot; and &quot;this month&quot; follow your local
+              calendar; it stays on your device, is never stored on your account, and
+              updates itself when you travel. There are{" "}
               <strong>no advertising cookies, no analytics cookies, and no third-party trackers</strong>{" "}
               anywhere in the app. Error reporting (above) is not tracking — it sends data only
               when something actually goes wrong.

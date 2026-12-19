@@ -20,6 +20,9 @@ import { ledgerDotKind, withRunningBalance } from "@/lib/balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { friendLegendSettlements } from "@/lib/friend-legend";
 import { scopeBreakdown } from "@/lib/scopes";
+import { LocalDate, LocalDateTime } from "@/components/LocalDate";
+import { instantYearMonth } from "@/lib/viewer-time";
+import { getViewerTimeZone } from "@/lib/viewer-time-server";
 export const dynamic = "force-dynamic";
 
 export default async function FriendPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string }> }) {
@@ -176,10 +179,17 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     legendSettlements.paidCents > 0 ? `${formatMoney(legendSettlements.paidCents, cur)} you paid ${friend.name} in settlements.` : "",
   ].filter(Boolean).join(" ");
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  // Ledger grouped by month, newest first.
+  // Ledger grouped by month, newest first. Expenses group by their
+  // calendar month; settlements are instants, so they group by the
+  // viewer's local month (#146) — an 8 PM Denver settlement on
+  // Dec 31 belongs under December, not January.
+  const viewerTimeZone = await getViewerTimeZone();
   const ledgerGroups: { label: string; items: typeof ledger }[] = [];
   for (const h of ledger) {
-    const label = `${MONTH_NAMES[h.at.getUTCMonth()]} ${h.at.getUTCFullYear()}`;
+    const ym = h.kind === "settlement"
+      ? instantYearMonth(h.at, viewerTimeZone)
+      : { year: h.at.getUTCFullYear(), month: h.at.getUTCMonth() + 1 };
+    const label = `${MONTH_NAMES[ym.month - 1]} ${ym.year}`;
     const last = ledgerGroups[ledgerGroups.length - 1];
     if (last?.label === label) last.items.push(h);
     else ledgerGroups.push({ label, items: [h] });
@@ -457,7 +467,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 {h.expense.group ? <span className="max-w-36 truncate rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark md:max-w-none">{h.expense.group.name}</span> : null}
                 {h.expense.voidedAt ? <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}
               </div>
-              <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidBy.name} paid <span className="whitespace-nowrap">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? ` · voided by ${h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on ${h.expense.voidedAt.toISOString().slice(0, 10)} — no longer counts` : ""}</div>
+              <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidBy.name} paid <span className="whitespace-nowrap">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? <> · voided by {h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on <LocalDate iso={h.expense.voidedAt.toISOString()} /> — no longer counts</> : ""}</div>
               {(!h.expense.voidedAt || h.expense.receiptId) && (
                 <div className="-ml-2 mt-0.5 flex items-center gap-1">
                   {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} />}
@@ -487,7 +497,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   Confirm/Reject/Cancel/void must never be blind. Original
                   currency, like expense rows — the effect column already
                   shows the converted balance impact. */}
-              <div className="text-[13px] leading-5 text-neutral-500">{h.settlement.createdAt.toISOString().slice(0, 10)} · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name} <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(h.settlement.amountInCents, h.settlement.currency)}</span>{h.settlement.paidCurrency && h.settlement.paidAmountInCents !== null ? ` · paid ${formatMoney(h.settlement.paidAmountInCents, h.settlement.paidCurrency)}${h.settlement.rateSource ? ` (${h.settlement.rateSource}${h.settlement.rateDate ? `, ${h.settlement.rateDate}` : ""})` : ""}` : ""}{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
+              <div className="text-[13px] leading-5 text-neutral-500"><LocalDate iso={h.settlement.createdAt.toISOString()} /> · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name} <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(h.settlement.amountInCents, h.settlement.currency)}</span>{h.settlement.paidCurrency && h.settlement.paidAmountInCents !== null ? ` · paid ${formatMoney(h.settlement.paidAmountInCents, h.settlement.paidCurrency)}${h.settlement.rateSource ? ` (${h.settlement.rateSource}${h.settlement.rateDate ? `, ${h.settlement.rateDate}` : ""})` : ""}` : ""}{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
               {h.settlement.status === "PENDING" && h.settlement.recordedById !== me.id && (
                 <div className="mt-1.5 flex gap-2">
                   <form action={confirmSettlementForm}>
@@ -559,7 +569,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             {pairActivity.map((a) => (
               <div key={a.id} className="flex min-h-[52px] flex-col justify-center py-2 md:min-h-12">
                 <span className="text-sm text-ink">{renderActivity(a, pairLabelOf)}</span>
-                <span className="text-[13px] tabular-nums text-neutral-400">{a.createdAt.toISOString().slice(0, 16).replace("T", " ")}</span>
+                <span className="text-[13px] tabular-nums text-neutral-400"><LocalDateTime iso={a.createdAt.toISOString()} /></span>
               </div>
             ))}
           </div>
