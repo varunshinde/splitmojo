@@ -54,6 +54,7 @@ d("F12 account deletion (tombstone)", () => {
     await prisma.session.create({ data: { userId, tokenHash, expiresAt: new Date(Date.now() + 3600e3) } });
     jar.set(SESSION_COOKIE, raw);
     await prisma.trustedDevice.create({ data: { userId, tokenHash: "d".repeat(64), userAgent: "test", ipAddress: "127.0.0.1", city: "Unknown", region: "Unknown", country: "Unknown", expiresAt: new Date(Date.now() + 90 * 24 * 3600e3) } });
+    await prisma.pushToken.create({ data: { userId, token: `deltest-${userId}`, platform: "ios" } });
     // N10 remnants: an activity message embedding the real name, and
     // LoginAttempt rows carrying the email/IP history.
     await prisma.activity.create({ data: { userId, type: "member_joined", message: "Del Test joined the group" } });
@@ -93,6 +94,7 @@ d("F12 account deletion (tombstone)", () => {
     expect(u.emailVerifiedAt).toBeNull();
     expect(await prisma.session.count({ where: { userId } })).toBe(0);
     expect(await prisma.trustedDevice.count({ where: { userId } })).toBe(0);
+    expect(await prisma.pushToken.count({ where: { userId } })).toBe(0);
     // R1: the leaver's OWN authored messages are neutralized, and the
     // LoginAttempt history for the email is purged...
     const acts = await prisma.activity.findMany({ where: { userId } });
