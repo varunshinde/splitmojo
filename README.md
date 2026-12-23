@@ -358,7 +358,10 @@ npm test   # vitest — 201 tests
 DB suites require `DATABASE_URL` pointing at the dedicated **test database**
 (`splitmojo_test`) — never production — and clean up after themselves.
 GitHub CI runs the full suite against the test database on every push and
-nightly. Schema changes ship as versioned Prisma migrations in
+nightly. `prisma migrate deploy` runs over the direct Neon host (the
+`-pooler` suffix is stripped in `prisma.config.ts`) so the migration
+advisory lock cannot stay held through the pooler; the app and tests
+keep using the pooled `DATABASE_URL`. Schema changes ship as versioned Prisma migrations in
 `prisma/migrations/` (baseline: `20261205174500_baseline`); nobody applies
 DDL to production by hand.
 
