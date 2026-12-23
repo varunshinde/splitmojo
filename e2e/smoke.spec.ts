@@ -97,7 +97,10 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   const pageB = await contextB.newPage();
   await pageB.goto("/dashboard");
   await expect(pageB.getByRole("heading", { name: /Invitations/ })).toBeVisible();
-  await expect(pageB.getByText(state.groupName)).toBeVisible();
+  // Visible text only: right after a page load, React may still hold the
+  // streamed content in a hidden <div id="S:0"> beside the shown copy, and
+  // getByText matches both. (getByRole already skips hidden elements.)
+  await expect(pageB.getByText(state.groupName).filter({ visible: true })).toBeVisible();
   await pageB.getByRole("button", { name: "Accept", exact: true }).click();
   // The accept action redirects B to the group page. Wait for that
   // redirect instead of navigating manually — an early goto can race
@@ -157,8 +160,8 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
 
   // The group is settled: header and balances both say so.
   await pageA.goto(`/groups/${groupId}`);
-  await expect(pageA.getByText(/You.re settled up in this group/)).toBeVisible();
-  await expect(pageA.getByText(/All settled in this group/)).toBeVisible();
+  await expect(pageA.getByText(/You.re settled up in this group/).filter({ visible: true })).toBeVisible();
+  await expect(pageA.getByText(/All settled in this group/).filter({ visible: true })).toBeVisible();
   // Split Coin theme: group coin + everyone's mini coins announce in words.
   await expect(pageA.getByRole("img", { name: `You're settled up in ${state.groupName}.` })).toBeVisible();
   await expect(pageA.getByText("Everyone’s coin")).toBeVisible();
