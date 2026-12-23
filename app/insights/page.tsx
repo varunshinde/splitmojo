@@ -5,10 +5,12 @@ import { formatCompactAmount, formatMoney } from "@/lib/format";
 import {
   categoryCoinParts,
   currentMonthKey,
+  hasSpendingStory,
   monthKeyLabel,
   myShareEntries,
   parseInsightsSelection,
   shiftMonthKey,
+  spentWithChoices,
   summarizeInsightsRange,
   type InsightsSelection,
   type SpentWith,
@@ -66,42 +68,14 @@ export default async function InsightsPage({
   const expenses = await getMyExpenses(me.id);
   const entries = myShareEntries(expenses, me.id, currency);
 
-  // Spent-with options from all history, so an option never vanishes
-  // just because the current period is empty. Unknown ids fall back
-  // to Everyone (never an error, never a leak). Counts are all-time
-  // and say so (#146) — they are not period counts.
-  const people = new Map<string, { name: string; count: number }>();
-  const groups = new Map<string, { name: string; count: number }>();
-  for (const entry of entries) {
-    for (const person of entry.participants) {
-      if (person.id === me.id) continue;
-      const row = people.get(person.id) ?? { name: person.name, count: 0 };
-      row.count += 1;
-      people.set(person.id, row);
-    }
-    if (entry.groupId && entry.groupName) {
-      const row = groups.get(entry.groupId) ?? { name: entry.groupName, count: 0 };
-      row.count += 1;
-      groups.set(entry.groupId, row);
-    }
-  }
-  let spentWith: SpentWith = { type: "everyone" };
-  let withParam: string | null = null;
-  let withLabel = "Everyone";
-  let withKind: "everyone" | "person" | "group" = "everyone";
-  if (sp.with?.startsWith("person:") && people.has(sp.with.slice(7))) {
-    const id = sp.with.slice(7);
-    spentWith = { type: "person", id };
-    withParam = sp.with;
-    withLabel = people.get(id)!.name;
-    withKind = "person";
-  } else if (sp.with?.startsWith("group:") && groups.has(sp.with.slice(6))) {
-    const id = sp.with.slice(6);
-    spentWith = { type: "group", id };
-    withParam = sp.with;
-    withLabel = groups.get(id)!.name;
-    withKind = "group";
-  }
+  // Unknown ids fall back to Everyone (never an error, never a leak).
+  // Counts are all-time and say so (#146) — they are not period counts.
+  const choices = spentWithChoices(entries, me.id);
+  const chosen = choices.find((choice) => choice.value === sp.with) ?? null;
+  const spentWith: SpentWith = chosen ? { type: chosen.kind, id: chosen.id } : { type: "everyone" };
+  const withParam = chosen?.value ?? null;
+  const withLabel = chosen?.name ?? "Everyone";
+  const withKind = spentWith.type;
 
   const summary = summarizeInsightsRange(entries, selection, spentWith, me.id, calendarNow);
   const { range } = summary;
@@ -117,22 +91,12 @@ export default async function InsightsPage({
       sublabel: "All shared expenses",
       selected: withParam === null,
     },
-    ...[...groups.entries()]
-      .sort((a, b) => a[1].name.localeCompare(b[1].name))
-      .map(([id, group]) => ({
-        href: lensHref({ selection, withParam: `group:${id}`, category: null, day: null }),
-        label: group.name,
-        sublabel: `Group · ${group.count} expense${group.count === 1 ? "" : "s"} all time`,
-        selected: withParam === `group:${id}`,
-      })),
-    ...[...people.entries()]
-      .sort((a, b) => a[1].name.localeCompare(b[1].name))
-      .map(([id, person]) => ({
-        href: lensHref({ selection, withParam: `person:${id}`, category: null, day: null }),
-        label: person.name,
-        sublabel: `Person · ${person.count} expense${person.count === 1 ? "" : "s"} all time`,
-        selected: withParam === `person:${id}`,
-      })),
+    ...choices.map((choice) => ({
+      href: lensHref({ selection, withParam: choice.value, category: null, day: null }),
+      label: choice.name,
+      sublabel: `${choice.kind === "group" ? "Group" : "Person"} · ${choice.count} expense${choice.count === 1 ? "" : "s"} all time`,
+      selected: choice.value === withParam,
+    })),
   ];
 
   const monthKey = selection.kind === "month" && selection.month ? selection.month : currentMonthKey(calendarNow);
@@ -170,7 +134,7 @@ export default async function InsightsPage({
   // top category in lib, and the shared-most card never silently
   // re-lenses the page — it is a plain card, not a filter link.
   const storyCards: { key: string; text: string; from: string }[] = [];
-  if (summary.expenseCount >= 3 && summary.categories.length >= 2) {
+  if (hasSpendingStory(summary)) {
     if (summary.topCategory) {
       storyCards.push({
         key: "top",

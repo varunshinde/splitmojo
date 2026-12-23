@@ -223,6 +223,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `GET /api/v1/receipts/[id]` | Mobile receipt bytes (bearer auth, participants only, stored location never exposed) |
 | `POST /api/v1/auth/signup` · `verify-email` · `forgot-password` · `reset-password` | Mobile account setup and recovery, same non-revealing responses and single-use tokens as web |
 | `GET /api/v1/insights?period=` · `GET /api/v1/search?q=` | Spending insights (this-month · last-month · 6-months; send `X-Time-Zone: <IANA zone>` so "this month" is the device-local month, UTC otherwise; response echoes `timeZone`/`today`) · global search over the viewer's own data |
+| `GET /api/v1/insights/explorer?period=&month=&with=` | Everything the web Insights page shows, from the same code: `period` 7d · 30d · month · 6m · all, `month` YYYY-MM, `with` a value from the returned `spentWithChoices`; also reads `X-Time-Zone` |
 | `PATCH /api/v1/me` · `GET/PUT /api/v1/settings/default-split` · `DELETE /api/v1/settings/default-split/:id` · `POST /api/v1/feedback` | Profile + default currency · default splits (one per scope, PUT replaces) · in-app feedback (web limits) |
 | `GET /api/v1/activity?limit=&cursor=` | Activity feed (own expenses, settlements, friend-request declines), newest first, cursor-paginated |
 | `POST /api/v1/auth/change-password` | Change password with the current one; other sessions revoked, trusted devices removed, calling session stays alive |
