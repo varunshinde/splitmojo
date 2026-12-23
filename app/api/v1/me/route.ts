@@ -1,5 +1,5 @@
 import { apiJson, publicProfile, requireBearerUser, unauthorized } from "@/lib/api-v1";
-import { patchProfileResponse } from "@/lib/api-v1-account";
+import { deleteAccountResponse, patchProfileResponse } from "@/lib/api-v1-account";
 
 export const dynamic = "force-dynamic";
 
@@ -13,4 +13,10 @@ export async function GET(request: Request) {
 /** PATCH /api/v1/me — update name and/or default currency. */
 export async function PATCH(request: Request) {
   return patchProfileResponse(request);
+}
+
+/** DELETE /api/v1/me — delete the signed-in account. Body:
+ *  { currentPassword }. Every session of the account ends. */
+export async function DELETE(request: Request) {
+  return deleteAccountResponse(request);
 }

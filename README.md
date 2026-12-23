@@ -224,6 +224,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `POST /api/v1/auth/signup` · `verify-email` · `forgot-password` · `reset-password` | Mobile account setup and recovery, same non-revealing responses and single-use tokens as web |
 | `GET /api/v1/insights?period=` · `GET /api/v1/search?q=` | Spending insights (this-month · last-month · 6-months; send `X-Time-Zone: <IANA zone>` so "this month" is the device-local month, UTC otherwise; response echoes `timeZone`/`today`) · global search over the viewer's own data |
 | `PATCH /api/v1/me` · `GET/PUT /api/v1/settings/default-split` · `POST /api/v1/feedback` | Profile + default currency · default splits · in-app feedback (web limits) |
+| `DELETE /api/v1/me` | Delete the signed-in account. Body `{ currentPassword }`; same password re-check, throttle and tombstoning as web Settings (403 `current_password_wrong`, 429 `too_many_attempts`) |
 | `POST/DELETE /api/v1/push-tokens` | Push device registration storage (idempotent, reassignment-safe, capped; sending lands with provider credentials) |
 | `GET /api/v1/export` | JSON export of the signed-in user's data (bearer auth) |
 

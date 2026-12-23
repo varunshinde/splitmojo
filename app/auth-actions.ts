@@ -18,6 +18,7 @@ import { RESET_TTL_MS, tokenExpiry, tokenState, VERIFICATION_TTL_MS } from "@/li
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { capString, MAX_NAME_LEN } from "@/lib/validate";
 import { reportAuthFailure } from "@/lib/report-error";
+import { deleteOwnAccount } from "@/lib/account-deletion";
 
 /**
  * Error redirect for the login/signup forms (#178): the typed name/email
@@ -642,61 +643,14 @@ export async function redirectIfAuthed() {
   if (await getCurrentUser()) redirect("/dashboard");
 }
 
-/** Delete the signed-in account (F12). The row is tombstoned rather than
- *  hard-deleted: expenses this user paid for are part of OTHER users'
- *  ledgers (Expense.paidBy has no cascade), so the record stays as an
- *  anonymized "Deleted user" while identity, credentials, sessions,
- *  trusted devices and pending challenges are wiped — the account can
- *  never be logged into again, and the email address is freed. */
+/** Delete the signed-in account (F12). The password re-check, throttle
+ *  and tombstoning live in lib/account-deletion.ts, shared with
+ *  DELETE /api/v1/me. */
 export async function deleteAccountAction(formData: FormData) {
   const user = await requireUser();
   const current = String(formData.get("current_password") ?? "");
-  // R8: same throttle as change-password — deletion is the most
-  // destructive guess target in Settings.
-  const ip = clientIp(await headers());
-  if (await checkSettingsPwLockout(user.email)) {
-    redirect(flashUrl("/settings", "error", "too_many_attempts"));
-  }
-  const pwOk = !!user.passwordHash && (await verifyPassword(current, user.passwordHash));
-  await recordAttempt("settings_pw", user.email, ip, pwOk);
-  if (!pwOk) {
-    redirect(flashUrl("/settings", "error", "current_password_wrong"));
-  }
-  await prisma.trustedDevice.deleteMany({ where: { userId: user.id } });
-  await prisma.loginChallenge.deleteMany({ where: { userId: user.id } });
-  await prisma.emailVerificationToken.deleteMany({ where: { userId: user.id } });
-  await prisma.passwordResetToken.deleteMany({ where: { userId: user.id } });
-  await prisma.session.deleteMany({ where: { userId: user.id } });
-  // R1: NO global find-and-replace of the user's name in activity text —
-  // the old scrub rewrote OTHER people's messages across the whole
-  // database whenever the name appeared as a substring ("Al" inside
-  // "also", a user literally named "voided by"). Activity written since
-  // R1 stores ids, not names, and renders from the tombstoned row, so
-  // the leaver reads as "Deleted user" everywhere automatically. For
-  // legacy rows, neutralize only the messages the leaver AUTHORED
-  // (their own text can name other people); everyone else's records of
-  // shared history are their own and stay untouched.
-  await prisma.activity.updateMany({
-    where: { userId: user.id },
-    data: { message: "Activity by a deleted user" },
-  }).catch(() => {});
-  await prisma.loginAttempt.deleteMany({ where: { email: user.email } }).catch(() => {});
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      name: "Deleted user",
-      email: `deleted-${user.id}@deleted.splitmojo.invalid`,
-      // #217: payment handles are personal identifiers — wiped with
-      // the rest of the identity on anonymization.
-      venmoHandle: null,
-      cashAppHandle: null,
-      paypalHandle: null,
-      zelleHandle: null,
-      passwordHash: null,
-      emailVerifiedAt: null,
-      isPlaceholder: true,
-    },
-  });
+  const result = await deleteOwnAccount(user, current, clientIp(await headers()));
+  if (!result.deleted) redirect(flashUrl("/settings", "error", result.code));
   await destroySession();
   redirect(flashUrl("/login", "notice", "account_deleted"));
 }

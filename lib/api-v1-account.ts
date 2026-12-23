@@ -25,6 +25,8 @@ import { FEEDBACK_CATEGORIES, FEEDBACK_DAILY_LIMIT, FEEDBACK_MAX_CHARS } from ".
 import { apiError, apiJson, publicProfile, requireBearerUser } from "./api-v1";
 import { normalizePaymentHandle, type PaymentProvider } from "./payment-handoff";
 import { reportAuthFailure } from "./report-error";
+import { deleteOwnAccount } from "./account-deletion";
+import { FLASH_MESSAGES } from "./flash";
 
 // Mobile API v1 account surface (chunk 1d): insights, search, push
 // registration, profile/settings, feedback, export, and the auth
@@ -262,6 +264,24 @@ export async function patchProfileResponse(request: Request): Promise<Response> 
   }
   const updated = await prisma.user.update({ where: { id: me.id }, data });
   return apiJson({ user: publicProfile(updated) });
+}
+
+const accountDeleteSchema = z.object({ currentPassword: z.string().min(1).max(1024) });
+
+/** Same rules as the web Settings form (lib/account-deletion.ts). A
+ *  wrong password is 403, not 401: the session is still good, and
+ *  clients treat 401 as "signed out". */
+export async function deleteAccountResponse(request: Request): Promise<Response> {
+  const me = await bearerOr401(request.headers);
+  if (isResponse(me)) return me;
+  const parsed = accountDeleteSchema.safeParse(await readJson(request));
+  if (!parsed.success) return invalidBody("currentPassword");
+  const result = await deleteOwnAccount(me, parsed.data.currentPassword, clientIp(request.headers));
+  if (!result.deleted) {
+    const status = result.code === "too_many_attempts" ? 429 : 403;
+    return apiError(status, result.code, FLASH_MESSAGES[result.code]);
+  }
+  return apiJson({ deleted: true });
 }
 
 const defaultSplitSchema = z.object({

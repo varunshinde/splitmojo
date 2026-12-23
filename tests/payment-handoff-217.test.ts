@@ -137,7 +137,7 @@ describe("privacy and flow boundaries (source)", () => {
   });
 
   it("account deletion clears handles", () => {
-    const auth = read("app/auth-actions.ts");
+    const auth = read("lib/account-deletion.ts");
     expect(auth).toContain("venmoHandle: null");
     expect(auth).toContain("zelleHandle: null");
   });
