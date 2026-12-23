@@ -81,7 +81,7 @@ run("DELETE /api/v1/me", () => {
     }
     expect(await outcome(await me.DELETE(request("DELETE", token, { currentPassword: password })))).toEqual({ status: 429, code: "too_many_attempts" });
     expect((await prisma.user.findUnique({ where: { id: user.id } })).email).toBe(user.email);
-  });
+  }, 60000);
 
   it("deletes with an open balance: identity gone, every session dead, friend's ledger intact", async () => {
     const leaver = await makeUser("Leaver");

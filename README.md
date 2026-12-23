@@ -89,14 +89,14 @@ app/            Routes (App Router) — pages + server actions
   actions.ts        expenses · settlements · groups · friends · receipts · items
   api/export/       session-scoped JSON export
   api/receipts/     receipt file serving (participants only)
-  api/v1/           mobile API (auth · profile · bootstrap · friends · groups · expenses · settlements · receipts · insights · search · push · settings · export)
+  api/v1/           mobile API (auth · profile · bootstrap · friends · groups · expenses · settlements · receipts · insights · search · activity · push · settings · export)
 components/     UI primitives, charts, demo playground, receipt scanner, forms
 lib/
   auth.ts           session lifecycle (create / resolve / revoke, cookie + bearer)
   api-v1.ts         mobile API helpers: error shape, bearer resolver, bootstrap payload
   api-v1-social.ts  mobile API friends + groups service (mirrors web action rules)
   api-v1-ledger.ts  mobile expenses · items · settlements · receipts (web guard order)
-  api-v1-account.ts mobile insights · search · push registration · profile/settings · export · signup/reset
+  api-v1-account.ts mobile insights · search · activity · push registration · profile/settings · trusted devices · export · signup/reset/change-password
   data.ts           every query scoped to the session user — the IDOR boundary
   splits.ts         split math (equal / exact / percentage / itemized), integer cents
   debt.ts           balances + debt simplification
@@ -223,7 +223,10 @@ signup honestly reports that email is unavailable instead of faking success.
 | `GET /api/v1/receipts/[id]` | Mobile receipt bytes (bearer auth, participants only, stored location never exposed) |
 | `POST /api/v1/auth/signup` · `verify-email` · `forgot-password` · `reset-password` | Mobile account setup and recovery, same non-revealing responses and single-use tokens as web |
 | `GET /api/v1/insights?period=` · `GET /api/v1/search?q=` | Spending insights (this-month · last-month · 6-months; send `X-Time-Zone: <IANA zone>` so "this month" is the device-local month, UTC otherwise; response echoes `timeZone`/`today`) · global search over the viewer's own data |
-| `PATCH /api/v1/me` · `GET/PUT /api/v1/settings/default-split` · `POST /api/v1/feedback` | Profile + default currency · default splits · in-app feedback (web limits) |
+| `PATCH /api/v1/me` · `GET/PUT /api/v1/settings/default-split` · `DELETE /api/v1/settings/default-split/:id` · `POST /api/v1/feedback` | Profile + default currency · default splits (one per scope, PUT replaces) · in-app feedback (web limits) |
+| `GET /api/v1/activity?limit=&cursor=` | Activity feed (own expenses, settlements, friend-request declines), newest first, cursor-paginated |
+| `POST /api/v1/auth/change-password` | Change password with the current one; other sessions revoked, trusted devices removed, calling session stays alive |
+| `GET /api/v1/trusted-devices` · `DELETE /api/v1/trusted-devices/:id` | Own trusted devices (optional `X-Device-Token` header flags the current one) · forget one device |
 | `DELETE /api/v1/me` | Delete the signed-in account. Body `{ currentPassword }`; same password re-check, throttle and tombstoning as web Settings (403 `current_password_wrong`, 429 `too_many_attempts`) |
 | `POST/DELETE /api/v1/push-tokens` | Push device registration storage (idempotent, reassignment-safe, capped; sending lands with provider credentials) |
 | `GET /api/v1/export` | JSON export of the signed-in user's data (bearer auth) |
@@ -252,6 +255,65 @@ claiming invited placeholders only then), forgot-password always answers
 generically, and a reset revokes every session and trusted device — all identical
 to web. Push tokens are registration storage only until provider credentials
 exist; no push is sent yet.
+
+**Activity, password, devices, default splits (client contracts).** All four
+require the bearer session token; unauthenticated is `401 unauthorized`.
+
+- `GET /api/v1/activity?limit=50&cursor=<opaque>` — the web Activity feed:
+  expenses you paid for or share, settlements you are a party to, and
+  friend-request declines involving you, newest first. `limit` defaults to
+  50 and clamps at 100; pass the previous response's `nextCursor` back as
+  `cursor` for the next page (`nextCursor: null` = feed exhausted). Each item
+  is rendered-ready, with the same wording as web:
+
+  ```json
+  { "activity": [{
+      "id": "…", "type": "expense",
+      "actor": { "id": "…", "name": "Maya" }, "subject": null,
+      "group": { "id": "…", "name": "Goa Trip" },
+      "message": "Maya paid for “Dinner”",
+      "data": { "expenseId": "…", "description": "Dinner", "category": "Food",
+                "amountCents": 5000, "currency": "USD", "date": "2026-12-20",
+                "voided": false, "hasReceipt": true,
+                "participants": [{ "id": "…", "name": "Maya" }] },
+      "createdAt": "2026-12-20T18:04:00.000Z" }],
+    "nextCursor": "…" }
+  ```
+
+  `type` is `expense`, `settlement` (actor = payer, subject = receiver,
+  `data` carries `settlementId`, `amountCents`, `currency`, `status`,
+  `recordedById`, `countsTowardBalance`), or `friend_request_declined`
+  (`data.declinedByMe`). `group` is null outside a group; amounts are integer
+  minor units; `createdAt` is a UTC instant — render it in the device zone.
+  Bad paging input is `400 invalid_limit` / `400 invalid_cursor`.
+- `POST /api/v1/auth/change-password` with
+  `{ "currentPassword": "…", "newPassword": "…" }` — same rules as web
+  Settings (new password: at least 10 characters, at most 72 bytes).
+  Success: `200 { "status": "password_changed" }`; every **other** session is
+  revoked and every trusted device is removed, while the session making the
+  call stays signed in — warn the user before calling it. Errors:
+  `403 current_password_wrong`, `400 password_too_short` /
+  `password_too_long`, `429 too_many_attempts` after 5 wrong current
+  passwords (15-minute lock, shared with account deletion).
+- `GET /api/v1/trusted-devices` — own devices, newest-seen first:
+  `{ "trustedDevices": [{ "id", "label" (e.g. "Safari on iPhone"),
+  "userAgent", "ipAddress", "city", "region", "country", "location",
+  "isCurrent", "expired", "createdAt", "lastSeenAt", "expiresAt" }] }`.
+  Send the device token kept at sign-in as an `X-Device-Token` header to get
+  `isCurrent: true` on this device; the stored token hash is never returned.
+  `DELETE /api/v1/trusted-devices/:id` forgets one device
+  (`200 { "deleted": true }`; someone else's id is
+  `404 trusted_device_not_found`). Deleting a device does not end any live
+  session — it only forces an emailed code at that device's next sign-in.
+- Default splits: `GET /api/v1/settings/default-split` lists every rule
+  (`{ "defaultSplits": [{ "id", "percentage", "groupId", "groupName",
+  "otherUserId", "otherUserName" }] }`, nulls mark the global rule).
+  `PUT` with `{ "percentage": 60, "otherUserId": "…" }` (or `groupId`, or
+  neither for global) **upserts one rule per scope** — saving the same scope
+  again replaces it, matching web Settings (earlier API versions appended
+  duplicates). Group and friend together is `400 default_split_scope`.
+  `DELETE /api/v1/settings/default-split/:id` removes one rule
+  (`404 default_split_not_found` for someone else's id).
 
 ---
 

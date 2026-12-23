@@ -1,17 +1,18 @@
 import { z } from "zod";
 import { prisma } from "./db";
 import type { User } from "./auth";
-import { generateSessionToken, hashPassword, hashToken, validateNewPassword } from "./auth-utils";
+import { generateSessionToken, hashPassword, hashToken, validateNewPassword, verifyPassword } from "./auth-utils";
 import { decideSignup, isValidEmail, normalizeEmail } from "./friends";
 import { isDisposableEmail } from "./disposable-domains";
 import {
   checkEmailSendIpThrottle,
   checkEmailSendThrottle,
+  checkSettingsPwLockout,
   checkSignupThrottle,
   clientIp,
   recordAttempt,
 } from "./ratelimit";
-import { parseGeo } from "./device";
+import { describeDevice, hashDeviceToken, locationLabel, parseGeo } from "./device";
 import { existingAccountEmailHtml, getAppUrl, resetEmailHtml, sendEmail, verificationEmailHtml } from "./mail";
 import { issueVerificationToken } from "./email-tokens";
 import { RESET_TTL_MS, tokenExpiry, tokenState } from "./tokens";
@@ -22,7 +23,8 @@ import { calendarDateInZone, calendarDateKey, validTimeZone, viewerCalendarNow }
 import { searchForUser } from "./search-data";
 import { areFriends } from "./data";
 import { FEEDBACK_CATEGORIES, FEEDBACK_DAILY_LIMIT, FEEDBACK_MAX_CHARS } from "./feedback";
-import { apiError, apiJson, publicProfile, requireBearerUser } from "./api-v1";
+import { apiError, apiJson, bearerToken, publicProfile, requireBearerUser } from "./api-v1";
+import { publicUserSelect } from "./data";
 import { normalizePaymentHandle, type PaymentProvider } from "./payment-handoff";
 import { reportAuthFailure } from "./report-error";
 import { deleteOwnAccount } from "./account-deletion";
@@ -323,7 +325,11 @@ export async function putDefaultSplitResponse(request: Request): Promise<Respons
   const parsed = defaultSplitSchema.safeParse(await readJson(request));
   if (!parsed.success) return invalidBody("percentage (integer 0-100), optional groupId/otherUserId");
   const { percentage, groupId, otherUserId } = parsed.data;
-  // Same guards as the web settings action.
+  // Same guards as the web settings action (#169): one scope per
+  // default — group and friend together is rejected, not half-stored.
+  if (groupId && otherUserId) {
+    return apiError(400, "default_split_scope", "Pick a group or a friend, not both.");
+  }
   if (groupId) {
     const m = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } } });
     if (!m || m.status !== "MEMBER") return apiError(404, "group_not_found", "Group not found.");
@@ -331,12 +337,338 @@ export async function putDefaultSplitResponse(request: Request): Promise<Respons
   if (otherUserId && !(await areFriends(me.id, otherUserId))) {
     return apiError(400, "not_your_friend", "Default splits can only name a friend.");
   }
-  // Web semantics: each save appends a row; settings lists them all.
-  const row = await prisma.defaultSplit.create({
-    data: { userId: me.id, percentage, groupId: groupId ?? null, otherUserId: otherUserId ?? null },
-    include: { group: { select: { name: true } }, otherUser: { select: { name: true } } },
-  });
+  // Web semantics (#169): one default per scope — re-saving the same
+  // scope replaces the old row instead of appending a duplicate.
+  // (Earlier API versions appended; clients should treat PUT as an
+  // upsert keyed by scope: global, one group, or one friend.)
+  const [, row] = await prisma.$transaction([
+    prisma.defaultSplit.deleteMany({
+      where: { userId: me.id, groupId: groupId ?? null, otherUserId: otherUserId ?? null },
+    }),
+    prisma.defaultSplit.create({
+      data: { userId: me.id, percentage, groupId: groupId ?? null, otherUserId: otherUserId ?? null },
+      include: { group: { select: { name: true } }, otherUser: { select: { name: true } } },
+    }),
+  ]);
   return apiJson({ defaultSplit: defaultSplitShape(row) }, 201);
+}
+
+/** DELETE one default split by id — owner-scoped, mirroring the web
+ *  Settings remove button. Another user's id is a plain 404. */
+export async function deleteDefaultSplitResponse(request: Request, id: string): Promise<Response> {
+  const me = await bearerOr401(request.headers);
+  if (isResponse(me)) return me;
+  const removed = await prisma.defaultSplit.deleteMany({ where: { id, userId: me.id } });
+  if (removed.count !== 1) return apiError(404, "default_split_not_found", "Default split not found.");
+  return apiJson({ deleted: true });
+}
+
+// --------------------------------------------------------------- activity
+
+export const ACTIVITY_DEFAULT_LIMIT = 50;
+export const ACTIVITY_MAX_LIMIT = 100;
+
+interface ActivityCursor {
+  at: string;
+  key: string;
+}
+
+function encodeActivityCursor(cursor: ActivityCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function decodeActivityCursor(raw: string): ActivityCursor | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as Partial<ActivityCursor>;
+    if (typeof parsed.at !== "string" || typeof parsed.key !== "string") return null;
+    if (Number.isNaN(Date.parse(parsed.at)) || !/^[esd]-/.test(parsed.key)) return null;
+    return { at: parsed.at, key: parsed.key };
+  } catch {
+    return null;
+  }
+}
+
+/** Cursor filter for one feed source. Feed order is createdAt desc,
+ *  then key desc, where key is `<kind>-<id>` (e=expense, s=settlement,
+ *  d=decline). At the cursor's exact timestamp, a source whose kind
+ *  letter sorts after the cursor's has all its rows BEFORE the cursor
+ *  (exclude the whole timestamp), one sorting before has them all
+ *  after (include it), and the cursor's own source compares ids. */
+function activityCursorWhere(kind: "e" | "s" | "d", cursor: ActivityCursor | null) {
+  if (!cursor) return {};
+  const at = new Date(cursor.at);
+  const cursorKind = cursor.key[0];
+  if (kind > cursorKind) return { createdAt: { lt: at } };
+  if (kind < cursorKind) return { createdAt: { lte: at } };
+  return {
+    OR: [{ createdAt: { lt: at } }, { createdAt: at, id: { lt: cursor.key.slice(2) } }],
+  };
+}
+
+/**
+ * GET /api/v1/activity — the web Activity page as JSON. Same three
+ * sources, same scoping, same rendered wording: expenses I paid for
+ * or share, settlements I am a party to, and friend-request declines
+ * involving me. Derived from my own records, so a stranger's activity
+ * can never appear. Newest first; `?limit=` (default 50, max 100) and
+ * an opaque `?cursor=` from the previous response's `nextCursor`
+ * (null when the feed is exhausted).
+ */
+export async function activityResponse(request: Request): Promise<Response> {
+  const me = await bearerOr401(request.headers);
+  if (isResponse(me)) return me;
+  const params = new URL(request.url).searchParams;
+  const rawLimit = params.get("limit");
+  let limit = ACTIVITY_DEFAULT_LIMIT;
+  if (rawLimit !== null) {
+    const parsed = Number(rawLimit);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      return apiError(400, "invalid_limit", `Limit must be a positive integer (max ${ACTIVITY_MAX_LIMIT}).`);
+    }
+    limit = Math.min(parsed, ACTIVITY_MAX_LIMIT);
+  }
+  const rawCursor = params.get("cursor");
+  const cursor = rawCursor === null ? null : decodeActivityCursor(rawCursor);
+  if (rawCursor !== null && !cursor) {
+    return apiError(400, "invalid_cursor", "Cursor is not valid. Start again without a cursor.");
+  }
+  const take = limit + 1;
+  const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+  // Cursor filters ride in AND: the same-kind cursor filter is itself
+  // an OR, and spreading it beside the scoping OR would replace the
+  // user scope instead of narrowing it.
+  const [expenses, settlements, declineRows] = await Promise.all([
+    prisma.expense.findMany({
+      where: {
+        OR: [{ paidById: me.id }, { splits: { some: { userId: me.id } } }],
+        AND: [activityCursorWhere("e", cursor)],
+      },
+      include: {
+        splits: { include: { user: { select: publicUserSelect } } },
+        paidBy: { select: publicUserSelect },
+        group: { select: { id: true, name: true } },
+      },
+      orderBy,
+      take,
+    }),
+    prisma.settlement.findMany({
+      where: {
+        OR: [{ fromUserId: me.id }, { toUserId: me.id }],
+        AND: [activityCursorWhere("s", cursor)],
+      },
+      include: {
+        fromUser: { select: publicUserSelect },
+        toUser: { select: publicUserSelect },
+        group: { select: { id: true, name: true } },
+      },
+      orderBy,
+      take,
+    }),
+    prisma.activity.findMany({
+      where: {
+        type: "friend_request_declined",
+        OR: [{ subjectId: me.id }, { userId: me.id }],
+        AND: [activityCursorWhere("d", cursor)],
+      },
+      orderBy,
+      take,
+    }),
+  ]);
+  const otherIds = [
+    ...new Set(
+      declineRows
+        .map((r) => (r.subjectId === me.id ? r.userId : r.subjectId))
+        .filter(Boolean) as string[],
+    ),
+  ];
+  const otherUsers = otherIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: otherIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const otherName = new Map(otherUsers.map((u) => [u.id, u.name]));
+  const personRef = (u: { id: string; name: string }) => ({ id: u.id, name: u.name });
+  const meRef = { id: me.id, name: me.name };
+
+  type Item = {
+    id: string;
+    type: "expense" | "settlement" | "friend_request_declined";
+    actor: { id: string; name: string } | null;
+    subject: { id: string; name: string } | null;
+    group: { id: string; name: string } | null;
+    message: string;
+    data: Record<string, unknown>;
+    createdAt: string;
+    _key: string;
+    _at: number;
+  };
+  const items: Item[] = [
+    ...expenses.map((e): Item => ({
+      id: e.id,
+      type: "expense",
+      actor: personRef(e.paidBy),
+      subject: null,
+      group: e.group ? { id: e.group.id, name: e.group.name } : null,
+      message: `${e.paidById === me.id ? "You" : e.paidBy.name} paid for \u201c${e.description}\u201d`,
+      data: {
+        expenseId: e.id,
+        description: e.description,
+        category: e.category,
+        amountCents: e.amountInCents,
+        currency: e.currency,
+        date: e.date.toISOString().slice(0, 10),
+        voided: e.voidedAt !== null,
+        hasReceipt: e.receiptId !== null,
+        participants: e.splits.map((s) => personRef(s.user)),
+      },
+      createdAt: e.createdAt.toISOString(),
+      _key: `e-${e.id}`,
+      _at: e.createdAt.getTime(),
+    })),
+    ...settlements.map((s): Item => ({
+      id: s.id,
+      type: "settlement",
+      actor: personRef(s.fromUser),
+      subject: personRef(s.toUser),
+      group: s.group ? { id: s.group.id, name: s.group.name } : null,
+      message: `${s.fromUserId === me.id ? "You" : s.fromUser.name} paid ${s.toUserId === me.id ? "you" : s.toUser.name}`,
+      data: {
+        settlementId: s.id,
+        amountCents: s.amountInCents,
+        currency: s.currency,
+        status: s.status,
+        recordedById: s.recordedById,
+        countsTowardBalance: s.status === "CONFIRMED" || s.status === "VOID_REQUESTED",
+      },
+      createdAt: s.createdAt.toISOString(),
+      _key: `s-${s.id}`,
+      _at: s.createdAt.getTime(),
+    })),
+    ...declineRows.map((r): Item => {
+      const iAmRequester = r.subjectId === me.id;
+      const otherId = iAmRequester ? r.userId : r.subjectId;
+      const other = otherId ? { id: otherId, name: otherName.get(otherId) ?? "Former user" } : null;
+      return {
+        id: r.id,
+        type: "friend_request_declined",
+        actor: iAmRequester ? other : meRef,
+        subject: iAmRequester ? meRef : other,
+        group: null,
+        message: iAmRequester
+          ? `${other?.name ?? "A user"} declined your friend request`
+          : `You declined a friend request from ${other?.name ?? "a user"}`,
+        data: { declinedByMe: !iAmRequester },
+        createdAt: r.createdAt.toISOString(),
+        _key: `d-${r.id}`,
+        _at: r.createdAt.getTime(),
+      };
+    }),
+  ].sort((a, b) => b._at - a._at || (a._key < b._key ? 1 : -1));
+
+  const page = items.slice(0, limit);
+  const last = page[page.length - 1];
+  return apiJson({
+    activity: page.map(({ _key, _at, ...item }) => item),
+    nextCursor:
+      items.length > limit && last
+        ? encodeActivityCursor({ at: last.createdAt, key: last._key })
+        : null,
+  });
+}
+
+// --------------------------------------------------------- change password
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(1024),
+  newPassword: z.string().min(1).max(1024),
+});
+
+/**
+ * POST /api/v1/auth/change-password — mobile twin of the web Settings
+ * form, same guard order: settings-password lockout (5 failures,
+ * 15-minute lock, shared with delete-account), current-password check
+ * recorded as a settings_pw attempt, then the shared new-password
+ * rules (min 10 chars, max 72 bytes). A wrong current password is
+ * 403, not 401: the session is still good. On success every OTHER
+ * session is revoked (the bearer session making this call stays
+ * alive) and every trusted device is un-trusted, exactly like web —
+ * the next sign-in everywhere needs an emailed code.
+ */
+export async function changePasswordResponse(request: Request): Promise<Response> {
+  const me = await bearerOr401(request.headers);
+  if (isResponse(me)) return me;
+  const parsed = changePasswordSchema.safeParse(await readJson(request));
+  if (!parsed.success) return invalidBody("currentPassword and newPassword");
+  const { currentPassword, newPassword } = parsed.data;
+  if (await checkSettingsPwLockout(me.email)) {
+    return apiError(429, "too_many_attempts", FLASH_MESSAGES.too_many_attempts);
+  }
+  const ok = await verifyPassword(currentPassword, me.passwordHash);
+  await recordAttempt("settings_pw", me.email, clientIp(request.headers), ok);
+  if (!ok) return apiError(403, "current_password_wrong", FLASH_MESSAGES.current_password_wrong);
+  const pwError = validateNewPassword(newPassword);
+  if (pwError) {
+    return apiError(400, pwError.includes("too long") ? "password_too_long" : "password_too_short", pwError);
+  }
+  const passwordHash = await hashPassword(newPassword);
+  await prisma.user.update({ where: { id: me.id }, data: { passwordHash } });
+  const token = bearerToken(request.headers);
+  await prisma.session.deleteMany({
+    where: { userId: me.id, ...(token ? { NOT: { tokenHash: hashToken(token) } } : {}) },
+  });
+  await prisma.trustedDevice.deleteMany({ where: { userId: me.id } });
+  return apiJson({ status: "password_changed" });
+}
+
+// --------------------------------------------------------- trusted devices
+
+/**
+ * GET /api/v1/trusted-devices — the signed-in user's trusted devices,
+ * newest-seen first, same evidence the web Settings list shows
+ * (label, location, IP, last seen) plus expiry. The stored token hash
+ * never leaves the server. Send the device token the app kept at
+ * sign-in as `X-Device-Token` and the matching row is flagged
+ * `isCurrent`; without it every row reports false.
+ */
+export async function trustedDevicesResponse(request: Request): Promise<Response> {
+  const me = await bearerOr401(request.headers);
+  if (isResponse(me)) return me;
+  const rows = await prisma.trustedDevice.findMany({
+    where: { userId: me.id },
+    orderBy: { lastSeenAt: "desc" },
+  });
+  const presented = request.headers.get("x-device-token");
+  const presentedHash = presented ? hashDeviceToken(presented) : null;
+  const now = Date.now();
+  return apiJson({
+    trustedDevices: rows.map((d) => ({
+      id: d.id,
+      label: describeDevice(d.userAgent),
+      userAgent: d.userAgent,
+      ipAddress: d.ipAddress,
+      city: d.city,
+      region: d.region,
+      country: d.country,
+      location: locationLabel({ city: d.city, region: d.region, country: d.country }),
+      isCurrent: presentedHash !== null && d.tokenHash === presentedHash,
+      expired: d.expiresAt.getTime() <= now,
+      createdAt: d.createdAt.toISOString(),
+      lastSeenAt: d.lastSeenAt.toISOString(),
+      expiresAt: d.expiresAt.toISOString(),
+    })),
+  });
+}
+
+/** DELETE /api/v1/trusted-devices/:id — forget one device; its next
+ *  sign-in needs an emailed code. Owner-scoped: another user's id is
+ *  a plain 404. The current session is NOT ended (same as web). */
+export async function deleteTrustedDeviceResponse(request: Request, id: string): Promise<Response> {
+  const me = await bearerOr401(request.headers);
+  if (isResponse(me)) return me;
+  const removed = await prisma.trustedDevice.deleteMany({ where: { id, userId: me.id } });
+  if (removed.count !== 1) return apiError(404, "trusted_device_not_found", "Trusted device not found.");
+  return apiJson({ deleted: true });
 }
 
 const feedbackSchema = z.object({
