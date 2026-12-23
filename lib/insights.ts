@@ -773,3 +773,39 @@ export function summarizeInsightsRange(
     ].sort(),
   };
 }
+
+export interface SpentWithChoice {
+  /** "group:<id>" or "person:<id>", the value of the `with` parameter. */
+  value: string;
+  kind: "group" | "person";
+  id: string;
+  name: string;
+  /** Expenses across all time, not the current period. */
+  count: number;
+}
+
+/** Everyone and every group I share an expense with, groups first, each
+ *  by name. Built from all history so a choice never vanishes just
+ *  because the current period is empty. */
+export function spentWithChoices(entries: MyShareEntry[], meId: string): SpentWithChoice[] {
+  const people = new Map<string, SpentWithChoice>();
+  const groups = new Map<string, SpentWithChoice>();
+  const add = (map: Map<string, SpentWithChoice>, kind: "group" | "person", id: string, name: string) => {
+    const row = map.get(id) ?? { value: `${kind}:${id}`, kind, id, name, count: 0 };
+    row.count += 1;
+    map.set(id, row);
+  };
+  for (const entry of entries) {
+    for (const person of entry.participants) {
+      if (person.id !== meId) add(people, "person", person.id, person.name);
+    }
+    if (entry.groupId && entry.groupName) add(groups, "group", entry.groupId, entry.groupName);
+  }
+  const byName = (a: SpentWithChoice, b: SpentWithChoice) => a.name.localeCompare(b.name);
+  return [...[...groups.values()].sort(byName), ...[...people.values()].sort(byName)];
+}
+
+/** Too sparse a period has no story to tell (#146). */
+export function hasSpendingStory(summary: InsightsRangeSummary): boolean {
+  return summary.expenseCount >= 3 && summary.categories.length >= 2;
+}

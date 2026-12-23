@@ -42,6 +42,9 @@ describe("device identity + geo (pure)", () => {
     expect(describeDevice("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1")).toBe("Safari on iPhone");
     expect(describeDevice("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36 Edg/120.0")).toBe("Edge on Windows");
     expect(describeDevice("Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0")).toBe("Firefox on Linux");
+    expect(describeDevice("SplitMojo/1 (iPhone)")).toBe("SplitMojo app on iPhone");
+    expect(describeDevice("SplitMojo/1 CFNetwork/3896.200.61 Darwin/27.2.0")).toBe("SplitMojo app on iPhone or iPad");
+    expect(describeDevice("SplitMojo/1 (Android)")).toBe("SplitMojo app on Android");
     expect(describeDevice("")).toBe("Unknown browser on Unknown device");
   });
 });

@@ -139,8 +139,12 @@ export function describeDevice(userAgent: string | null | undefined): string {
     : /Windows/.test(ua) ? "Windows"
     : /Macintosh|Mac OS X/.test(ua) ? "Mac"
     : /Linux/.test(ua) ? "Linux"
+    // App builds from before it named its device.
+    : /^SplitMojo\/.* CFNetwork\//.test(ua) ? "iPhone or iPad"
     : "Unknown device";
-  const browser = /Edg\//.test(ua) ? "Edge"
+  // The mobile app names itself, e.g. "SplitMojo/1 (iPhone)".
+  const browser = /^SplitMojo\//.test(ua) ? "SplitMojo app"
+    : /Edg\//.test(ua) ? "Edge"
     : /OPR\/|Opera/.test(ua) ? "Opera"
     : /Firefox\//.test(ua) ? "Firefox"
     : /Chrome\//.test(ua) ? "Chrome"

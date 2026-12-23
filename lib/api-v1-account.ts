@@ -18,7 +18,18 @@ import { issueVerificationToken } from "./email-tokens";
 import { RESET_TTL_MS, tokenExpiry, tokenState } from "./tokens";
 import { capString, MAX_NAME_LEN, parseCurrency } from "./validate";
 import { getMyExpenses } from "./data";
-import { myShareEntries, summarizeInsights, type InsightsPeriod } from "./insights";
+import {
+  categoryCoinParts,
+  currentMonthKey,
+  hasSpendingStory,
+  myShareEntries,
+  parseInsightsSelection,
+  spentWithChoices,
+  summarizeInsights,
+  summarizeInsightsRange,
+  type InsightsPeriod,
+  type SpentWith,
+} from "./insights";
 import { calendarDateInZone, calendarDateKey, validTimeZone, viewerCalendarNow } from "./viewer-time";
 import { searchForUser } from "./search-data";
 import { areFriends } from "./data";
@@ -113,6 +124,78 @@ export async function insightsResponse(request: Request): Promise<Response> {
     monthlyTrend: summary.monthlyTrend,
     thisMonthTotalCents: summary.thisMonthTotalCents,
     thisMonthTopCategory: summary.thisMonthTopCategory,
+  });
+}
+
+const EXPLORER_PERIODS = ["7d", "30d", "month", "6m", "all"];
+
+/**
+ * GET /api/v1/insights/explorer — the web Insights page as JSON: the
+ * same range core (summarizeInsightsRange), so a figure here is the
+ * figure there. `period` is 7d, 30d, month (default), 6m or all;
+ * `month` is YYYY-MM, a future month clamps to the current one;
+ * `with` is a value from `spentWithChoices`, and one that no longer
+ * applies falls back to everyone (`spentWith` echoes what was used).
+ */
+export async function insightsExplorerResponse(request: Request): Promise<Response> {
+  const me = await bearerOr401(request.headers);
+  if (isResponse(me)) return me;
+  const params = new URL(request.url).searchParams;
+  const period = params.get("period") ?? "month";
+  if (!EXPLORER_PERIODS.includes(period)) {
+    return apiError(400, "invalid_period", "Period must be 7d, 30d, month, 6m, or all.");
+  }
+  const month = params.get("month");
+  if (month !== null && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) {
+    return apiError(400, "invalid_month", "Month must look like 2026-12.");
+  }
+  const timeZone = validTimeZone(request.headers.get("x-time-zone"));
+  const now = new Date();
+  const calendarNow = viewerCalendarNow(now, timeZone);
+  const selection = parseInsightsSelection(period, month ?? undefined, calendarNow);
+  const currency = me.defaultCurrency;
+  const entries = myShareEntries(await getMyExpenses(me.id), me.id, currency);
+  const choices = spentWithChoices(entries, me.id);
+  const chosen = choices.find((choice) => choice.value === params.get("with")) ?? null;
+  const spentWith: SpentWith = chosen ? { type: chosen.kind, id: chosen.id } : { type: "everyone" };
+  const summary = summarizeInsightsRange(entries, selection, spentWith, me.id, calendarNow);
+  return apiJson({
+    currency,
+    timeZone: timeZone ?? "UTC",
+    today: calendarDateKey(calendarDateInZone(now, timeZone)),
+    currentMonth: currentMonthKey(calendarNow),
+    period: selection.kind,
+    month: selection.month,
+    label: summary.range.label,
+    previousLabel: summary.range.previousLabel,
+    isPartial: summary.range.isPartial,
+    spentWith: chosen?.value ?? null,
+    spentWithChoices: choices.map(({ value, kind, name, count }) => ({ value, kind, name, count })),
+    totalCents: summary.totalCents,
+    deltaCents: summary.deltaCents,
+    dailyAverageCents: summary.dailyAverageCents,
+    expenseCount: summary.expenseCount,
+    convertedFromCurrencies: summary.convertedFromCurrencies,
+    categories: summary.categories,
+    categoryParts: categoryCoinParts(summary.categories, 5),
+    story: hasSpendingStory(summary)
+      ? { topCategory: summary.topCategory, sharedMost: summary.sharedMost, biggestJump: summary.biggestJump }
+      : null,
+    buckets: summary.buckets,
+    heatmap: summary.heatmap,
+    heatmapLabel: summary.heatmapLabel,
+    biggestDayKey: summary.biggestDay?.key ?? null,
+    whoCovered: summary.whoCovered,
+    frontedForOthersCents: summary.frontedForOthersCents,
+    topExpenseIds: summary.topExpenses.map((entry) => entry.id),
+    expenses: summary.entries.map((entry) => ({
+      id: entry.id,
+      description: entry.description,
+      category: entry.category,
+      date: entry.date.toISOString().slice(0, 10),
+      cents: entry.cents,
+      where: entry.where,
+    })),
   });
 }
 
