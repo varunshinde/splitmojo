@@ -443,6 +443,15 @@ panel on a normal account). Grant it directly in the database, e.g.
   resolve/reopen.
 - **Audit log** — every mutating admin action is recorded (who, what, target,
   IP, timestamp) in `AdminAuditLog`, and the trail survives account deletions.
+- **Developer** (`/admin/dev`) — usage vs free-tier limits for the hosting,
+  database, email and receipt-storage platforms, product metrics, database
+  size/largest tables, and deterministic upgrade verdicts (amber at 70% of a
+  free limit, red at 90%) with user-count milestones. Platform cards light up
+  when these server-only env vars are set (missing keys show "not connected",
+  never an error): `VERCEL_API_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`,
+  `NEON_API_KEY`, `NEON_PROJECT_ID`, `NEON_ORG_ID`, `RESEND_USAGE_API_KEY`
+  (full-access key). Optional `DEEPSEEK_API_KEY` adds a short AI summary of
+  the verdicts (cached 1 hour); the dashboard works fully without it.
 
 Safety rails: an admin cannot suspend, demote, or delete their own account,
 and suspended accounts (including admins) lose access immediately.
