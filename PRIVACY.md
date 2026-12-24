@@ -1,10 +1,10 @@
 # SplitMojo Privacy Policy
 
-_Last updated: December 16, 2026_
+_Last updated: December 24, 2026_
 
 SplitMojo is a free, open-source expense-splitting app. This policy describes
-what the hosted service at [splitmojo.com](https://splitmojo.com) and the
-official SplitMojo Android app collect, why, and what you can do about it.
+what the hosted service at [splitmojo.com](https://splitmojo.com) collects, why,
+and what you can do about it.
 It is written to match what the code actually does — the source is public, so you can verify every claim here.
 
 If you self-host SplitMojo, you are your own operator and this policy does not
@@ -36,9 +36,9 @@ time, success or failure) and, for devices you mark as trusted, the device's
 browser type, IP address, and approximate location (city, region, country)
 derived from that IP address by our hosting provider. We use this to email you
 when your account is accessed from a new device or location, and to throttle
-abuse. Sign-ups and sign-ins also stamp the account itself with the same
-approximate location. Trusted-device records expire after 90 days of
-inactivity.
+abuse. We also email you whenever your password is changed. Sign-ups and
+sign-ins also stamp the account itself with the same approximate location.
+Trusted-device records expire after 90 days of inactivity.
 
 **Error reports.** When something goes wrong, we send a diagnostic report to
 our error-tracking provider, Sentry: the error message and stack trace, the
@@ -75,44 +75,6 @@ a record that money changed hands, not a transfer, and a payment-handoff
 button only opens the other app; the payment itself happens there. We do not
 sell personal data. We do not run ads.
 
-## The Android app
-
-This policy also covers the official SplitMojo Android app. The app uses the
-same account and the same hosted service as the website, so everything above
-applies to it too. The app has no ads, no third-party analytics, and no
-trackers, and it does not access your contacts — friends are added by an email
-address you type. A few things are specific to the app:
-
-- **Push notifications.** If you turn on notifications, we store your device's
-  push token and platform (Android) so we can send notifications about your
-  account, such as friend requests and settlement activity. Notifications are
-  delivered through Google Firebase Cloud Messaging, which receives the token
-  and the notification content needed to deliver it. You can turn
-  notifications off in the app or in Android settings; the stored token is
-  removed when the app unregisters the device and when you delete your
-  account.
-- **Camera and photos.** The app asks for camera or photo-library permission
-  only when you choose to attach a receipt photo to an expense. Only the image
-  you take or pick is uploaded, and it is stored and shared exactly like a
-  receipt uploaded on the website: visible to the people sharing that
-  expense. The app does not scan or upload your photo library in the
-  background.
-- **Device and trusted-device information.** Signing in from the app records
-  the same security information as the website: a description of the device
-  derived from its user-agent string, its IP address, and the approximate
-  location (city, region, country) derived from that IP address. This is used
-  only to recognize trusted devices, email you about new-device sign-ins, and
-  throttle abuse. The app does not collect precise or GPS location.
-  Trusted-device records expire after 90 days of inactivity and can be revoked
-  from Settings.
-- **Tokens on your device.** The app has no cookies. Your session and
-  trusted-device tokens are kept in Android's secure storage on your device.
-- **Crash and error diagnostics.** When the app or our servers hit an error, a
-  diagnostic report may be sent to Sentry as described under "Error reports"
-  above — the error and stack trace plus basic technical context such as app
-  version, operating-system version, and device type — used only to find and
-  fix bugs, never for advertising or profiling.
-
 ## How your information is shared
 
 - **With the people you share with.** Friends and group members can see the
@@ -120,10 +82,9 @@ address you type. A few things are specific to the app:
   app. Your email address is visible to people you are friends with or share a
   group with.
 - **With service providers that run the app:** Vercel (hosting and receipt
-  file storage), Neon (database), and Resend (sending sign-in, verification,
-  and alert emails), Sentry (error reports), and Google Firebase Cloud
-  Messaging (push notification delivery to the Android app). Each receives
-  only what it needs to do its job.
+  file storage), Neon (database), Resend (sending sign-in, verification, and
+  alert emails), and Sentry (error reports). Each receives only what it needs
+  to do its job.
 - **With administrators.** The site operator's admin panel can view account
   and content data to run, secure, and support the service. Every change an
   administrator makes is recorded in an audit log.
@@ -135,8 +96,8 @@ address you type. A few things are specific to the app:
 
 - **Export.** You can download your data from Settings at any time.
 - **Delete your account.** Deleting your account in Settings permanently
-  removes your name, email, password, sessions, trusted devices, push
-  tokens, and receipts.
+  removes your name, email, password, sessions, trusted devices, and
+  receipts.
   So that shared group history stays accurate for the other members, your past
   expenses remain visible under the name "Deleted user" with no link back to
   your identity.

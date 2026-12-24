@@ -36,12 +36,12 @@ export default function PrivacyPage() {
         </header>
 
         <h1 className="text-3xl font-bold text-neutral-900">Privacy Policy</h1>
-        <p className="mt-1 text-sm text-neutral-500">Last updated: December 16, 2026</p>
+        <p className="mt-1 text-sm text-neutral-500">Last updated: December 24, 2026</p>
 
         <div className="mt-8 space-y-8">
           <p className="text-[15px] leading-relaxed text-neutral-700">
             SplitMojo is a free, open-source expense-splitting app. This policy describes what the
-            hosted service at splitmojo.com and the official SplitMojo Android app collect, why,
+            hosted service at splitmojo.com collects, why,
             and what you can do about it. It is written to match what the code actually does — the source is public, so you can verify
             every claim here. If you self-host SplitMojo, you are your own operator and this policy
             does not apply to your instance.
@@ -85,7 +85,7 @@ export default function PrivacyPage() {
               device&apos;s browser type, IP address, and approximate location (city, region,
               country) derived from that IP address by our hosting provider. We use this to email
               you when your account is accessed from a new device or location, and to throttle
-              abuse. Sign-ups and sign-ins also stamp the account itself with the same
+              abuse. We also email you whenever your password is changed. Sign-ups and sign-ins also stamp the account itself with the same
               approximate location. Trusted-device records expire after 90 days of inactivity.
             </p>
             <p>
@@ -131,54 +131,6 @@ export default function PrivacyPage() {
             </p>
           </Section>
 
-          <Section title="The Android app">
-            <p>
-              This policy also covers the official SplitMojo Android app. The app uses the same
-              account and the same hosted service as the website, so everything above applies to
-              it too. The app has no ads, no third-party analytics, and no trackers, and it does
-              not access your contacts — friends are added by an email address you type. A few
-              things are specific to the app:
-            </p>
-            <ul className="list-disc space-y-2 pl-5">
-              <li>
-                <strong>Push notifications.</strong> If you turn on notifications, we store your
-                device&apos;s push token and platform (Android) so we can send notifications about
-                your account, such as friend requests and settlement activity. Notifications are
-                delivered through Google Firebase Cloud Messaging, which receives the token and
-                the notification content needed to deliver it. You can turn notifications off in
-                the app or in Android settings; the stored token is removed when the app
-                unregisters the device and when you delete your account.
-              </li>
-              <li>
-                <strong>Camera and photos.</strong> The app asks for camera or photo-library
-                permission only when you choose to attach a receipt photo to an expense. Only the
-                image you take or pick is uploaded, and it is stored and shared exactly like a
-                receipt uploaded on the website: visible to the people sharing that expense. The
-                app does not scan or upload your photo library in the background.
-              </li>
-              <li>
-                <strong>Device and trusted-device information.</strong> Signing in from the app
-                records the same security information as the website: a description of the device
-                derived from its user-agent string, its IP address, and the approximate location
-                (city, region, country) derived from that IP address. This is used only to
-                recognize trusted devices, email you about new-device sign-ins, and throttle
-                abuse. The app does not collect precise or GPS location. Trusted-device records
-                expire after 90 days of inactivity and can be revoked from Settings.
-              </li>
-              <li>
-                <strong>Tokens on your device.</strong> The app has no cookies. Your session and
-                trusted-device tokens are kept in Android&apos;s secure storage on your device.
-              </li>
-              <li>
-                <strong>Crash and error diagnostics.</strong> When the app or our servers hit an
-                error, a diagnostic report may be sent to Sentry as described under &ldquo;Error
-                reports&rdquo; above — the error and stack trace plus basic technical context such
-                as app version, operating-system version, and device type — used only to find and
-                fix bugs, never for advertising or profiling.
-              </li>
-            </ul>
-          </Section>
-
           <Section title="How your information is shared">
             <ul className="list-disc space-y-2 pl-5">
               <li>
@@ -190,8 +142,7 @@ export default function PrivacyPage() {
               <li>
                 <strong>With service providers that run the app:</strong> Vercel (hosting and
                 receipt file storage), Neon (database), Resend (sending sign-in, verification,
-                and alert emails), Sentry (error reports), and Google Firebase Cloud Messaging
-                (push notification delivery to the Android app). Each receives only what it needs
+                and alert emails), and Sentry (error reports). Each receives only what it needs
                 to do its job.
               </li>
               <li>
@@ -216,7 +167,7 @@ export default function PrivacyPage() {
               </li>
               <li>
                 <strong>Delete your account.</strong> Deleting your account in Settings permanently
-                removes your name, email, password, sessions, trusted devices, push tokens, and
+                removes your name, email, password, sessions, trusted devices, and
                 receipts. So that shared group history stays accurate for the other members, your past expenses
                 remain visible under the name &ldquo;Deleted user&rdquo; with no link back to your
                 identity.
