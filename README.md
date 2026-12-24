@@ -281,7 +281,7 @@ the web actions and the mobile API alike.
 Queued items go out with the next event anywhere on the site, and with
 `/api/cron/notifications` twice a day (Vercel's free plan allows daily jobs
 only). Calling that route more often, with `CRON_SECRET`, makes batches prompt.
-Before switching on, the privacy policy must name Apple and Expo.
+The privacy policy describes all of this: keep it in step with any change here.
 
 **Activity, password, devices, default splits (client contracts).** All four
 require the bearer session token; unauthenticated is `401 unauthorized`.
@@ -488,7 +488,7 @@ under MIT — please don't use them to brand a fork or another service.
 
 ## 🔒 Privacy
 
-The privacy policy for the hosted service and the official Android app is in
+The privacy policy for the hosted service and the iPhone and Android apps is in
 [PRIVACY.md](PRIVACY.md) and at
 [splitmojo.com/privacy](https://splitmojo.com/privacy). Short version: no ads,
 no analytics, no trackers, no data sales — and receipt scanning runs entirely

@@ -36,12 +36,12 @@ export default function PrivacyPage() {
         </header>
 
         <h1 className="text-3xl font-bold text-neutral-900">Privacy Policy</h1>
-        <p className="mt-1 text-sm text-neutral-500">Last updated: December 16, 2026</p>
+        <p className="mt-1 text-sm text-neutral-500">Last updated: December 24, 2026</p>
 
         <div className="mt-8 space-y-8">
           <p className="text-[15px] leading-relaxed text-neutral-700">
             SplitMojo is a free, open-source expense-splitting app. This policy describes what the
-            hosted service at splitmojo.com and the official SplitMojo Android app collect, why,
+            hosted service at splitmojo.com and the official SplitMojo iPhone and Android apps collect, why,
             and what you can do about it. It is written to match what the code actually does — the source is public, so you can verify
             every claim here. If you self-host SplitMojo, you are your own operator and this policy
             does not apply to your instance.
@@ -73,7 +73,7 @@ export default function PrivacyPage() {
             <p>
               <strong>Content you create.</strong> The expenses, splits, groups, friendships,
               settlements, notes, and categories you add, and any feedback you send through the
-              in-app feedback form — this is the service working as intended.
+              in-app feedback form or as an app rating — this is the service working as intended.
               If you attach a receipt photo to an expense, the image is stored so the people
               sharing that expense can see it. Receipt scanning (OCR) runs{" "}
               <strong>entirely in your browser</strong>; the image is only uploaded if you choose
@@ -83,9 +83,9 @@ export default function PrivacyPage() {
               <strong>Security records.</strong> To protect accounts, we log sign-in attempts
               (email, time, success or failure) and, for devices you mark as trusted, the
               device&apos;s browser type, IP address, and approximate location (city, region,
-              country) derived from that IP address by our hosting provider. We use this to email
+              country) derived from that IP address by our hosting provider. We use this to alert
               you when your account is accessed from a new device or location, and to throttle
-              abuse. Sign-ups and sign-ins also stamp the account itself with the same
+              abuse. We also email you whenever your password is changed. Sign-ups and sign-ins also stamp the account itself with the same
               approximate location. Trusted-device records expire after 90 days of inactivity.
             </p>
             <p>
@@ -131,23 +131,37 @@ export default function PrivacyPage() {
             </p>
           </Section>
 
-          <Section title="The Android app">
+          <Section title="The iPhone and Android apps">
             <p>
-              This policy also covers the official SplitMojo Android app. The app uses the same
-              account and the same hosted service as the website, so everything above applies to
-              it too. The app has no ads, no third-party analytics, and no trackers, and it does
-              not access your contacts — friends are added by an email address you type. A few
-              things are specific to the app:
+              This policy also covers the official SplitMojo apps for iPhone and Android. The apps
+              use the same account and the same hosted service as the website, so everything above
+              applies to them too. They have no ads, no third-party analytics, and no trackers,
+              and they do not access your contacts — friends are added by an email address you
+              type. A few things are specific to the apps:
             </p>
             <ul className="list-disc space-y-2 pl-5">
-              <li>
-                <strong>Push notifications.</strong> If you turn on notifications, we store your
-                device&apos;s push token and platform (Android) so we can send notifications about
-                your account, such as friend requests and settlement activity. Notifications are
-                delivered through Google Firebase Cloud Messaging, which receives the token and
-                the notification content needed to deliver it. You can turn notifications off in
-                the app or in Android settings; the stored token is removed when the app
-                unregisters the device and when you delete your account.
+              <li className="space-y-2">
+                <p>
+                  <strong>Push notifications.</strong> If you turn on notifications, we store your
+                  phone&apos;s push token, whether it is an iPhone or an Android phone, and its
+                  time zone, so that only security alerts arrive at night. We also store which
+                  kinds of notification you want and any groups you have muted. Notifications can
+                  be about friend requests, group invitations, payments, shared expenses, your
+                  monthly balances, and the security of your account. They can name a person or a
+                  group, but never an amount, an expense description, or an email address.
+                </p>
+                <p>
+                  Notifications are delivered through Expo&apos;s push service, which passes them
+                  to Apple for iPhones or to Google Firebase Cloud Messaging for Android phones.
+                  Each receives the token and the notification content needed to deliver it.
+                </p>
+                <p>
+                  You can turn notifications off at any time in your phone&apos;s settings. We
+                  remove the token when you delete your account, when your password is changed,
+                  when the app is uninstalled and a delivery fails, or when the app has not been
+                  opened for 60 days. Our record of each notification is deleted about 45 days
+                  after it is sent.
+                </p>
               </li>
               <li>
                 <strong>Camera and photos.</strong> The app asks for camera or photo-library
@@ -159,15 +173,19 @@ export default function PrivacyPage() {
               <li>
                 <strong>Device and trusted-device information.</strong> Signing in from the app
                 records the same security information as the website: a description of the device
-                derived from its user-agent string, its IP address, and the approximate location
-                (city, region, country) derived from that IP address. This is used only to
-                recognize trusted devices, email you about new-device sign-ins, and throttle
-                abuse. The app does not collect precise or GPS location. Trusted-device records
-                expire after 90 days of inactivity and can be revoked from Settings.
+                derived from its user-agent string, such as &ldquo;iPhone&rdquo;, its IP address,
+                and the approximate location (city, region, country) derived from that IP address.
+                This is used only to recognize trusted devices, alert you about new sign-ins, and
+                throttle abuse. The app does not collect precise or GPS location. Trusted-device
+                records expire after 90 days of inactivity and can be revoked from Settings.
               </li>
               <li>
-                <strong>Tokens on your device.</strong> The app has no cookies. Your session and
-                trusted-device tokens are kept in Android&apos;s secure storage on your device.
+                <strong>Kept on your phone.</strong> The apps have no cookies. Your session and
+                trusted-device tokens are kept in your phone&apos;s secure storage: the Keychain
+                on iPhone, and Android&apos;s secure storage on Android. The app also remembers
+                your light or dark mode choice and when it last asked you for a rating. An iPhone
+                can keep Keychain items after an app is deleted, so log out first if you are
+                giving the phone away.
               </li>
               <li>
                 <strong>Crash and error diagnostics.</strong> When the app or our servers hit an
@@ -190,9 +208,9 @@ export default function PrivacyPage() {
               <li>
                 <strong>With service providers that run the app:</strong> Vercel (hosting and
                 receipt file storage), Neon (database), Resend (sending sign-in, verification,
-                and alert emails), Sentry (error reports), and Google Firebase Cloud Messaging
-                (push notification delivery to the Android app). Each receives only what it needs
-                to do its job.
+                and alert emails), Sentry (error reports), and, if you turn on notifications, Expo
+                together with Apple (iPhone) or Google Firebase Cloud Messaging (Android) to
+                deliver them. Each receives only what it needs to do its job.
               </li>
               <li>
                 <strong>With administrators.</strong> The site operator&apos;s admin panel can view
@@ -216,8 +234,8 @@ export default function PrivacyPage() {
               </li>
               <li>
                 <strong>Delete your account.</strong> Deleting your account in Settings permanently
-                removes your name, email, password, sessions, trusted devices, push tokens, and
-                receipts. So that shared group history stays accurate for the other members, your past expenses
+                removes your name, email, password, sessions, trusted devices, push tokens,
+                notification settings, and receipts. So that shared group history stays accurate for the other members, your past expenses
                 remain visible under the name &ldquo;Deleted user&rdquo; with no link back to your
                 identity.
               </li>
