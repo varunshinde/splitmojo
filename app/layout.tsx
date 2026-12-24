@@ -61,8 +61,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <div className="mx-auto flex max-w-6xl items-center justify-between p-3">
                 <Logo href="/" />
                 <div className="flex items-center gap-2">
-                  <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-semibold text-brand hover:bg-brand-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-0">Log in</Link>
-                  <Link href="/signup" className={buttonClass()}>Sign up free</Link>
+                  {/* Icon-only theme control on public pages too:
+                      the stored choice already applied here, so
+                      visitors need a way to change it without
+                      logging in. Same shared control as post-login. */}
+                  <ThemeToggle iconsOnly />
+                  <Link href="/login" className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-2 py-2 text-sm font-semibold text-brand hover:bg-brand-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:px-3 md:min-h-0">Log in</Link>
+                  <Link href="/signup" className={buttonClass("primary", "whitespace-nowrap px-3 sm:px-4")}>Sign up free</Link>
                 </div>
               </div>
             </header>
