@@ -3,9 +3,8 @@
 _Last updated: December 24, 2026_
 
 SplitMojo is a free, open-source expense-splitting app. This policy describes
-what the hosted service at [splitmojo.com](https://splitmojo.com) and the
-official SplitMojo iPhone and Android apps collect, why, and what you can do
-about it.
+what the hosted service at [splitmojo.com](https://splitmojo.com) collects, why,
+and what you can do about it.
 It is written to match what the code actually does — the source is public, so you can verify every claim here.
 
 If you self-host SplitMojo, you are your own operator and this policy does not
@@ -25,18 +24,17 @@ password (bcrypt — we never store or see your actual password). If someone
 invites you by email before you have an account, we store that email address
 as a placeholder account so the invitation can find you when you sign up.
 
-**Content you create.** The expenses, splits, groups, friendships,
-settlements, notes, and categories you add, and any feedback you send through
-the in-app feedback form or as an app rating — this is the service working as
-intended. If you attach a receipt photo to an expense, the image is stored so
-the people sharing that expense can see it. Receipt scanning (OCR) runs
-**entirely in your browser**; the image is only uploaded if you choose to
-attach it.
+**Content you create.** The expenses, splits, groups, friendships, settlements,
+notes, and categories you add, and any feedback you send through the
+in-app feedback form — this is the service working as intended. If you
+attach a receipt photo to an expense, the image is stored so the people sharing
+that expense can see it. Receipt scanning (OCR) runs **entirely in your
+browser**; the image is only uploaded if you choose to attach it.
 
 **Security records.** To protect accounts, we log sign-in attempts (email,
 time, success or failure) and, for devices you mark as trusted, the device's
 browser type, IP address, and approximate location (city, region, country)
-derived from that IP address by our hosting provider. We use this to alert you
+derived from that IP address by our hosting provider. We use this to email you
 when your account is accessed from a new device or location, and to throttle
 abuse. We also email you whenever your password is changed. Sign-ups and
 sign-ins also stamp the account itself with the same approximate location.
@@ -77,59 +75,6 @@ a record that money changed hands, not a transfer, and a payment-handoff
 button only opens the other app; the payment itself happens there. We do not
 sell personal data. We do not run ads.
 
-## The iPhone and Android apps
-
-This policy also covers the official SplitMojo apps for iPhone and Android.
-The apps use the same account and the same hosted service as the website, so
-everything above applies to them too. They have no ads, no third-party
-analytics, and no trackers, and they do not access your contacts — friends are
-added by an email address you type. A few things are specific to the apps:
-
-- **Push notifications.** If you turn on notifications, we store your phone's
-  push token, whether it is an iPhone or an Android phone, and its time zone,
-  so that only security alerts arrive at night. We also store which kinds of
-  notification you want and any groups you have muted. Notifications can be
-  about friend requests, group invitations, payments, shared expenses, your
-  monthly balances, and the security of your account. They can name a person
-  or a group, but never an amount, an expense description, or an email
-  address.
-
-  Notifications are delivered through Expo's push service, which passes them
-  to Apple for iPhones or to Google Firebase Cloud Messaging for Android
-  phones. Each receives the token and the notification content needed to
-  deliver it.
-
-  You can turn notifications off at any time in your phone's settings. We
-  remove the token when you delete your account, when your password is
-  changed, when the app is uninstalled and a delivery fails, or when the app
-  has not been opened for 60 days. Our record of each notification is deleted
-  about 45 days after it is sent.
-
-- **Camera and photos.** The app asks for camera or photo-library permission
-  only when you choose to attach a receipt photo to an expense. Only the image
-  you take or pick is uploaded, and it is stored and shared exactly like a
-  receipt uploaded on the website: visible to the people sharing that expense.
-  The app does not scan or upload your photo library in the background.
-- **Device and trusted-device information.** Signing in from the app records
-  the same security information as the website: a description of the device
-  derived from its user-agent string, such as "iPhone", its IP address, and
-  the approximate location (city, region, country) derived from that IP
-  address. This is used only to recognize trusted devices, alert you about new
-  sign-ins, and throttle abuse. The app does not collect precise or GPS
-  location. Trusted-device records expire after 90 days of inactivity and can
-  be revoked from Settings.
-- **Kept on your phone.** The apps have no cookies. Your session and
-  trusted-device tokens are kept in your phone's secure storage: the Keychain
-  on iPhone, and Android's secure storage on Android. The app also remembers
-  your light or dark mode choice and when it last asked you for a rating. An
-  iPhone can keep Keychain items after an app is deleted, so log out first if
-  you are giving the phone away.
-- **Crash and error diagnostics.** When the app or our servers hit an error, a
-  diagnostic report may be sent to Sentry as described under "Error reports"
-  above — the error and stack trace plus basic technical context such as app
-  version, operating-system version, and device type — used only to find and
-  fix bugs, never for advertising or profiling.
-
 ## How your information is shared
 
 - **With the people you share with.** Friends and group members can see the
@@ -137,11 +82,9 @@ added by an email address you type. A few things are specific to the apps:
   app. Your email address is visible to people you are friends with or share a
   group with.
 - **With service providers that run the app:** Vercel (hosting and receipt
-  file storage), Neon (database), and Resend (sending sign-in, verification,
-  and alert emails), Sentry (error reports), and, if you turn on
-  notifications, Expo together with Apple (iPhone) or Google Firebase Cloud
-  Messaging (Android) to deliver them. Each receives only what it needs to do
-  its job.
+  file storage), Neon (database), Resend (sending sign-in, verification, and
+  alert emails), and Sentry (error reports). Each receives only what it needs
+  to do its job.
 - **With administrators.** The site operator's admin panel can view account
   and content data to run, secure, and support the service. Every change an
   administrator makes is recorded in an audit log.
@@ -153,8 +96,8 @@ added by an email address you type. A few things are specific to the apps:
 
 - **Export.** You can download your data from Settings at any time.
 - **Delete your account.** Deleting your account in Settings permanently
-  removes your name, email, password, sessions, trusted devices, push
-  tokens, notification settings, and receipts.
+  removes your name, email, password, sessions, trusted devices, and
+  receipts.
   So that shared group history stays accurate for the other members, your past
   expenses remain visible under the name "Deleted user" with no link back to
   your identity.
