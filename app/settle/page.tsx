@@ -149,11 +149,14 @@ export default async function SettlePage({
             ← {originGroup ? `Back to ${originGroup.name}` : back ? "Back" : "All balances"}
           </Link>
           <h1 className="break-words text-2xl font-bold">
-            {originGroup ? `Settle up in ${originGroup.name}` : `Settle up with ${other.name}`}
+            {originGroup && !(originRow && originRow.netCents === 0 && nonzeroRows.length > 0)
+              ? `Settle up in ${originGroup.name}`
+              : `Settle up with ${other.name}`}
           </h1>
           {originGroup && originRow && originRow.netCents === 0 && nonzeroRows.length > 0 && (
-            <p className="rounded-xl bg-neutral-100 px-3 py-2 text-sm text-neutral-700">
-              You&rsquo;re settled with {other.name} in {originGroup.name}. The balance below is in another scope.
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              You&rsquo;re settled with {other.name} in {originGroup.name}. The balance below is in another
+              scope — recording it will not change {originGroup.name}.
             </p>
           )}
           {pending.length > 0 && (
@@ -170,11 +173,13 @@ export default async function SettlePage({
                     <span className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(s.amountInCents, s.currency)}</span>
                     {s.paidCurrency && s.paidAmountInCents !== null ? ` (paid ${formatMoney(s.paidAmountInCents, s.paidCurrency)})` : ""}
                     {" "}{s.groupId ? `in ${s.group?.name ?? "a group"}` : "outside groups"} — waiting for{" "}
-                    {s.recordedById === me.id ? `${other.name} to confirm` : "you to confirm"} (
-                    <Link href={s.groupId ? `/groups/${s.groupId}?tab=balances` : `/friends/${personId}`} className="font-semibold underline">
-                      view
+                    {s.recordedById === me.id ? `${other.name} to confirm` : "you to confirm"}{" "}
+                    <Link
+                      href={s.groupId ? `/groups/${s.groupId}?tab=balances` : `/friends/${personId}`}
+                      className="inline-flex min-h-11 items-center px-1 font-semibold underline"
+                    >
+                      view payment
                     </Link>
-                    )
                   </li>
                 ))}
               </ul>
@@ -286,7 +291,7 @@ export default async function SettlePage({
     });
 
   return (
-    <div className="mx-auto max-w-[60rem] space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Settle up</h1>
         <p className="mt-1 text-sm text-neutral-500">
@@ -294,6 +299,11 @@ export default async function SettlePage({
           They confirm it before balances move.
         </p>
       </div>
+      {sp.person && (
+        <p className="rounded-xl bg-neutral-100 px-3 py-2 text-sm text-neutral-700">
+          That settle link isn&rsquo;t available. Pick a balance below instead; nothing was recorded.
+        </p>
+      )}
       {pendingAll.length > 0 && (
         <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
           {pendingAll.length} pending payment{pendingAll.length === 1 ? "" : "s"} awaiting confirmation{" "}
@@ -344,7 +354,7 @@ export default async function SettlePage({
       )}
       <p className="text-center text-sm text-neutral-500">
         Looking for a specific friend?{" "}
-        <Link href="/friends" className="font-semibold text-brand hover:underline">Open Friends</Link>
+        <Link href="/friends" className="inline-flex min-h-11 items-center px-2 font-semibold text-brand hover:underline">Open Friends</Link>
       </p>
     </div>
   );

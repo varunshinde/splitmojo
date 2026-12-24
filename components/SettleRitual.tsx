@@ -373,12 +373,12 @@ export function SettleRitual({
                   href={option.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:border-neutral-400"
+                  className="flex min-h-11 flex-col items-start justify-center gap-0.5 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:border-neutral-400 md:flex-row md:items-center md:justify-between md:gap-3"
                 >
                   <span className="min-w-0 break-words">
-                    Pay {formatMoneySymbol(check.cents, currency)} with {option.label}
+                    Pay <span className="whitespace-nowrap tabular-nums">{formatMoneySymbol(check.cents, currency)}</span> with {option.label}
                   </span>
-                  <span className="shrink-0 break-all text-[13px] font-medium text-neutral-500">
+                  <span className="min-w-0 max-w-full break-all text-[13px] font-medium text-neutral-500 md:text-right">
                     {option.displayHandle} ↗
                   </span>
                 </a>
@@ -394,14 +394,14 @@ export function SettleRitual({
                       setCopiedZelle(false);
                     }
                   }}
-                  className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-left text-sm font-semibold text-ink transition hover:border-neutral-400"
+                  className="flex min-h-11 flex-col items-start justify-center gap-0.5 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-left text-sm font-semibold text-ink transition hover:border-neutral-400 md:flex-row md:items-center md:justify-between md:gap-3"
                 >
                   <span className="min-w-0 break-words">
-                    {copiedZelle
-                      ? `Copied — pay ${formatMoneySymbol(check.cents, currency)} with Zelle in your bank app`
-                      : `Copy Zelle details to pay ${formatMoneySymbol(check.cents, currency)}`}
+                    {copiedZelle ? "Copied — pay " : "Copy Zelle details to pay "}
+                    <span className="whitespace-nowrap tabular-nums">{formatMoneySymbol(check.cents, currency)}</span>
+                    {copiedZelle ? " with Zelle in your bank app" : ""}
                   </span>
-                  <span className="shrink-0 break-all text-[13px] font-medium text-neutral-500">
+                  <span className="min-w-0 max-w-full break-all text-[13px] font-medium text-neutral-500 md:text-right">
                     {option.displayHandle}
                   </span>
                 </button>
