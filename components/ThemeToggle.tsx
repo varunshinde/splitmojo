@@ -93,11 +93,11 @@ export function ThemeToggle({ compact = false, iconsOnly = false }: { compact?: 
           type="button"
           role="radio"
           aria-checked={pref === option.value}
-          aria-label={iconsOnly ? option.label : undefined}
-          title={iconsOnly ? option.label : undefined}
+          aria-label={iconsOnly ? `${option.label} theme` : undefined}
+          title={iconsOnly ? `${option.label} theme` : undefined}
           onClick={() => choose(option.value)}
-          className={`flex min-h-11 items-center justify-center rounded-lg text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-9 ${
-            iconsOnly ? "min-w-11 px-2 md:min-w-9" : "flex-1 px-3"
+          className={`flex min-h-11 items-center justify-center rounded-lg text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+            iconsOnly ? "min-w-11 px-2" : "flex-1 px-3 md:min-h-9"
           } ${pref === option.value ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}
         >
           {iconsOnly ? <ThemeIcon value={option.value} /> : option.label}

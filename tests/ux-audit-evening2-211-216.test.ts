@@ -14,8 +14,8 @@ const groups = read("app/groups/page.tsx");
 describe("#216 theme + account menu", () => {
   it("icon-only toggle keeps words as aria-label/title", () => {
     expect(toggle).toContain("iconsOnly");
-    expect(toggle).toContain("aria-label={iconsOnly ? option.label : undefined}");
-    expect(toggle).toContain("title={iconsOnly ? option.label : undefined}");
+    expect(toggle).toContain("aria-label={iconsOnly ? `${option.label} theme` : undefined}");
+    expect(toggle).toContain("title={iconsOnly ? `${option.label} theme` : undefined}");
     expect(toggle).toContain('role="radio"');
   });
   it("desktop header has theme, phone menu copy is md:hidden, no details", () => {

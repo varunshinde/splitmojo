@@ -75,6 +75,32 @@ test("public pages render: home shows the brand, login shows the form", async ({
   await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
 });
 
+test("public theme toggle: icon-only in header, persists across public pages", async ({ page }) => {
+  await page.goto("/");
+  const group = page.getByRole("radiogroup", { name: "Theme" });
+  await expect(group).toBeVisible();
+  // Icon-only: no visible Light/Dark/System words in the header control.
+  await expect(group).not.toContainText(/Light|Dark|System/);
+  const dark = group.getByRole("radio", { name: "Dark theme" });
+  const box = await dark.boundingBox();
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+  // Default is System for a new visitor.
+  await expect(group.getByRole("radio", { name: "System theme" })).toHaveAttribute("aria-checked", "true");
+  await dark.click();
+  await expect(dark).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  // The same stored choice carries across public pages.
+  await page.goto("/login");
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(page.getByRole("radio", { name: "Dark theme" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "Light theme" }).click();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await page.goto("/signup");
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await expect(page.getByRole("radio", { name: "Light theme" })).toHaveAttribute("aria-checked", "true");
+});
+
 test("core flow: group, invite, expense, balance, settle to zero", async ({ browser }) => {
   const contextA = await authedContext(browser, state.tokenA);
   const pageA = await contextA.newPage();

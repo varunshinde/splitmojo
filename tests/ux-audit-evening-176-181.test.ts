@@ -152,6 +152,6 @@ describe("#179 branded 404 and #180 header targets", () => {
     const layout = read("app/layout.tsx");
     expect(layout).toContain('aria-label="SplitMojo home"');
     expect(layout).toContain("min-h-11 min-w-11");
-    expect(layout).toContain("inline-flex min-h-11 items-center rounded-lg px-3");
+    expect(layout).toContain("inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-2");
   });
 });
