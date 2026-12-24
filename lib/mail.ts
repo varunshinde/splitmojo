@@ -57,11 +57,15 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function wrap(title: string, bodyHtml: string): string {
+function wrap(
+  title: string,
+  bodyHtml: string,
+  footer = "SplitMojo — if you didn't request this, you can ignore this email.",
+): string {
   return `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px">
     <h1 style="color:#1cc29f;font-size:20px">${title}</h1>
     ${bodyHtml}
-    <p style="color:#888;font-size:12px">SplitMojo — if you didn't request this, you can ignore this email.</p>
+    <p style="color:#888;font-size:12px">${footer}</p>
   </div>`;
 }
 
@@ -145,4 +149,16 @@ export function resetEmailHtml(link: string): string {
     <p><a href="${escapeHtml(link)}" style="display:inline-block;background:#1cc29f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Reset my password</a></p>
     <p>Or paste this link into your browser:<br><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>
     <p>This link expires in 1 hour. Resetting your password signs out all your sessions.</p>`);
+}
+
+export function passwordChangedEmailHtml(when: string, resetLink: string): string {
+  return wrap(
+    "Your password was changed",
+    `
+    <p>The password for your SplitMojo account was changed on ${escapeHtml(when)}. Other devices were signed out.</p>
+    <p>If this was you, no action is needed.</p>
+    <p>If it wasn't, reset your password right away. That signs out every device, including the one that made this change:</p>
+    <p><a href="${escapeHtml(resetLink)}" style="display:inline-block;background:#1cc29f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Reset my password</a></p>`,
+    "SplitMojo sends this whenever a password changes, so you always hear about it.",
+  );
 }

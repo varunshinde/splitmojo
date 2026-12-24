@@ -19,6 +19,7 @@ import { issueVerificationToken } from "@/lib/email-tokens";
 import { capString, MAX_NAME_LEN } from "@/lib/validate";
 import { reportAuthFailure } from "@/lib/report-error";
 import { deleteOwnAccount } from "@/lib/account-deletion";
+import { notifySignIn, passwordWasChanged } from "@/lib/notifications";
 
 /**
  * Error redirect for the login/signup forms (#178): the typed name/email
@@ -375,6 +376,7 @@ export async function loginAction(formData: FormData) {
         subject: "SplitMojo sign-in from a new location",
         html: newSigninAlertEmailHtml("location", signinContext(ua, geo, ip)),
       }));
+      await notifySignIn(user.id, "new_location");
     }
     await stampLoginGeo(user.id, geo);
     await createSession(user.id); // always a FRESH session token (no fixation)
@@ -483,6 +485,7 @@ export async function verifyDeviceAction(formData: FormData) {
     subject: "New device signed in to SplitMojo",
     html: newSigninAlertEmailHtml("device", signinContext(challenge.userAgent, geo, challenge.ipAddress)),
   }));
+  await notifySignIn(challenge.userId, "new_device");
   await stampLoginGeo(challenge.userId, geo);
   await createSession(challenge.userId);
   redirect("/dashboard");
@@ -583,7 +586,7 @@ export async function resetPasswordAction(formData: FormData) {
   const prior = await prisma.user.findUnique({ where: { id: token.userId }, select: { passwordHash: true } });
   const firstPassword = !prior?.passwordHash;
   const chosenName = firstPassword ? capString(formData.get("name"), MAX_NAME_LEN, "name") : null;
-  await prisma.user.update({
+  const user = await prisma.user.update({
     where: { id: token.userId },
     // A completed reset also proves inbox ownership -> verify the email.
     data: { passwordHash, emailVerifiedAt: new Date(), isPlaceholder: false, ...(chosenName ? { name: chosenName } : {}) },
@@ -593,6 +596,7 @@ export async function resetPasswordAction(formData: FormData) {
   // happening precisely because the account was compromised.
   await prisma.trustedDevice.deleteMany({ where: { userId: token.userId } });
   await prisma.loginChallenge.deleteMany({ where: { userId: token.userId, usedAt: null } });
+  if (!firstPassword) await passwordWasChanged(user);
   redirect(flashUrl("/login", "notice", "password_updated"));
 }
 
@@ -635,6 +639,7 @@ export async function changePasswordAction(formData: FormData) {
     pwStore,
     removeDeviceToken(parseDeviceTokens(pwStore.get(DEVICE_TOKEN_COOKIE)?.value), me.id),
   );
+  await passwordWasChanged(me);
   redirect(flashUrl("/settings", "notice", "password_changed"));
 }
 

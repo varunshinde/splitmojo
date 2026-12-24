@@ -12,6 +12,7 @@ import {
   loginCodeMatches,
 } from "@/lib/device";
 import { newSigninAlertEmailHtml, sendEmail, type SigninContext } from "@/lib/mail";
+import { notifySignIn } from "@/lib/notifications";
 import { apiError, apiJson, publicProfile } from "@/lib/api-v1";
 
 export const dynamic = "force-dynamic";
@@ -108,6 +109,7 @@ export async function POST(request: Request) {
     subject: "New device signed in to SplitMojo",
     html: newSigninAlertEmailHtml("device", signinContext),
   }).catch(() => {});
+  await notifySignIn(challenge.userId, "new_device");
   await prisma.user
     .update({
       where: { id: challenge.userId },

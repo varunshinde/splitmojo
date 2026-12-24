@@ -23,6 +23,7 @@ import {
   LOGIN_CODE_TTL_MS,
 } from "@/lib/device";
 import { deviceCodeEmailHtml, newSigninAlertEmailHtml, sendEmail, type SigninContext } from "@/lib/mail";
+import { notifySignIn } from "@/lib/notifications";
 import { apiError, apiJson, loginBodySchema, publicProfile } from "@/lib/api-v1";
 import { reportAuthFailure } from "@/lib/report-error";
 
@@ -126,6 +127,7 @@ export async function POST(request: Request) {
         subject: "SplitMojo sign-in from a new location",
         html: newSigninAlertEmailHtml("location", signinContext),
       }).catch(() => {});
+      await notifySignIn(user.id, "new_location");
     }
     await prisma.user.update({
       where: { id: user.id },

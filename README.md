@@ -98,6 +98,9 @@ lib/
   api-v1-ledger.ts  mobile expenses · items · settlements · receipts (web guard order)
   api-v1-account.ts mobile insights · search · activity · push registration · profile/settings · trusted devices · export · signup/reset/change-password
   data.ts           every query scoped to the session user — the IDOR boundary
+  notifications.ts  push: queue, sending rules at send time, security alerts
+  notification-rules.ts  what each push says and when it may go (pure)
+  push.ts           Expo push service client (no SDK)
   splits.ts         split math (equal / exact / percentage / itemized), integer cents
   debt.ts           balances + debt simplification
   categories.ts     the curated category list
@@ -229,7 +232,9 @@ signup honestly reports that email is unavailable instead of faking success.
 | `POST /api/v1/auth/change-password` | Change password with the current one; other sessions revoked, trusted devices removed, calling session stays alive |
 | `GET /api/v1/trusted-devices` · `DELETE /api/v1/trusted-devices/:id` | Own trusted devices (optional `X-Device-Token` header flags the current one) · forget one device |
 | `DELETE /api/v1/me` | Delete the signed-in account. Body `{ currentPassword }`; same password re-check, throttle and tombstoning as web Settings (403 `current_password_wrong`, 429 `too_many_attempts`) |
-| `POST/DELETE /api/v1/push-tokens` | Push device registration storage (idempotent, reassignment-safe, capped; sending lands with provider credentials) |
+| `POST/DELETE /api/v1/push-tokens` | Push device registration (idempotent, reassignment-safe, capped). Send `X-Time-Zone` so quiet hours follow the phone |
+| `GET/PATCH /api/v1/notification-settings` | Which pushes the user wants: `friends`, `payments`, `expenses`, `monthly`; plus `mutedGroupIds` and `available` (false while sending is off) |
+| `PUT /api/v1/groups/:id/notifications` | Mute or unmute one group (`{ "muted": true }`); payments to confirm still come through |
 | `GET /api/v1/export` | JSON export of the signed-in user's data (bearer auth) |
 
 **Mobile API v1.** The native app talks to a versioned JSON API. Login mirrors the web
@@ -254,8 +259,29 @@ itemization, void/restore permissions, and the settlement confirmation lifecycle
 Signup collects no password (the emailed setup token sets it at verify-email,
 claiming invited placeholders only then), forgot-password always answers
 generically, and a reset revokes every session and trusted device — all identical
-to web. Push tokens are registration storage only until provider credentials
-exist; no push is sent yet.
+to web.
+
+**Push notifications.** Built, and **off until `PUSH_SENDING=on`**: while off,
+nothing is queued or sent, and `available` is false so the app can hide its
+switches. Every event goes through `notify()` in `lib/notifications.ts`, from
+the web actions and the mobile API alike.
+
+- **Right away:** friend requests and invitations (and when yours is accepted);
+  payments recorded, confirmed, rejected or asked to be voided. A payment still
+  unconfirmed after 3 days gets one reminder.
+- **Batched:** expense changes in a group wait 30 minutes and arrive as one line
+  ("Sam added 3 expenses"). Only the payer and the people in the split hear.
+- **Monthly:** how many people you have an open balance with; nothing if settled.
+- **Security:** new sign-ins and password changes, always on. A password change
+  also sends an email, whether or not push is on, and unregisters every phone.
+- **Limits:** never about your own actions, nothing from 10 pm to 8 am local
+  time except security, at most 20 a day, nothing from someone you blocked.
+  Amounts, emails and expense descriptions never appear in the text.
+
+Queued items go out with the next event anywhere on the site, and with
+`/api/cron/notifications` twice a day (Vercel's free plan allows daily jobs
+only). Calling that route more often, with `CRON_SECRET`, makes batches prompt.
+Before switching on, the privacy policy must name Apple and Expo.
 
 **Activity, password, devices, default splits (client contracts).** All four
 require the bearer session token; unauthenticated is `401 unauthorized`.
@@ -329,6 +355,9 @@ require the bearer session token; unauthenticated is `401 unauthorized`.
 | `BLOB_READ_WRITE_TOKEN` | Enables Vercel Blob receipt storage (auto-set on Vercel) |
 | `NEXT_PUBLIC_APP_URL` | Public base URL used in emailed links |
 | `TRUST_PROXY` | `1` when behind a trusted proxy, so client IPs come from forwarding headers |
+| `CRON_SECRET` | Bearer secret for the scheduled jobs in `vercel.json` |
+| `PUSH_SENDING` | `on` to send push notifications; anything else keeps them off |
+| `EXPO_ACCESS_TOKEN` | Optional: needed only if the Expo project requires signed push requests |
 | `SENTRY_DSN` | Sentry DSN for server/edge error tracking (optional — see below) |
 | `NEXT_PUBLIC_SENTRY_DSN` | Sentry DSN for browser error tracking (optional — see below) |
 

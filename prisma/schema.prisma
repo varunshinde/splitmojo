@@ -76,6 +76,9 @@ model User {
   settlementsReceived      Settlement[]   @relation("SettlementTo")
   feedbacks                Feedback[]
   pushTokens               PushToken[]
+  notificationPreference   NotificationPreference?
+  notificationGroupMutes   NotificationGroupMute[]
+  notifications            NotificationOutbox[]
 }
 
 model Session {
@@ -439,10 +442,10 @@ model Feedback {
   @@index([userId, createdAt])
 }
 
-// Mobile push registration (Expo/FCM device token). Registration
-// storage only for now — no push sending until provider credentials
-// exist. The token itself is unique: a device that changes accounts
-// reassigns its row to the new owner instead of duplicating.
+// Mobile push registration (Expo device token). The token itself is
+// unique: a device that changes accounts reassigns its row to the new
+// owner instead of duplicating. Sending is in lib/notifications.ts and
+// stays off until PUSH_SENDING=on.
 model PushToken {
   id         String   @id @default(cuid())
   userId     String
@@ -453,4 +456,67 @@ model PushToken {
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// Which pushes a user wants. No row = everything on. Security alerts are
+// deliberately not here: they cannot be turned off.
+model NotificationPreference {
+  userId    String   @id
+  friends   Boolean  @default(true) // requests, group invites, and their answers
+  payments  Boolean  @default(true) // payments to confirm, and their answers
+  expenses  Boolean  @default(true) // batched expense changes
+  monthly   Boolean  @default(true) // monthly balance summary
+  // IANA zone the app last reported; quiet hours use it. Null = UTC.
+  timeZone  String?
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// A group whose expense and member updates the user does not want pushed.
+// groupId has no foreign key on purpose: the row is only ever read
+// together with a membership check.
+model NotificationGroupMute {
+  userId    String
+  groupId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, groupId])
+}
+
+// Pushes waiting to go out. Ids only, never names or amounts: the text is
+// built from the CURRENT rows when it is sent, so a cancelled payment or a
+// voided expense sends nothing. Rows are written only for people with a
+// registered device.
+model NotificationOutbox {
+  id         String    @id @default(cuid())
+  userId     String // who gets it
+  kind       String // see lib/notification-rules.ts
+  actorId    String?
+  groupId    String?
+  subjectId  String? // expense or settlement id
+  // Stops repeats: the same event cannot ring twice in a day.
+  dedupeKey  String?
+  sendAfter  DateTime
+  // Set while one worker is sending it; a stale claim is retried.
+  claimedAt  DateTime?
+  attempts   Int       @default(0)
+  finishedAt DateTime?
+  outcome    String? // sent | merged | skipped | failed | expired
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([finishedAt, sendAfter])
+  @@index([userId, finishedAt])
+}
+
+// Push provider tickets waiting for their delivery receipt, which is how
+// we learn that a device uninstalled the app.
+model PushTicket {
+  id        String   @id
+  token     String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
