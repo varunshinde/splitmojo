@@ -24,6 +24,7 @@ import { friendInviteEmailHtml, friendRequestEmailHtml, getAppUrl, groupInviteEm
 import { issueVerificationToken } from "./email-tokens";
 import { checkActionThrottle, clientIp, recordAction } from "./ratelimit";
 import { MAX_GROUP_INVITEES, MAX_GROUP_NAME_LEN, parseCurrency } from "./validate";
+import { notify } from "./notifications";
 
 // Mobile API v1 friends + groups service layer.
 //
@@ -299,6 +300,7 @@ export async function addFriend(me: User, rawEmail: string, headersList: { get(n
   }
   if (decision.kind === "accept-theirs") {
     await prisma.friendship.update({ where: { id: friendship!.id }, data: { status: "ACCEPTED" } });
+    await notify({ kind: "friend_accepted", to: [decision.userId], actorId: me.id });
     await recordAction("friend_add", me.email, clientIp(headersList));
     return apiJson({ status: "accepted", friendId: decision.userId });
   }
@@ -315,6 +317,7 @@ export async function addFriend(me: User, rawEmail: string, headersList: { get(n
     update: {},
   });
   await recordAction("friend_add", me.email, clientIp(headersList));
+  await notify({ kind: "friend_request", to: [target.id], actorId: me.id });
   if (target.passwordHash) {
     try {
       await sendEmail({
@@ -345,6 +348,7 @@ export async function friendAction(me: User, friendId: string, action: FriendAct
   if (action === "accept") {
     if (friendship?.status === "PENDING" && friendship.requestedById === friendId) {
       await prisma.friendship.update({ where: { id: friendship.id }, data: { status: "ACCEPTED" } });
+      await notify({ kind: "friend_accepted", to: [friendId], actorId: me.id });
       applied = true;
     }
   } else if (action === "decline") {
@@ -570,6 +574,7 @@ export async function createGroup(
     },
   });
   await recordAction("group_create", me.email, clientIp(headersList));
+  await notify({ kind: "group_invite", to: invitees.filter((i) => !i.suppressed).map((i) => i.user.id), actorId: me.id, groupId: group.id });
   const emailed = new Set<string>();
   for (const i of invitees) {
     if (i.suppressed || emailed.has(i.user.id)) continue;
@@ -614,6 +619,7 @@ async function inviteGroupMember(me: User, groupId: string, email: string, ip: s
   });
   await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_invited", subjectId: user.id, message: "A new member was invited to the group", data: {} } });
   await recordAction("group_member_add", me.email, ip);
+  await notify({ kind: "group_invite", to: [user.id], actorId: me.id, groupId });
   const groupRow = await prisma.group.findUnique({ where: { id: groupId }, select: { name: true } });
   await sendSetupInvite(user, (link) => ({
     subject: `${me.name} invited you to the group "${groupRow?.name ?? "a group"}" on SplitMojo`,
@@ -670,6 +676,7 @@ export async function acceptGroupInvite(me: User, groupId: string): Promise<Resp
     await befriend(membership.invitedById, me.id);
   }
   await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_joined", message: "A member joined the group", data: {} } });
+  await notify({ kind: "group_joined", to: [membership.invitedById], actorId: me.id, groupId });
   return apiJson({ status: "joined", groupId });
 }
 

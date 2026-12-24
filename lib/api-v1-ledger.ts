@@ -7,6 +7,8 @@ import { assertCanUpload } from "./pro";
 import { computeSplit, itemizedSplits } from "./splits";
 import { storage } from "./storage";
 import { currencyDecimals, MAX_MINOR_UNITS, maxMinorFor } from "./currency";
+import type { NotificationKind } from "./notification-rules";
+import { expensePeople, notify } from "./notifications";
 import {
   assertValidUpload,
   capString,
@@ -329,6 +331,7 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
       data: { description: expense.description },
     },
   });
+  await notify({ kind: "expense_added", to: expensePeople({ paidById, splits }), actorId: me.id, groupId, subjectId: expense.id });
   return apiJson({ expense: await expenseDetail(me.id, expense.id) }, 201);
 }
 
@@ -358,6 +361,8 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
         : null;
 
   const itemCount = await prisma.expenseItem.count({ where: { expenseId } });
+  // Whoever was on it before or is on it now hears about the change.
+  const involved = expensePeople(expense);
   const touchesMoney =
     body.amountCents !== undefined ||
     body.currency !== undefined ||
@@ -422,6 +427,7 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
         data: splits.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
       }),
     ]);
+    involved.push(paidById, ...splits.map((s) => s.userId));
   } else {
     await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
   }
@@ -436,6 +442,7 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
       data: { description },
     },
   });
+  await notify({ kind: "expense_changed", to: involved, actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   return apiJson({ expense: await expenseDetail(me.id, expenseId) });
 }
 
@@ -475,6 +482,7 @@ export async function deleteExpense(me: User, expenseId: string) {
       data: { description: expense.description },
     },
   });
+  await notify({ kind: "expense_deleted", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   return apiJson({ expense: await expenseDetail(me.id, expenseId) });
 }
 
@@ -497,6 +505,7 @@ export async function restoreExpense(me: User, expenseId: string) {
       data: { description: expense.description },
     },
   });
+  await notify({ kind: "expense_restored", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   return apiJson({ expense: await expenseDetail(me.id, expenseId) });
 }
 
@@ -578,6 +587,7 @@ export async function applyItemization(me: User, expenseId: string) {
       data: { description: expense.description },
     },
   });
+  await notify({ kind: "expense_changed", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   return apiJson({ expense: await expenseDetail(me.id, expenseId) });
 }
 
@@ -710,8 +720,19 @@ export async function createSettlement(me: User, body: z.infer<typeof settlement
       data: { fromUserId, verb: "recorded" },
     },
   });
+  await notify({ kind: "payment_recorded", to: [fromUserId, toUserId], actorId: me.id, groupId, subjectId: settlement.id });
   return apiJson({ settlement: await settlementDetail(me.id, settlement.id) }, 201);
 }
+
+/** What the other party is told. Cancelling an unconfirmed entry is left
+ *  out: the notification about it simply never goes out. */
+const SETTLEMENT_NEWS: Partial<Record<string, NotificationKind>> = {
+  confirmed: "payment_confirmed",
+  rejected: "payment_rejected",
+  void_requested: "payment_void_requested",
+  void_confirmed: "payment_void_agreed",
+  void_rejected: "payment_void_declined",
+};
 
 export type SettlementAction = "confirm" | "reject" | "void" | "confirm-void" | "reject-void";
 
@@ -783,6 +804,11 @@ export async function settlementAction(me: User, settlementId: string, action: S
       data: { fromUserId: s.fromUserId, verb },
     },
   });
+  const kind = SETTLEMENT_NEWS[verb];
+  // Withdrawing your own void request is not news to the other party.
+  if (kind && !(verb === "void_rejected" && s.voidRequestedById === me.id)) {
+    await notify({ kind, to: [s.fromUserId, s.toUserId], actorId: me.id, groupId: s.groupId, subjectId: s.id });
+  }
   return apiJson({ settlement: await settlementDetail(me.id, s.id) });
 }
 

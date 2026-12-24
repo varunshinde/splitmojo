@@ -21,6 +21,7 @@ import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, gr
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
 import { normalizePaymentHandle } from "@/lib/payment-handoff";
+import { expensePeople, notify } from "@/lib/notifications";
 import {
   assertValidUpload, capString, parseAmountCents, parseCurrency, parseDate, parseExactMinor, requireString, safeBackPath, tryParseAmountCents,
   MAX_CATEGORY_LEN, MAX_DESCRIPTION_LEN, MAX_GROUP_INVITEES, MAX_GROUP_NAME_LEN, MAX_NOTES_LEN, MAX_NAME_LEN,
@@ -115,6 +116,7 @@ export async function addFriendForm(formData: FormData) {
   if (decision.kind === "already-friends") redirect(flashUrl("/friends", "notice", "already_friends"));
   if (decision.kind === "accept-theirs") {
     await prisma.friendship.update({ where: { id: friendship!.id }, data: { status: "ACCEPTED" } });
+    await notify({ kind: "friend_accepted", to: [decision.userId], actorId: me.id });
     await recordAction("friend_add", me.email, clientIp(await headers()));
     revalidatePath("/friends");
     redirect(flashUrl("/friends", "notice", "friend_request_accepted"));
@@ -135,6 +137,7 @@ export async function addFriendForm(formData: FormData) {
     update: {},
   });
   await recordAction("friend_add", me.email, clientIp(await headers()));
+  await notify({ kind: "friend_request", to: [target.id], actorId: me.id });
   if (target.passwordHash) {
     // Existing account holder: they get a friend-request email (the setup
     // invite below only reaches people without an account — for everyone
@@ -167,6 +170,7 @@ export async function acceptFriendForm(formData: FormData) {
   const friendship = await findFriendship(me.id, friendId);
   if (friendship && friendship.status === "PENDING" && friendship.requestedById === friendId) {
     await prisma.friendship.update({ where: { id: friendship.id }, data: { status: "ACCEPTED" } });
+    await notify({ kind: "friend_accepted", to: [friendId], actorId: me.id });
   }
   revalidatePath("/friends");
   revalidatePath("/dashboard");
@@ -292,6 +296,7 @@ export async function createGroupForm(formData: FormData) {
     },
   });
   await recordAction("group_create", me.email, clientIp(await headers()));
+  await notify({ kind: "group_invite", to: invitees.filter((i) => !i.suppressed).map((i) => i.user.id), actorId: me.id, groupId: group.id });
   // Email a setup link to invitees who have no account yet (the same
   // dead-end fix as friend invites). Suppressed invitations (a block)
   // never email — the invitee must not learn anything.
@@ -345,6 +350,7 @@ async function inviteGroupMember(
   // the feed renders the person from their current row at read time.
   await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_invited", subjectId: user.id, message: "A new member was invited to the group", data: {} } });
   await recordAction("group_member_add", me.email, clientIp(await headers()));
+  await notify({ kind: "group_invite", to: [user.id], actorId: me.id, groupId });
   const groupRow = await prisma.group.findUnique({ where: { id: groupId }, select: { name: true } });
   await sendSetupInvite(user, (link) => ({
     subject: `${me.name} invited you to the group "${groupRow?.name ?? "a group"}" on SplitMojo`,
@@ -430,6 +436,7 @@ export async function acceptGroupInviteForm(formData: FormData) {
     await befriend(membership.invitedById, me.id);
   }
   await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_joined", message: "A member joined the group", data: {} } });
+  await notify({ kind: "group_joined", to: [membership.invitedById], actorId: me.id, groupId });
   revalidatePath("/dashboard");
   revalidatePath(`/groups/${groupId}`);
   redirect(`/groups/${groupId}`);
@@ -561,6 +568,7 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
   await prisma.activity.create({
     data: { groupId: input.groupId, userId: meId, type: "expense_added", subjectId: expense.paidById, message: `Expense "${expense.description}" added`, data: { description: expense.description } },
   });
+  await notify({ kind: "expense_added", to: expensePeople(expense), actorId: meId, groupId: input.groupId, subjectId: expense.id });
   return expense;
 }
 
@@ -725,6 +733,7 @@ export async function addGroupExpenseForm(formData: FormData) {
     include: { splits: true },
   });
   await prisma.activity.create({ data: { groupId, userId: me.id, type: "expense_added", message: `Expense "${expense.description}" added` } });
+  await notify({ kind: "expense_added", to: expensePeople(expense), actorId: me.id, groupId, subjectId: expense.id });
   revalidatePath(`/groups/${groupId}`);
   redirect(`/groups/${groupId}?tab=expenses`);
 }
@@ -761,6 +770,8 @@ export async function editExpenseForm(formData: FormData) {
   const date = parseDate(formData.get("date"));
   const notes = String(formData.get("notes") ?? "").trim() || null;
   const itemCount = await prisma.expenseItem.count({ where: { expenseId } });
+  // Whoever was on it before or is on it now hears about the change.
+  const involved = expensePeople(expense);
 
   if (itemCount > 0) {
     await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
@@ -809,10 +820,12 @@ export async function editExpenseForm(formData: FormData) {
         data: splits.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
       }),
     ]);
+    involved.push(paidById, ...splits.map((s) => s.userId));
   }
   await prisma.activity.create({
     data: { groupId: expense.groupId, userId: me.id, type: "expense_edited", subjectId: expense.paidById, message: `Expense "${description}" edited`, data: { description } },
   });
+  await notify({ kind: "expense_changed", to: involved, actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   revalidatePath("/dashboard");
   redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard");
 }
@@ -843,6 +856,7 @@ export async function deleteExpenseForm(formData: FormData) {
   await prisma.activity.create({
     data: { groupId: expense.groupId, userId: me.id, type: "expense_voided", subjectId: expense.paidById, message: `Expense "${expense.description}" voided`, data: { description: expense.description } },
   });
+  await notify({ kind: "expense_deleted", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   revalidatePath("/dashboard");
   redirect(flashUrl(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard", "notice", "expense_voided"));
 }
@@ -866,6 +880,7 @@ export async function restoreExpenseForm(formData: FormData) {
   await prisma.activity.create({
     data: { groupId: expense.groupId, userId: me.id, type: "expense_restored", subjectId: expense.paidById, message: `Expense "${expense.description}" restored`, data: { description: expense.description } },
   });
+  await notify({ kind: "expense_restored", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   revalidatePath("/dashboard");
   redirect(flashUrl(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard", "notice", "expense_restored"));
 }
@@ -942,6 +957,7 @@ export async function applyItemizationForm(formData: FormData) {
   await prisma.activity.create({
     data: { groupId: expense.groupId, userId: me.id, type: "expense_itemized", subjectId: expense.paidById, message: `Itemized split applied to "${expense.description}"`, data: { description: expense.description } },
   });
+  await notify({ kind: "expense_changed", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   revalidatePath("/dashboard");
   redirect(flashUrl(`/receipts/${expenseId}`, "notice", "itemization_applied"));
 }
@@ -1185,7 +1201,7 @@ export async function recordSettlementForm(formData: FormData) {
     // separately by the counterparty (no batch schema); the settle
     // screen says so before recording.
     const paid = await paidMetadata(me, formData, currency, legs.map((l) => l.amountCents));
-    await prisma.$transaction([
+    const saved = await prisma.$transaction([
       ...legs.map((leg, i) =>
         prisma.settlement.create({
           data: { fromUserId, toUserId, amountInCents: leg.amountCents, groupId: leg.groupId, currency, status: "PENDING", recordedById: me.id,
@@ -1198,6 +1214,11 @@ export async function recordSettlementForm(formData: FormData) {
         }),
       ),
     ]);
+    // The payments come first in the transaction, one per scope. They go
+    // out as a single notification.
+    await notify(
+      ...legs.map((leg, i) => ({ kind: "payment_recorded" as const, to: [otherId], actorId: me.id, groupId: leg.groupId, subjectId: saved[i].id })),
+    );
     revalidatePath("/dashboard");
     redirect(flashUrl(back, "notice", legs.length > 1 ? "settlements_recorded" : "settlement_recorded"));
   }
@@ -1232,6 +1253,7 @@ export async function recordSettlementForm(formData: FormData) {
   await prisma.activity.create({
     data: { groupId, userId: me.id, type: "settlement", subjectId: toUserId, message: "A settlement was recorded (pending confirmation)", data: { fromUserId, verb: "recorded" } },
   });
+  await notify({ kind: "payment_recorded", to: [fromUserId, toUserId], actorId: me.id, groupId, subjectId: settlement.id });
   revalidatePath("/dashboard");
   redirect(flashUrl(back, "notice", "settlement_recorded"));
 }
@@ -1260,6 +1282,7 @@ export async function confirmSettlementForm(formData: FormData) {
   if (s.recordedById === me.id) throw new Error("you cannot confirm your own settlement entry");
   await prisma.settlement.update({ where: { id: s.id }, data: { status: "CONFIRMED" } });
   await settlementActivity(s, me.id, "confirmed");
+  await notify({ kind: "payment_confirmed", to: [s.fromUserId, s.toUserId], actorId: me.id, groupId: s.groupId, subjectId: s.id });
   revalidatePath("/dashboard");
   redirect(flashUrl(back, "notice", "settlement_confirmed"));
 }
@@ -1273,6 +1296,7 @@ export async function rejectSettlementForm(formData: FormData) {
   if (s.recordedById === me.id) throw new Error("cancel your own entry instead of rejecting it");
   await prisma.settlement.update({ where: { id: s.id }, data: { status: "VOIDED" } });
   await settlementActivity(s, me.id, "rejected");
+  await notify({ kind: "payment_rejected", to: [s.fromUserId, s.toUserId], actorId: me.id, groupId: s.groupId, subjectId: s.id });
   revalidatePath("/dashboard");
   redirect(flashUrl(back, "notice", "settlement_rejected"));
 }
@@ -1299,6 +1323,7 @@ export async function voidSettlementForm(formData: FormData) {
   // CONFIRMED: record the request; balances do not change yet.
   await prisma.settlement.update({ where: { id: s.id }, data: { status: "VOID_REQUESTED", voidRequestedById: me.id } });
   await settlementActivity(s, me.id, "void_requested");
+  await notify({ kind: "payment_void_requested", to: [s.fromUserId, s.toUserId], actorId: me.id, groupId: s.groupId, subjectId: s.id });
   revalidatePath("/dashboard");
   redirect(flashUrl(back, "notice", "settlement_void_requested"));
 }
@@ -1313,6 +1338,7 @@ export async function confirmVoidSettlementForm(formData: FormData) {
   if (s.voidRequestedById === me.id) throw new Error("you cannot agree to your own void request");
   await prisma.settlement.update({ where: { id: s.id }, data: { status: "VOIDED", voidRequestedById: null } });
   await settlementActivity(s, me.id, "void_confirmed");
+  await notify({ kind: "payment_void_agreed", to: [s.fromUserId, s.toUserId], actorId: me.id, groupId: s.groupId, subjectId: s.id });
   revalidatePath("/dashboard");
   redirect(flashUrl(back, "notice", "settlement_voided"));
 }
@@ -1326,6 +1352,10 @@ export async function rejectVoidSettlementForm(formData: FormData) {
   if (s.status !== "VOID_REQUESTED") throw new Error("no void is pending for this settlement");
   await prisma.settlement.update({ where: { id: s.id }, data: { status: "CONFIRMED", voidRequestedById: null } });
   await settlementActivity(s, me.id, "void_rejected");
+  // Withdrawing your own request is not news to the other party.
+  if (s.voidRequestedById !== me.id) {
+    await notify({ kind: "payment_void_declined", to: [s.voidRequestedById], actorId: me.id, groupId: s.groupId, subjectId: s.id });
+  }
   revalidatePath("/dashboard");
   redirect(flashUrl(back, "notice", "settlement_void_declined"));
 }
@@ -1366,7 +1396,8 @@ export async function settleFriendForm(formData: FormData) {
   await assertPendingSettlementCapacity(me.id, fromUserId, toUserId);
   // N3: even the one-click settle-up starts PENDING — it counts only
   // once the other party confirms it actually happened.
-  await prisma.settlement.create({ data: { fromUserId, toUserId, amountInCents, groupId: null, status: "PENDING", recordedById: me.id } });
+  const settlement = await prisma.settlement.create({ data: { fromUserId, toUserId, amountInCents, groupId: null, status: "PENDING", recordedById: me.id } });
+  await notify({ kind: "payment_recorded", to: [friendId], actorId: me.id, subjectId: settlement.id });
   await prisma.activity.create({ data: { groupId: null, userId: me.id, type: "settlement", subjectId: toUserId, message: "Settlement recorded with a friend (pending confirmation)", data: { fromUserId, verb: "recorded" } } });
   revalidatePath("/dashboard");
   redirect(flashUrl(`/friends/${friendId}`, "notice", "settlement_recorded"));

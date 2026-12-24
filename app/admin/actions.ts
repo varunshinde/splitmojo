@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireAdmin, auditAdminAction } from "@/lib/admin";
+import { forgetDevices, forgetNotifications } from "@/lib/notifications";
 import { sendResetEmail, sendVerificationEmail } from "@/app/auth-actions";
 import type { User } from "@/lib/generated/prisma/client";
 
@@ -45,6 +46,7 @@ export async function setSuspendedAction(formData: FormData) {
     // Immediate cutoff: live sessions and pending sign-in challenges die now.
     await prisma.session.deleteMany({ where: { userId: target.id } });
     await prisma.loginChallenge.deleteMany({ where: { userId: target.id } });
+    await forgetDevices(target.id);
   }
   await auditAdminAction(admin, suspended ? "user.suspend" : "user.unsuspend", "user", target.id, { email: target.email });
   backToUser(target.id, suspended ? "Account suspended and signed out everywhere." : "Suspension lifted.");
@@ -71,6 +73,7 @@ export async function verifyEmailAction(formData: FormData) {
 export async function revokeSessionsAction(formData: FormData) {
   const { admin, target } = await targetFrom(formData);
   const { count } = await prisma.session.deleteMany({ where: { userId: target.id } });
+  await forgetDevices(target.id);
   await auditAdminAction(admin, "user.revoke_sessions", "user", target.id, { email: target.email, sessions: count });
   backToUser(target.id, `Signed out ${count} session${count === 1 ? "" : "s"}.`);
 }
@@ -125,6 +128,8 @@ export async function deleteUserAction(formData: FormData) {
     data: { message: "Activity by a deleted user" },
   }).catch(() => {});
   await prisma.loginAttempt.deleteMany({ where: { email: target.email } }).catch(() => {});
+  await forgetDevices(target.id);
+  await forgetNotifications(target.id);
   await prisma.user.update({
     where: { id: target.id },
     data: {

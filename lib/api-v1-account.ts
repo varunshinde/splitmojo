@@ -39,6 +39,8 @@ import { publicUserSelect } from "./data";
 import { normalizePaymentHandle, type PaymentProvider } from "./payment-handoff";
 import { reportAuthFailure } from "./report-error";
 import { deleteOwnAccount } from "./account-deletion";
+import { rememberTimeZone } from "./api-v1-notifications";
+import { passwordWasChanged } from "./notifications";
 import { FLASH_MESSAGES } from "./flash";
 
 // Mobile API v1 account surface (chunk 1d): insights, search, push
@@ -248,8 +250,10 @@ const pushRegisterSchema = z.object({
 const pushDeleteSchema = z.object({ token: z.string().min(10).max(1024) });
 
 /**
- * Registration storage only — no push sending until provider
- * credentials exist. Idempotent: the token is unique, so re-registering
+ * Registers this phone for push; sending is in lib/notifications.ts and
+ * off until PUSH_SENDING=on. The app calls this every time it opens and
+ * sends `X-Time-Zone`, which quiet hours follow. Idempotent: the token is
+ * unique, so re-registering
  * refreshes lastSeenAt, and a device that changes accounts reassigns
  * its row to the new owner (the previous owner stops receiving that
  * device's pushes, which is the safe direction).
@@ -272,6 +276,7 @@ export async function registerPushTokenResponse(request: Request): Promise<Respo
     create: { userId: me.id, token, platform },
     update: { userId: me.id, platform, lastSeenAt: new Date() },
   });
+  await rememberTimeZone(me.id, request.headers.get("x-time-zone")).catch((error) => reportAuthFailure("push_time_zone", error));
   return apiJson({ registered: true, platform });
 }
 
@@ -701,6 +706,7 @@ export async function changePasswordResponse(request: Request): Promise<Response
     where: { userId: me.id, ...(token ? { NOT: { tokenHash: hashToken(token) } } : {}) },
   });
   await prisma.trustedDevice.deleteMany({ where: { userId: me.id } });
+  await passwordWasChanged(me);
   return apiJson({ status: "password_changed" });
 }
 
@@ -995,12 +1001,13 @@ export async function resetPasswordResponse(request: Request): Promise<Response>
   const prior = await prisma.user.findUnique({ where: { id: token.userId }, select: { passwordHash: true } });
   const firstPassword = !prior?.passwordHash;
   const chosenName = firstPassword && parsed.data.name ? capString(parsed.data.name, MAX_NAME_LEN, "name") : null;
-  await prisma.user.update({
+  const user = await prisma.user.update({
     where: { id: token.userId },
     data: { passwordHash, emailVerifiedAt: new Date(), isPlaceholder: false, ...(chosenName ? { name: chosenName } : {}) },
   });
   await prisma.session.deleteMany({ where: { userId: token.userId } });
   await prisma.trustedDevice.deleteMany({ where: { userId: token.userId } });
   await prisma.loginChallenge.deleteMany({ where: { userId: token.userId, usedAt: null } });
+  if (!firstPassword) await passwordWasChanged(user);
   return apiJson({ status: "password_updated" });
 }

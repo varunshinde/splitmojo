@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import type { User } from "./auth";
 import { verifyPassword } from "./auth-utils";
+import { forgetNotifications } from "./notifications";
 import { checkSettingsPwLockout, recordAttempt } from "./ratelimit";
 
 // Self-service account deletion (F12), shared by the web Settings form
@@ -34,6 +35,7 @@ export async function deleteOwnAccount(user: User, currentPassword: string, ip: 
   // The row survives, so the cascade never fires: a deleted account's
   // phones must be unregistered explicitly (PRIVACY.md promises this).
   await prisma.pushToken.deleteMany({ where: { userId: user.id } });
+  await forgetNotifications(user.id);
   await prisma.session.deleteMany({ where: { userId: user.id } });
   // R1: NO global find-and-replace of the user's name in activity text —
   // the old scrub rewrote OTHER people's messages across the whole
