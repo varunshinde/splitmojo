@@ -69,6 +69,8 @@ export function publicProfile(user: User) {
     name: user.name,
     email: user.email,
     defaultCurrency: user.defaultCurrency,
+    // #126: offer paying in another currency when settling up.
+    liveCurrencyConversion: user.liveCurrencyConversion,
     isPro: user.isPro,
     emailVerified: user.emailVerifiedAt !== null,
     createdAt: user.createdAt.toISOString(),
@@ -89,6 +91,13 @@ export const loginBodySchema = z.object({
   // the device gate runs and a code is emailed, exactly like a new
   // browser on the web.
   deviceToken: z.string().min(1).max(512).optional(),
+});
+
+/** What changed hands when a payment was made in another currency (#126).
+ *  The ledger amount beside it is what clears the balance. */
+export const paidShape = (s: { paidCurrency: string | null; paidAmountInCents: number | null }) => ({
+  paidCurrency: s.paidCurrency,
+  paidAmountCents: s.paidAmountInCents,
 });
 
 interface PersonLike {

@@ -97,6 +97,7 @@ lib/
   api-v1-social.ts  mobile API friends + groups service (mirrors web action rules)
   api-v1-ledger.ts  mobile expenses · items · settlements · receipts (web guard order)
   api-v1-account.ts mobile insights · search · activity · push registration · profile/settings · trusted devices · export · signup/reset/change-password
+  settle-ledger.ts  who may settle, balances between two people, pay-in currency (web + mobile)
   data.ts           every query scoped to the session user — the IDOR boundary
   notifications.ts  push: queue, sending rules at send time, security alerts
   notification-rules.ts  what each push says and when it may go (pure)
@@ -223,11 +224,12 @@ signup honestly reports that email is unavailable instead of faking success.
 | `POST /api/v1/groups/:id/members` · `accept-invite` · `decline-invite` · `leave` | Invite by email or user id · accept/decline invitations (declines are remembered) · leave at any balance, history preserved |
 | `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` | Mobile expense create (all split modes, optionally with receipt `items` and `splitByItems` in the same write) · detail · edit · void/restore · items + itemization · receipt upload |
 | `POST /api/v1/settlements` · `GET /api/v1/settlements/[id]` · `…/confirm · reject · void · confirm-void · reject-void` | Mobile settlements with the same pending-confirmation lifecycle as web |
+| `GET /api/v1/settle/:personId` · `…/preview` | Every open balance with one person, each in the currency it settles in, plus the total across all of them · what a payment would record, before recording it |
 | `GET /api/v1/receipts/[id]` | Mobile receipt bytes (bearer auth, participants only, stored location never exposed) |
 | `POST /api/v1/auth/signup` · `verify-email` · `forgot-password` · `reset-password` | Mobile account setup and recovery, same non-revealing responses and single-use tokens as web |
 | `GET /api/v1/insights?period=` · `GET /api/v1/search?q=` | Spending insights (this-month · last-month · 6-months; send `X-Time-Zone: <IANA zone>` so "this month" is the device-local month, UTC otherwise; response echoes `timeZone`/`today`) · global search over the viewer's own data |
 | `GET /api/v1/insights/explorer?period=&month=&with=` | Everything the web Insights page shows, from the same code: `period` 7d · 30d · month · 6m · all, `month` YYYY-MM, `with` a value from the returned `spentWithChoices`; also reads `X-Time-Zone` |
-| `PATCH /api/v1/me` · `GET/PUT /api/v1/settings/default-split` · `DELETE /api/v1/settings/default-split/:id` · `POST /api/v1/feedback` | Profile + default currency · default splits (one per scope, PUT replaces) · in-app feedback (web limits) |
+| `PATCH /api/v1/me` · `GET/PUT /api/v1/settings/default-split` · `DELETE /api/v1/settings/default-split/:id` · `POST /api/v1/feedback` | Profile + default currency + paying in another currency · default splits (one per scope, PUT replaces) · in-app feedback (web limits) |
 | `GET /api/v1/activity?limit=&cursor=` | Activity feed (own expenses, settlements, friend-request declines), newest first, cursor-paginated |
 | `POST /api/v1/auth/change-password` | Change password with the current one; other sessions revoked, trusted devices removed, calling session stays alive |
 | `GET /api/v1/trusted-devices` · `DELETE /api/v1/trusted-devices/:id` | Own trusted devices (optional `X-Device-Token` header flags the current one) · forget one device |
@@ -285,6 +287,25 @@ The privacy policy leaves out the phone apps until they are released. Before
 releasing one or switching this on, it must cover the app, push tokens and time
 zones, and name Expo and Apple or Google.
 
+**Settling up (client contract).** The app and the website record payments
+through the same code (`lib/settle-ledger.ts`), so they can never disagree.
+
+- `GET /api/v1/settle/:personId` returns `scopes` (outside groups and one per
+  shared group, nonzero only, each with its own `currency`), `everything`
+  (their total in your currency; null with fewer than two), `pending`
+  payments not counted yet, and `unsharedGroups` (what is open in a group you
+  no longer share, which cannot be settled). Negative = you owe.
+- `POST /api/v1/settlements` with `"scope": "everything"` splits one payment
+  over the open balances and saves one pending row for each, all or none.
+  The response lists them in `settlements`; `settlement` is the first.
+- `"paidCurrency": "EUR"` records that the money changed hands in euros. The
+  server supplies the rate; `amountCents` stays what clears the balance.
+  Needs `liveCurrencyConversion` on in the profile (`PATCH /api/v1/me`),
+  otherwise `400 conversion_off`.
+- `GET /api/v1/settle/:personId/preview?amountCents=&currency=&youPay=true`
+  (plus `scope`, `paidCurrency`) returns the `legs`, what stays open after
+  (`remaining`) and the `paid` amount with its rate, source and date.
+
 **Activity, password, devices, default splits (client contracts).** All four
 require the bearer session token; unauthenticated is `401 unauthorized`.
 
@@ -304,14 +325,16 @@ require the bearer session token; unauthenticated is `401 unauthorized`.
       "data": { "expenseId": "…", "description": "Dinner", "category": "Food",
                 "amountCents": 5000, "currency": "USD", "date": "2026-12-20",
                 "voided": false, "hasReceipt": true,
-                "participants": [{ "id": "…", "name": "Maya" }] },
+                "participants": [{ "id": "…", "name": "Maya" }],
+                "myShareCents": 2500 },
       "createdAt": "2026-12-20T18:04:00.000Z" }],
     "nextCursor": "…" }
   ```
 
   `type` is `expense`, `settlement` (actor = payer, subject = receiver,
   `data` carries `settlementId`, `amountCents`, `currency`, `status`,
-  `recordedById`, `countsTowardBalance`), or `friend_request_declined`
+  `recordedById`, `countsTowardBalance`, and `paidCurrency` /
+  `paidAmountCents` when paid in another currency), or `friend_request_declined`
   (`data.declinedByMe`). `group` is null outside a group; amounts are integer
   minor units; `createdAt` is a UTC instant — render it in the device zone.
   Bad paging input is `400 invalid_limit` / `400 invalid_cursor`.

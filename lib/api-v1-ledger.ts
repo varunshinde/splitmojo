@@ -1,9 +1,20 @@
 import { z } from "zod";
 import type { User } from "./auth";
-import { apiError, apiJson, requireBearerUser, unauthorized } from "./api-v1";
+import { apiError, apiJson, paidShape, requireBearerUser, unauthorized } from "./api-v1";
 import { areFriends, getMyExpense } from "./data";
 import { prisma } from "./db";
 import { assertCanUpload } from "./pro";
+import { formatRateLine } from "./live-rates";
+import { allocateScopes } from "./scopes";
+import {
+  canSettleWith,
+  loadPairLedger,
+  paidColumns,
+  pairScopes,
+  payInQuote,
+  PayInTooLarge,
+  unsharedGroupNet,
+} from "./settle-ledger";
 import { computeSplit, itemizedSplits } from "./splits";
 import { storage } from "./storage";
 import { currencyDecimals, MAX_MINOR_UNITS, maxMinorFor } from "./currency";
@@ -144,6 +155,11 @@ export const settlementCreateSchema = z.object({
   amountCents: amountCentsSchema,
   currency: z.string().min(3).max(3).optional(),
   groupId: idSchema.nullable().optional(),
+  // "everything" (#125): one payment across every open balance with this
+  // person. The server splits it; `groupId` does not apply.
+  scope: z.literal("everything").optional(),
+  // #126: the currency actually paid in. The server supplies the rate.
+  paidCurrency: z.string().min(3).max(3).optional(),
 });
 
 type ExpenseCreateBody = z.infer<typeof expenseCreateSchema>;
@@ -636,6 +652,8 @@ type SettlementRow = {
   recordedById: string | null;
   voidRequestedById: string | null;
   groupId: string | null;
+  paidCurrency: string | null;
+  paidAmountInCents: number | null;
   createdAt: Date;
   fromUser: PersonLike;
   toUser: PersonLike;
@@ -649,6 +667,7 @@ export function settlementShape(s: SettlementRow) {
     amountCents: s.amountInCents,
     currency: s.currency,
     currencyDecimals: currencyDecimals(s.currency),
+    ...paidShape(s),
     groupId: s.groupId,
     status: s.status,
     // Honest accounting state: a void request still counts until the
@@ -673,15 +692,44 @@ export async function getSettlement(me: User, settlementId: string) {
   return apiJson({ settlement: await settlementDetail(me.id, settlementId) });
 }
 
+/** #126: the caller's chosen pay-in currency, quoted by the server; null
+ *  when paying in the ledger currency. Refused while the setting is off,
+ *  rather than quietly recording something other than what was asked. */
+async function requestedPayIn(me: User, raw: string | null | undefined, currency: string, legCents: number[]) {
+  if (!raw) return null;
+  const paidCurrency = cleanText(() => parseCurrency(raw));
+  if (paidCurrency === currency) return null;
+  if (!me.liveCurrencyConversion) {
+    fail(400, "conversion_off", "Turn on paying in another currency in Settings first.");
+  }
+  try {
+    return await payInQuote(currency, paidCurrency, legCents);
+  } catch (e) {
+    if (e instanceof PayInTooLarge) {
+      fail(400, "amount_too_large", `That is too large to record in ${paidCurrency}. Settle in ${currency} instead.`);
+    }
+    throw e;
+  }
+}
+
+/** Split one "everything" payment across the open balances, from the
+ *  database as it is now. */
+async function everythingAllocation(meId: string, otherId: string, currency: string, amountCents: number, youPay: boolean) {
+  const { rows } = pairScopes(meId, otherId, await loadPairLedger(meId, otherId), currency);
+  return allocateScopes(rows, { amountCents, youPay, originKey: "outside" });
+}
+
 export async function createSettlement(me: User, body: z.infer<typeof settlementCreateSchema>) {
   const { fromUserId, toUserId } = body;
-  const groupId = body.groupId ?? null;
+  const everything = body.scope === "everything";
+  const groupId = everything ? null : (body.groupId ?? null);
   const currency = cleanText(() => parseCurrency(body.currency ?? me.defaultCurrency));
   assertAmountWithinCap(body.amountCents, currency);
   if (fromUserId === toUserId) fail(400, "settlement_invalid", "You cannot settle with yourself.");
   if (fromUserId !== me.id && toUserId !== me.id) {
     fail(403, "not_a_party", "You are not a party to this settlement.");
   }
+  const otherId = fromUserId === me.id ? toUserId : fromUserId;
   if (groupId) {
     const members = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" } });
     const ids = new Set(members.map((m) => m.userId));
@@ -689,29 +737,12 @@ export async function createSettlement(me: User, body: z.infer<typeof settlement
     if (!ids.has(fromUserId) || !ids.has(toUserId)) {
       fail(400, "settlement_invalid", "Both parties must be group members.");
     }
-  } else {
-    const otherId = fromUserId === me.id ? toUserId : fromUserId;
-    const ok =
-      (await areFriends(me.id, otherId)) ||
-      !!(await prisma.groupMember.findFirst({
-        where: {
-          userId: me.id,
-          status: "MEMBER",
-          group: { members: { some: { userId: otherId, status: "MEMBER" } } },
-        },
-      })) ||
-      !!(await prisma.expense.findFirst({
-        where: {
-          OR: [
-            { paidById: me.id, splits: { some: { userId: otherId } } },
-            { paidById: otherId, splits: { some: { userId: me.id } } },
-          ],
-        },
-      }));
-    if (!ok) {
-      fail(400, "settlement_invalid", "You can only settle up with someone you share expenses with.");
-    }
+  } else if (!(await canSettleWith(me.id, otherId))) {
+    fail(400, "settlement_invalid", "You can only settle up with someone you share expenses with.");
   }
+  const legs = everything
+    ? (await everythingAllocation(me.id, otherId, currency, body.amountCents, fromUserId === me.id)).legs
+    : [{ groupId, amountCents: body.amountCents }];
   const pending = await prisma.settlement.count({
     where: {
       recordedById: me.id,
@@ -722,37 +753,144 @@ export async function createSettlement(me: User, body: z.infer<typeof settlement
       ],
     },
   });
-  if (pending >= MAX_PENDING_SETTLEMENTS_PER_PAIR) {
+  if (pending + legs.length > MAX_PENDING_SETTLEMENTS_PER_PAIR) {
     fail(
       409,
       "too_many_pending_settlements",
       "Too many unconfirmed settlements with this person — ask them to confirm or reject the existing ones first.",
     );
   }
+  const paid = await requestedPayIn(me, body.paidCurrency, currency, legs.map((leg) => leg.amountCents));
   // Starts pending: balances move only when the other party confirms.
-  const settlement = await prisma.settlement.create({
-    data: {
-      fromUserId,
-      toUserId,
-      amountInCents: body.amountCents,
-      groupId,
-      currency,
-      status: "PENDING",
-      recordedById: me.id,
-    },
-  });
-  await prisma.activity.create({
-    data: {
-      groupId,
+  // One row per balance it settles, saved together.
+  const saved = await prisma.$transaction(
+    legs.map((leg, i) =>
+      prisma.settlement.create({
+        data: {
+          fromUserId,
+          toUserId,
+          amountInCents: leg.amountCents,
+          groupId: leg.groupId,
+          currency,
+          status: "PENDING",
+          recordedById: me.id,
+          ...paidColumns(paid, i),
+        },
+      }),
+    ),
+  );
+  await prisma.activity.createMany({
+    data: legs.map((leg) => ({
+      groupId: leg.groupId,
       userId: me.id,
       type: "settlement",
       subjectId: toUserId,
       message: "A settlement was recorded (pending confirmation)",
       data: { fromUserId, verb: "recorded" },
-    },
+    })),
   });
-  await notify({ kind: "payment_recorded", to: [fromUserId, toUserId], actorId: me.id, groupId, subjectId: settlement.id });
-  return apiJson({ settlement: await settlementDetail(me.id, settlement.id) }, 201);
+  // Several legs still go out as a single notification.
+  await notify(
+    ...legs.map((leg, i) => ({
+      kind: "payment_recorded" as const,
+      to: [otherId],
+      actorId: me.id,
+      groupId: leg.groupId,
+      subjectId: saved[i].id,
+    })),
+  );
+  const settlements = await Promise.all(saved.map((s) => settlementDetail(me.id, s.id)));
+  return apiJson({ settlement: settlements[0], settlements }, 201);
+}
+
+/**
+ * GET /api/v1/settle/:personId — every open balance with one person, the
+ * way the website's settle screen splits them. Each row is in the
+ * currency it settles in; `everything` nets them all in the viewer's own
+ * currency and appears only when there are two or more.
+ */
+export async function settleOptions(me: User, otherId: string) {
+  if (otherId === me.id || !(await canSettleWith(me.id, otherId))) fail(404, "not_found", "Not found.");
+  const currency = me.defaultCurrency;
+  const [ledger, pending, unsharedCents] = await Promise.all([
+    loadPairLedger(me.id, otherId),
+    prisma.settlement.findMany({
+      where: {
+        status: "PENDING",
+        OR: [
+          { fromUserId: me.id, toUserId: otherId },
+          { fromUserId: otherId, toUserId: me.id },
+        ],
+      },
+      include: { fromUser: true, toUser: true },
+      orderBy: { createdAt: "desc" },
+    }),
+    unsharedGroupNet(me.id, otherId, currency),
+  ]);
+  const overall = pairScopes(me.id, otherId, ledger, currency);
+  const baseOf = new Map(ledger.groups.map((g) => [g.id, g.baseCurrency]));
+  const inCurrency = new Map([[currency, overall]]);
+  for (const code of baseOf.values()) {
+    if (!inCurrency.has(code)) inCurrency.set(code, pairScopes(me.id, otherId, ledger, code));
+  }
+  const scopes = overall.rows
+    .map((row) => {
+      const own = row.groupId ? (baseOf.get(row.groupId) ?? currency) : currency;
+      const netCents = inCurrency.get(own)!.rows.find((r) => r.key === row.key)!.netCents;
+      return { groupId: row.groupId, label: row.label, netCents, currency: own };
+    })
+    .filter((row) => row.netCents !== 0);
+  return apiJson({
+    scopes,
+    everything: scopes.length > 1 ? { netCents: overall.totalCents, currency } : null,
+    pending: pending.map((s) => settlementShape(s)),
+    unsharedGroups: unsharedCents !== 0 ? { netCents: unsharedCents, currency } : null,
+  });
+}
+
+export const settlePreviewSchema = z.object({
+  amountCents: z.coerce.number().pipe(amountCentsSchema),
+  currency: z.string().min(3).max(3),
+  youPay: z.enum(["true", "false"]).transform((v) => v === "true"),
+  scope: z.literal("everything").optional(),
+  paidCurrency: z.string().min(3).max(3).optional(),
+});
+
+/**
+ * GET /api/v1/settle/:personId/preview — what recording this payment would
+ * do, worked out by the same code that records it: the balances an
+ * "everything" payment is split over, what stays open after, and the
+ * amount in another currency. Nothing is saved.
+ */
+export async function settlePreview(me: User, otherId: string, url: URL) {
+  const parsed = settlePreviewSchema.safeParse(Object.fromEntries(url.searchParams));
+  if (!parsed.success) fail(400, "invalid_request", "Provide amountCents, currency and youPay.");
+  const body = parsed.data;
+  if (otherId === me.id || !(await canSettleWith(me.id, otherId))) fail(404, "not_found", "Not found.");
+  const currency = cleanText(() => parseCurrency(body.currency));
+  assertAmountWithinCap(body.amountCents, currency);
+  const allocation = body.scope
+    ? await everythingAllocation(me.id, otherId, currency, body.amountCents, body.youPay)
+    : null;
+  const paid = await requestedPayIn(me, body.paidCurrency, currency, [body.amountCents]);
+  return apiJson({
+    currency,
+    legs: allocation?.legs.map(({ groupId, label, amountCents }) => ({ groupId, label, amountCents })) ?? null,
+    remaining:
+      allocation?.residuals
+        .filter((r) => r.remainingCents !== 0)
+        .map((r) => ({ label: r.label, netCents: r.remainingCents })) ?? null,
+    paid: paid
+      ? {
+          currency: paid.paidCurrency,
+          amountCents: paid.totalPaid,
+          rate: formatRateLine(currency, paid.paidCurrency, paid.rateScaled),
+          live: paid.live,
+          source: paid.rateSource,
+          date: paid.rateDate,
+        }
+      : null,
+  });
 }
 
 /** What the other party is told. Cancelling an unconfirmed entry is left

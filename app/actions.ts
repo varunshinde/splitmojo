@@ -7,10 +7,8 @@ import { requireUser } from "@/lib/auth";
 import { computeSplit, itemizedSplits } from "@/lib/splits";
 import { FormValidationError } from "@/lib/form-errors";
 import { netBetween } from "@/lib/balances";
-import { allocateScopes, scopeBreakdown, type ScopeKey } from "@/lib/scopes";
-import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
-import { convertCurrency, MAX_MINOR_UNITS } from "@/lib/currency";
-import { allocatePaidAmounts, effectiveRateScaled, getRateQuote, quoteIsLiveFor } from "@/lib/live-rates";
+import { allocateScopes, type ScopeKey } from "@/lib/scopes";
+import { canSettleWith, loadPairLedger, paidColumns, pairScopes, payInQuote } from "@/lib/settle-ledger";
 import { assertCanUpload, canGrantTripPass, tripPassExpiry } from "@/lib/pro";
 import { storage } from "@/lib/storage";
 import { ocrReceipt } from "@/lib/ocr";
@@ -1077,13 +1075,8 @@ async function assertPendingSettlementCapacity(recorderId: string, a: string, b:
   }
 }
 
-/** Record a settlement payment. Session user must be one of the two parties. */
-/** #126 paid-currency metadata for a settlement being recorded. The
- *  client sends only the chosen pay-in currency; the rate and paid
- *  amount are recomputed here from the server's quote, so a tampered
- *  rate can never become a tampered balance credit. Returns per-leg
- *  paid amounts summing exactly to the converted total, or null when
- *  paying in the ledger currency / feature off. */
+/** The pay-in currency chosen on the settle form, quoted by the server;
+ *  null when paying in the ledger currency or with the setting off. */
 async function paidMetadata(
   me: { liveCurrencyConversion: boolean },
   formData: FormData,
@@ -1092,23 +1085,10 @@ async function paidMetadata(
 ) {
   const raw = String(formData.get("paidCurrency") ?? "");
   if (!me.liveCurrencyConversion || !raw || raw === ledgerCurrency) return null;
-  const paidCurrency = parseCurrency(raw);
-  const quote = await getRateQuote();
-  const totalLedger = legCents.reduce((a, b) => a + b, 0);
-  const totalPaid = convertCurrency(totalLedger, ledgerCurrency, paidCurrency, quote.rates);
-  if (!Number.isSafeInteger(totalPaid) || totalPaid > MAX_MINOR_UNITS) {
-    throw new Error(`converted amount is too large to record in ${paidCurrency} — settle in ${ledgerCurrency} instead`);
-  }
-  const live = quoteIsLiveFor(quote, ledgerCurrency, paidCurrency);
-  return {
-    paidCurrency,
-    paidAmounts: allocatePaidAmounts(totalPaid, legCents),
-    rateScaled: effectiveRateScaled(ledgerCurrency, paidCurrency, quote.rates),
-    rateSource: live ? quote.source : "built-in estimate",
-    rateDate: live ? quote.date : null,
-  };
+  return payInQuote(ledgerCurrency, parseCurrency(raw), legCents);
 }
 
+/** Record a settlement payment. Session user must be one of the two parties. */
 export async function recordSettlementForm(formData: FormData) {
   const me = await requireUser();
   const fromUserId = String(formData.get("fromUserId") ?? "");
@@ -1126,52 +1106,8 @@ export async function recordSettlementForm(formData: FormData) {
     // here from the database — balances may have moved since page load,
     // and a tampered scope/group field must never become "everything".
     const otherId = fromUserId === me.id ? toUserId : fromUserId;
-    const eligible = (await areFriends(me.id, otherId)) ||
-      !!(await prisma.groupMember.findFirst({ where: { userId: me.id, status: "MEMBER", group: { members: { some: { userId: otherId, status: "MEMBER" } } } } })) ||
-      !!(await prisma.expense.findFirst({
-        where: { OR: [
-          { paidById: me.id, splits: { some: { userId: otherId } } },
-          { paidById: otherId, splits: { some: { userId: me.id } } },
-        ] },
-      }));
-    if (!eligible) throw new Error("you can only settle up with someone you share expenses with");
-    const [sharedGroups, outsideExpenses, outsideSettlements] = await Promise.all([
-      prisma.group.findMany({
-        where: {
-          members: { some: { userId: me.id, status: "MEMBER" } },
-          AND: { members: { some: { userId: otherId, status: "MEMBER" } } },
-        },
-        include: { expenses: { include: { splits: true } }, settlements: true },
-      }),
-      prisma.expense.findMany({
-        where: {
-          groupId: null,
-          OR: [
-            { paidById: me.id, splits: { some: { userId: otherId } } },
-            { paidById: otherId, splits: { some: { userId: me.id } } },
-          ],
-        },
-        include: { splits: true },
-      }),
-      prisma.settlement.findMany({
-        where: {
-          groupId: null,
-          OR: [{ fromUserId: me.id, toUserId: otherId }, { fromUserId: otherId, toUserId: me.id }],
-        },
-      }),
-    ]);
-    const { rows } = scopeBreakdown(
-      me.id,
-      otherId,
-      outsideExpenses.map((e) => expenseToCurrency(e, currency)),
-      outsideSettlements.map((x) => settlementToCurrency(x, currency)),
-      sharedGroups.map((g) => ({
-        id: g.id,
-        name: g.name,
-        expenses: g.expenses.map((e) => expenseToCurrency(e, currency)),
-        settlements: g.settlements.map((x) => settlementToCurrency(x, currency)),
-      })),
-    );
+    if (!(await canSettleWith(me.id, otherId))) throw new Error("you can only settle up with someone you share expenses with");
+    const { rows } = pairScopes(me.id, otherId, await loadPairLedger(me.id, otherId), currency);
     let legs: { groupId: string | null; amountCents: number }[];
     if (scopeParam === "everything") {
       const originParam = String(formData.get("originScope") ?? "outside");
@@ -1205,7 +1141,7 @@ export async function recordSettlementForm(formData: FormData) {
       ...legs.map((leg, i) =>
         prisma.settlement.create({
           data: { fromUserId, toUserId, amountInCents: leg.amountCents, groupId: leg.groupId, currency, status: "PENDING", recordedById: me.id,
-            ...(paid ? { paidCurrency: paid.paidCurrency, paidAmountInCents: paid.paidAmounts[i], rateScaled: paid.rateScaled, rateSource: paid.rateSource, rateDate: paid.rateDate } : {}) },
+            ...paidColumns(paid, i) },
         }),
       ),
       ...legs.map((leg) =>
@@ -1230,15 +1166,7 @@ export async function recordSettlementForm(formData: FormData) {
     // Friend-level settlement: the other party must be my friend or share a
     // group / expense history with me — strangers by guessed id are rejected.
     const otherId = fromUserId === me.id ? toUserId : fromUserId;
-    const ok = (await areFriends(me.id, otherId)) ||
-      !!(await prisma.groupMember.findFirst({ where: { userId: me.id, status: "MEMBER", group: { members: { some: { userId: otherId, status: "MEMBER" } } } } })) ||
-      !!(await prisma.expense.findFirst({
-        where: { OR: [
-          { paidById: me.id, splits: { some: { userId: otherId } } },
-          { paidById: otherId, splits: { some: { userId: me.id } } },
-        ] },
-      }));
-    if (!ok) throw new Error("you can only settle up with someone you share expenses with");
+    if (!(await canSettleWith(me.id, otherId))) throw new Error("you can only settle up with someone you share expenses with");
   }
   await assertPendingSettlementCapacity(me.id, fromUserId, toUserId);
   // N3: a settlement starts PENDING and moves no balances until the OTHER
@@ -1248,7 +1176,7 @@ export async function recordSettlementForm(formData: FormData) {
   const paid = await paidMetadata(me, formData, ledgerCurrency, [amountInCents]);
   const settlement = await prisma.settlement.create({
     data: { fromUserId, toUserId, amountInCents, groupId, currency: ledgerCurrency, status: "PENDING", recordedById: me.id,
-      ...(paid ? { paidCurrency: paid.paidCurrency, paidAmountInCents: paid.paidAmounts[0], rateScaled: paid.rateScaled, rateSource: paid.rateSource, rateDate: paid.rateDate } : {}) },
+      ...paidColumns(paid, 0) },
   });
   await prisma.activity.create({
     data: { groupId, userId: me.id, type: "settlement", subjectId: toUserId, message: "A settlement was recorded (pending confirmation)", data: { fromUserId, verb: "recorded" } },
