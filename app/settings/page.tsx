@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
-import { flashText } from "@/lib/flash";
+import { flashText, isSettingsCard, type SettingsCardId } from "@/lib/flash";
+import { SettingsFlashFocus } from "@/components/SettingsFlashFocus";
 import { requireUser } from "@/lib/auth";
 import { getFriends, getMyGroupSummaries, publicUserSelect } from "@/lib/data";
 import { describeDevice, hashDeviceToken, locationLabel, DEVICE_TOKEN_COOKIE } from "@/lib/device";
@@ -16,7 +17,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { LocalDate } from "@/components/LocalDate";
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ notice?: string; error?: string }> }) {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ notice?: string; error?: string; card?: string }> }) {
   const me = await requireUser();
   const sp = await searchParams;
   const [friends, groups, splits, devices] = await Promise.all([
@@ -27,13 +28,25 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   ]);
   const myToken = (await cookies()).get(DEVICE_TOKEN_COOKIE)?.value;
   const myTokenHash = myToken ? hashDeviceToken(myToken) : null;
+  // #278: feedback renders inside the card that was submitted (the
+  // card key is whitelisted); without a valid card it stays at top.
+  const flashCard: SettingsCardId | null = isSettingsCard(sp.card) ? sp.card : null;
+  const notice = flashText(sp.notice, "notice");
+  const error = flashText(sp.error, "error");
+  const flashFor = (card: SettingsCardId | null) => {
+    if (card !== flashCard) return null;
+    if (error) return <div data-settings-flash tabIndex={-1} role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 outline-none">{error}</div>;
+    if (notice) return <div data-settings-flash tabIndex={-1} role="status" className="mb-3 rounded-xl border border-brand/30 bg-brand-light px-3 py-2 text-sm text-brand-dark outline-none">{notice}</div>;
+    return null;
+  };
   return (
     <div className="mx-auto max-w-[60rem] space-y-6">
       <h1 className="text-2xl font-bold">Settings</h1>
-      {flashText(sp.notice, "notice") && <div className="rounded-xl border border-brand/30 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(sp.notice, "notice")}</div>}
-      {flashText(sp.error, "error") && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
+      {flashCard && (error || notice) && <SettingsFlashFocus />}
+      {flashFor(null)}
 
-      <Card>
+      <Card id="profile">
+        {flashFor("profile")}
         <div className="mb-3 flex items-center gap-3">
           <Avatar name={me.name} seed={me.email} size="lg" />
           <div>
@@ -56,8 +69,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <a className="mt-2 inline-flex min-h-11 items-center font-semibold text-brand hover:underline md:min-h-0" href="/api/export">Export all my data (JSON)</a>
       </Card>
 
-      <Card>
+      <Card id="payment-handles">
         <h2 className="mb-1 text-lg font-semibold">Payment handles</h2>
+        {flashFor("payment-handles")}
         <p className="mb-3 text-sm text-neutral-500">
           Optional. When someone owes you, the settle screen can offer a button that opens their payment
           app with the amount filled in for your handle — SplitMojo never sends the payment, and they
@@ -68,14 +82,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <PaymentHandlesForm initial={{ venmo: me.venmoHandle ?? "", cashApp: me.cashAppHandle ?? "", paypal: me.paypalHandle ?? "", zelle: me.zelleHandle ?? "" }} />
       </Card>
 
-      <Card>
+      <Card id="appearance">
         <h2 className="mb-1 text-lg font-semibold">Appearance</h2>
         <p className="mb-3 text-sm text-neutral-500">Light, dark, or follow your device. Applies right away on this device.</p>
         <ThemeToggle />
       </Card>
 
-      <Card>
+      <Card id="change-password">
         <h2 className="mb-1 text-lg font-semibold">Change password</h2>
+        {flashFor("change-password")}
         <p className="mb-3 text-sm text-neutral-500">Changing your password signs out all your other sessions.</p>
         <form action={changePasswordAction} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
           <div className="min-w-0 flex-1"><Label htmlFor="currentPassword">Current password</Label><Input id="currentPassword" name="currentPassword" type="password" required autoComplete="current-password" /></div>
@@ -84,8 +99,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </form>
       </Card>
 
-      <Card>
+      <Card id="trusted-devices">
         <h2 className="mb-1 text-lg font-semibold">Trusted devices</h2>
+        {flashFor("trusted-devices")}
         <p className="mb-3 text-sm text-neutral-500">
           Signing in from a device that isn&rsquo;t listed here requires a code we email you. You also get an
           email alert whenever you sign in from a new device or a new location. Remove a device to make it
@@ -118,8 +134,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         )}
       </Card>
 
-      <Card>
+      <Card id="default-split">
         <h2 className="mb-2 text-lg font-semibold">Default split</h2>
+        {flashFor("default-split")}
         <p className="mb-2 text-sm text-neutral-500">Save your usual percentage for one scope: a group, a friend, or leave both blank for a global default. Saving the same scope again replaces the old one.</p>
         <form action={setDefaultSplitForm} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
           <div><Label>Your %</Label><Input name="percentage" type="number" min="0" max="100" required className="w-24" /></div>
@@ -144,13 +161,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         )}
       </Card>
 
-      <Card>
+      <Card id="currency-conversion">
         <h2 className="text-lg font-semibold">Currency conversion</h2>
         <p className="text-sm text-neutral-500">50 currencies are supported, each with its own symbol and decimal places (yen and won have no smaller unit; Kuwaiti dinar goes to three places). Balances convert with the built-in rate table. With live currency conversion on (above), the settle screen also lets you pick the currency you actually pay in: where the ECB publishes a reference rate it shows the equivalent at the day&rsquo;s rate (via Frankfurter); other currencies use the built-in estimate, labeled approximate. Either way it records both amounts and still clears the balance exactly in its own currency. Example: {formatMoney(10000, "USD")} in an EUR group converts at the seeded rates.</p>
       </Card>
 
-      <Card>
+      <Card id="delete-account">
         <h2 className="text-lg font-semibold text-red-700">Delete account</h2>
+        {flashFor("delete-account")}
         <p className="mb-2 text-sm text-neutral-500">Permanently deletes your login, sessions, and trusted devices, and anonymizes your profile. Expenses you shared stay in other people&rsquo;s ledgers under the name &ldquo;Deleted user&rdquo; — their balances would break otherwise. This cannot be undone.</p>
         <form action={deleteAccountAction} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
           <div className="w-full sm:w-auto"><Label>Confirm with your password</Label><Input name="current_password" type="password" required autoComplete="current-password" className="w-full sm:w-64" /></div>

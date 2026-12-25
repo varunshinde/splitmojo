@@ -12,7 +12,7 @@ import {
   challengeState, describeDevice, deviceTokenFor, deviceTrustExpiry, generateDeviceToken, generateLoginCode, hashDeviceToken, hashLoginCode, legacyDeviceToken, locationChanged,
   locationLabel, loginCodeMatches, parseDeviceTokens, parseGeo, removeDeviceToken, serializeDeviceTokens, upsertDeviceToken, DEVICE_CHALLENGE_COOKIE, DEVICE_TOKEN_COOKIE, DEVICE_TOKEN_MAX_AGE_S, LOGIN_CODE_MAX_ATTEMPTS, LOGIN_CODE_TTL_MS,
 } from "@/lib/device";
-import { flashUrl, passwordFlashCode, type FlashCode } from "@/lib/flash";
+import { flashUrl, passwordFlashCode, settingsFlashUrl, type FlashCode } from "@/lib/flash";
 import { AUTH_FORM_ECHO_COOKIE, AUTH_FORM_ECHO_MAX_AGE_S, serializeAuthFormEcho, type AuthFormEcho } from "@/lib/auth-form-echo";
 import { RESET_TTL_MS, tokenExpiry, tokenState, VERIFICATION_TTL_MS } from "@/lib/tokens";
 import { issueVerificationToken } from "@/lib/email-tokens";
@@ -505,7 +505,7 @@ export async function revokeTrustedDeviceAction(formData: FormData) {
   if (target && mine && hashDeviceToken(mine) === target.tokenHash) {
     writeDeviceCookie(store, removeDeviceToken(entries, me.id));
   }
-  redirect(flashUrl("/settings", "notice", "device_removed"));
+  redirect(settingsFlashUrl("trusted-devices", "notice", "device_removed"));
 }
 
 /** Resend the verification email. ALWAYS answers generically (no hint
@@ -613,14 +613,14 @@ export async function changePasswordAction(formData: FormData) {
   // R8: throttle current-password guesses in Settings like logins.
   const ip = clientIp(await headers());
   if (await checkSettingsPwLockout(me.email)) {
-    redirect(flashUrl("/settings", "error", "too_many_attempts"));
+    redirect(settingsFlashUrl("change-password", "error", "too_many_attempts"));
   }
   const ok = await verifyPassword(current, me.passwordHash);
   await recordAttempt("settings_pw", me.email, ip, ok);
-  if (!ok) redirect(flashUrl("/settings", "error", "current_password_wrong"));
+  if (!ok) redirect(settingsFlashUrl("change-password", "error", "current_password_wrong"));
   const nextError = validateNewPassword(next);
   if (nextError) {
-    redirect(flashUrl("/settings", "error", passwordFlashCode(nextError, "new_pw")));
+    redirect(settingsFlashUrl("change-password", "error", passwordFlashCode(nextError, "new_pw")));
   }
   const passwordHash = await hashPassword(next);
   await prisma.user.update({ where: { id: me.id }, data: { passwordHash } });
@@ -640,7 +640,7 @@ export async function changePasswordAction(formData: FormData) {
     removeDeviceToken(parseDeviceTokens(pwStore.get(DEVICE_TOKEN_COOKIE)?.value), me.id),
   );
   await passwordWasChanged(me);
-  redirect(flashUrl("/settings", "notice", "password_changed"));
+  redirect(settingsFlashUrl("change-password", "notice", "password_changed"));
 }
 
 /** Used by /login and /signup pages to bounce already-authenticated users. */
@@ -655,7 +655,7 @@ export async function deleteAccountAction(formData: FormData) {
   const user = await requireUser();
   const current = String(formData.get("current_password") ?? "");
   const result = await deleteOwnAccount(user, current, clientIp(await headers()));
-  if (!result.deleted) redirect(flashUrl("/settings", "error", result.code));
+  if (!result.deleted) redirect(settingsFlashUrl("delete-account", "error", result.code === "too_many_attempts" ? "delete_too_many_attempts" : "delete_password_wrong"));
   await destroySession();
   redirect(flashUrl("/login", "notice", "account_deleted"));
 }

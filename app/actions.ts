@@ -16,7 +16,7 @@ import { storage } from "@/lib/storage";
 import { ocrReceipt } from "@/lib/ocr";
 import { decideAddFriend, isValidEmail, normalizeEmail, normalizePair } from "@/lib/friends";
 import { checkActionThrottle, clientIp, recordAction } from "@/lib/ratelimit";
-import { flashUrl, type FlashCode } from "@/lib/flash";
+import { flashUrl, settingsFlashUrl, type FlashCode } from "@/lib/flash";
 import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
@@ -1425,16 +1425,16 @@ export async function setDefaultSplitForm(formData: FormData) {
   // #169: one scope per default. Group+friend together used to store
   // both ids while the list rendered only the group — the friend half
   // silently vanished. Reject it with a literal flash instead.
-  if (groupId && otherUserId) redirect(flashUrl("/settings", "error", "default_split_scope"));
+  if (groupId && otherUserId) redirect(settingsFlashUrl("default-split", "error", "default_split_scope"));
   if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) {
-    redirect(flashUrl("/settings", "error", "default_split_invalid"));
+    redirect(settingsFlashUrl("default-split", "error", "default_split_invalid"));
   }
   if (groupId) {
     const m = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } } });
-    if (!m || m.status !== "MEMBER") redirect(flashUrl("/settings", "error", "default_split_invalid"));
+    if (!m || m.status !== "MEMBER") redirect(settingsFlashUrl("default-split", "error", "default_split_invalid"));
   }
   if (otherUserId && !(await areFriends(me.id, otherUserId))) {
-    redirect(flashUrl("/settings", "error", "default_split_invalid"));
+    redirect(settingsFlashUrl("default-split", "error", "default_split_invalid"));
   }
   // #169: one default per scope — re-saving replaces instead of
   // appending a duplicate/conflicting row. App-level replace (no
@@ -1444,7 +1444,7 @@ export async function setDefaultSplitForm(formData: FormData) {
     prisma.defaultSplit.create({ data: { userId: me.id, percentage, groupId, otherUserId } }),
   ]);
   revalidatePath("/settings");
-  redirect(flashUrl("/settings", "notice", "default_split_saved"));
+  redirect(settingsFlashUrl("default-split", "notice", "default_split_saved"));
 }
 
 /** #169: remove one saved default split (owner-scoped). */
@@ -1453,7 +1453,7 @@ export async function removeDefaultSplitForm(formData: FormData) {
   const id = String(formData.get("defaultSplitId") ?? "");
   if (id) await prisma.defaultSplit.deleteMany({ where: { id, userId: me.id } });
   revalidatePath("/settings");
-  redirect(flashUrl("/settings", "notice", "default_split_removed"));
+  redirect(settingsFlashUrl("default-split", "notice", "default_split_removed"));
 }
 
 export async function updateProfileForm(formData: FormData) {
@@ -1463,14 +1463,14 @@ export async function updateProfileForm(formData: FormData) {
   // the save is all-or-nothing, so currency/live-conversion are not
   // half-applied when the name is rejected.
   const rawName = String(formData.get("name") ?? "").trim();
-  if (!rawName) redirect(flashUrl("/settings", "error", "name_required"));
-  if (rawName.length > MAX_NAME_LEN) redirect(flashUrl("/settings", "error", "name_too_long"));
+  if (!rawName) redirect(settingsFlashUrl("profile", "error", "name_required"));
+  if (rawName.length > MAX_NAME_LEN) redirect(settingsFlashUrl("profile", "error", "name_too_long"));
   const name = rawName;
-  const defaultCurrency = parseCurrencyForm(formData.get("defaultCurrency"), "/settings");
+  const defaultCurrency = parseCurrencyForm(formData.get("defaultCurrency"), "/settings?card=profile");
   const liveCurrencyConversion = formData.get("liveCurrencyConversion") === "on";
   await prisma.user.update({ where: { id: me.id }, data: { name, defaultCurrency, liveCurrencyConversion } });
   revalidatePath("/settings");
-  redirect(flashUrl("/settings", "notice", "profile_updated"));
+  redirect(settingsFlashUrl("profile", "notice", "profile_updated"));
 }
 
 /**

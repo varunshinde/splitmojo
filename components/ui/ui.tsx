@@ -55,8 +55,8 @@ export const selectClass =
 export const textareaClass =
   "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 md:text-sm";
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx("rounded-2xl border border-neutral-200/80 bg-white p-4", className)}>{children}</div>;
+export function Card({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
+  return <div id={id} className={clsx("scroll-mt-24 rounded-2xl border border-neutral-200/80 bg-white p-4", className)}>{children}</div>;
 }
 
 export function Label({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
