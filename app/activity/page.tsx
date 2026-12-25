@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { getMyRecentActivityRecords } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
-import { Card } from "@/components/ui/ui";
+import { buttonClass, Card } from "@/components/ui/ui";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { LocalDate } from "@/components/LocalDate";
 export const dynamic = "force-dynamic";
@@ -69,9 +69,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       {visible.length === 0 ? (
         <div className="flex items-center gap-4 rounded-2xl bg-white px-4 py-4">
           <CoinDisc fraction={null} size={46} ariaLabel="Settled coin: no activity yet." />
-          <p className="text-sm text-neutral-500">
-            No activity yet. <Link href="/expenses/new" className="whitespace-nowrap font-semibold text-brand hover:underline">Add an expense</Link> to start your first coin.
-          </p>
+          <div>
+            <p className="text-sm text-neutral-500">No activity yet. Add an expense to start your first coin.</p>
+            <Link href="/expenses/new" className={buttonClass("primary", "mt-2")}>Add an expense</Link>
+          </div>
         </div>
       ) : (
         <Card className="divide-y divide-neutral-100 p-2">
@@ -83,7 +84,13 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   partners away on a phone. */}
               <div className="min-w-0 flex-1">
                 <div className="break-words text-base font-medium">
-                  {item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”
+                  {item.expense.voidedAt ? (
+                    <>{item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”</>
+                  ) : (
+                    <Link href={`/expenses/${item.expense.id}/edit`} className="rounded hover:text-brand-dark hover:underline" aria-label={`Open expense “${item.expense.description}”, ${formatMoney(item.expense.amountInCents, item.expense.currency)}`}>
+                      {item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”
+                    </Link>
+                  )}
                   {item.expense.group && <span className="ml-2 inline-block rounded bg-brand-light px-1.5 py-0.5 align-middle text-xs font-medium text-brand-dark">{item.expense.group.name}</span>}
                 </div>
                 <div className="break-words text-[13px] text-neutral-500">{item.expense.date.toISOString().slice(0, 10)}{item.expense.voidedAt ? " · voided — doesn't count" : ` · split with ${item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")} · ${(() => { const mine = item.expense.splits.find((x) => x.userId === me.id); return mine ? `your share ${formatMoney(mine.amountOwedInCents, item.expense.currency)}` : "not split with you"; })()}`}</div>
@@ -97,7 +104,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                 {(!item.expense.voidedAt || item.expense.receiptId) && (
                   <div className="-mr-2 flex items-center">
                     {item.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
-                    {!item.expense.voidedAt && <EditExpenseLink expenseId={item.expense.id} />}
+                    {!item.expense.voidedAt && <EditExpenseLink expenseId={item.expense.id} label={`${item.expense.description}, ${formatMoney(item.expense.amountInCents, item.expense.currency)}`} />}
                   </div>
                 )}
               </div>
@@ -122,7 +129,12 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
               <Avatar name={item.settlement.fromUser.name} seed={item.settlement.fromUser.email} size="balance" />
               <div className="min-w-0 flex-1">
                 <div className="break-words text-base font-medium">
-                  {item.settlement.fromUserId === me.id ? "You" : item.settlement.fromUser.name} paid {item.settlement.toUserId === me.id ? "you" : item.settlement.toUser.name}
+                  <Link
+                    href={item.settlement.groupId ? `/groups/${item.settlement.groupId}?tab=balances` : `/friends/${item.settlement.fromUserId === me.id ? item.settlement.toUserId : item.settlement.fromUserId}`}
+                    className="rounded hover:text-brand-dark hover:underline"
+                  >
+                    {item.settlement.fromUserId === me.id ? "You" : item.settlement.fromUser.name} paid {item.settlement.toUserId === me.id ? "you" : item.settlement.toUser.name}
+                  </Link>
                   {item.settlement.group && <span className="ml-2 inline-block rounded bg-neutral-100 px-1.5 py-0.5 align-middle text-xs font-medium text-neutral-600">{item.settlement.group.name}</span>}
                   {/* #166: same status badges as the friend/group
                       ledgers — pending/voided must never read as
@@ -137,15 +149,14 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   {item.settlement.status === "VOIDED" && " · voided — doesn't count"}
                   {item.settlement.status === "VOID_REQUESTED" && " · still counts until the other person agrees to void it"}
                   {item.settlement.status === "PENDING" && item.settlement.recordedById !== me.id && (
-                    <>
-                      {" · "}
+                    <span className="block">
                       <Link
-                        className="whitespace-nowrap font-semibold text-brand hover:underline"
+                        className="inline-flex min-h-11 items-center font-semibold text-brand hover:underline md:min-h-9"
                         href={item.settlement.groupId ? `/groups/${item.settlement.groupId}?tab=balances` : `/friends/${item.settlement.fromUserId === me.id ? item.settlement.toUserId : item.settlement.fromUserId}`}
                       >
-                        Confirm or reject
+                        Confirm or reject {formatMoney(item.settlement.amountInCents, item.settlement.currency)} from {item.settlement.fromUser.name}
                       </Link>
-                    </>
+                    </span>
                   )}
                 </div>
               </div>

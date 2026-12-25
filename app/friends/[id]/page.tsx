@@ -470,7 +470,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
               <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidBy.name} paid <span className="whitespace-nowrap">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? <> · voided by {h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on <LocalDate iso={h.expense.voidedAt.toISOString()} /> — no longer counts</> : ""}</div>
               {(!h.expense.voidedAt || h.expense.receiptId) && (
                 <div className="-ml-2 mt-0.5 flex items-center gap-1">
-                  {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} />}
+                  {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} label={`${h.expense.description}, ${formatMoney(h.expense.amountInCents, h.expense.currency)}`} />}
                   {h.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
                 </div>
               )}
