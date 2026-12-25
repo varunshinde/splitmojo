@@ -113,7 +113,7 @@ run("#165/#169 settings actions (DB)", () => {
     const msg = await redirectOf(() =>
       actions.updateProfileForm(form({ name: "   ", defaultCurrency: "EUR", liveCurrencyConversion: "on" })),
     );
-    expect(msg).toContain("NEXT_REDIRECT /settings?error=name_required");
+    expect(msg).toContain("NEXT_REDIRECT /settings?error=name_required&card=profile#profile");
     const after = await prisma.user.findUnique({ where: { id: me.id } });
     expect(after.name).toBe("Midday Me");
     expect(after.defaultCurrency).toBe("USD");
