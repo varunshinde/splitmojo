@@ -80,6 +80,7 @@ export function AddExpenseForm({
   const [currency, setCurrency] = useState(
     preselectedGroup?.baseCurrency ?? me.defaultCurrency ?? "USD",
   );
+  const [pickedCurrency, setPickedCurrency] = useState(false);
   const [date, setDate] = useState(() => localToday());
   const [scan, setScan] = useState<PendingScan | null>(null);
   const [scanItems, setScanItems] = useState<ScanItemDraft[]>([]);
@@ -200,11 +201,19 @@ export function AddExpenseForm({
     }));
   })();
 
+  // The currency follows the group or friends only until there is an
+  // amount in it, or the user picked one: 5000 yen must never turn into
+  // 5000 dollars.
+  function followCurrency(next: string) {
+    if (pickedCurrency || amount.trim() !== "" || scanItems.length > 0) return;
+    setCurrency(next);
+  }
+
   function chooseGroup(nextGroupId: string) {
     const nextGroup = groups.find((g) => g.id === nextGroupId);
     setGroupId(nextGroupId);
     setGroupParticipantIds(nextGroup?.members.map((member) => member.id) ?? []);
-    if (nextGroup) setCurrency(nextGroup.baseCurrency);
+    if (nextGroup) followCurrency(nextGroup.baseCurrency);
   }
 
   return (
@@ -245,8 +254,8 @@ export function AddExpenseForm({
       <div>
         <Label>Expense for</Label>
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1" role="group" aria-label="Expense context">
-          <button type="button" aria-pressed={context === "friends"} onClick={() => { if (context !== "friends") { setContext("friends"); setCurrency(me.defaultCurrency ?? "USD"); } }} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "friends" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>Friends</button>
-          <button type="button" aria-pressed={context === "group"} onClick={() => { if (context !== "group") { setContext("group"); const g = groups.find((x) => x.id === groupId); if (g) setCurrency(g.baseCurrency); } }} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "group" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>A group</button>
+          <button type="button" aria-pressed={context === "friends"} onClick={() => { if (context !== "friends") { setContext("friends"); followCurrency(me.defaultCurrency ?? "USD"); } }} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "friends" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>Friends</button>
+          <button type="button" aria-pressed={context === "group"} onClick={() => { if (context !== "group") { setContext("group"); const g = groups.find((x) => x.id === groupId); if (g) followCurrency(g.baseCurrency); } }} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "group" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>A group</button>
         </div>
         {context === "group" && (
           groups.length === 0 ? (
@@ -278,7 +287,7 @@ export function AddExpenseForm({
 
       <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
         <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step={amountStep(currency)} min={amountStep(currency)} required placeholder={minorToInputText(0, currency)} value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" /></div>
-        <div><Label htmlFor="currency">Currency</Label><CurrencySelect id="currency" name="currency" value={currency} onChange={setCurrency} align="right" /></div>
+        <div><Label htmlFor="currency">Currency</Label><CurrencySelect id="currency" name="currency" value={currency} onChange={(code) => { setCurrency(code); setPickedCurrency(true); }} align="right" /></div>
       </div>
       <SplitCoinPreview shares={coinShares} amountCents={amountCents} currency={currency || "USD"} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
