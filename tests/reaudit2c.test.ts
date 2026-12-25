@@ -109,7 +109,7 @@ run("Re-audit 2: R8/R10/R11 (DB)", () => {
     expect(sixth).toContain("error=too_many_attempts");
     // The same counter guards account deletion.
     const del = await redirectOf(authActions.deleteAccountAction(form({ current_password: PASSWORD })));
-    expect(del).toContain("error=too_many_attempts");
+    expect(del).toContain("error=delete_too_many_attempts"); // #278 distinct delete-account copy
     const u = await prisma.user.findUnique({ where: { id: owner.id } });
     expect(u.passwordHash).toBeTruthy(); // nothing changed
     expect(u.email).toBe(owner.email); // not tombstoned

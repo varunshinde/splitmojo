@@ -77,7 +77,7 @@ d("F12 account deletion (tombstone)", () => {
 
   it("wrong password refuses and leaves the account intact", async () => {
     const url = await expectRedirect(deleteAccountAction(form("not-the-password")));
-    expect(url).toBe("/settings?error=current_password_wrong");
+    expect(url).toBe("/settings?error=delete_password_wrong&card=delete-account#delete-account");
     const u = await prisma.user.findUnique({ where: { id: userId } });
     expect(u.email).toBe(EMAIL);
     expect(u.passwordHash).toBeTruthy();

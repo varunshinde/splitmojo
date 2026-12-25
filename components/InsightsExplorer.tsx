@@ -94,7 +94,7 @@ function ExpenseRows({
                 <span className="block text-[13px] text-neutral-400">your share</span>
               </span>
             </Link>
-            <EditExpenseLink expenseId={expense.id} />
+            <EditExpenseLink expenseId={expense.id} label={`${expense.description}, ${formatMoney(expense.cents, currency)} your share`} />
           </div>
         ))}
       </div>

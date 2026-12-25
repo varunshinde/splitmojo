@@ -33,7 +33,11 @@ export const FLASH_MESSAGES = {
   signin_code_invalid: "That sign-in code is invalid or has expired. Please log in again.",
   code_mismatch: "That code doesn't match. Check the email and try again.",
   unverified: "Your email address isn't verified yet. We emailed you a verification link — click it, then log in. You can request a new link below.",
-  current_password_wrong: "Current password is incorrect.",
+  current_password_wrong: "Current password is incorrect. Your password is unchanged.",
+  // #278: Delete account gets its own copy so its error can never be
+  // mistaken for Change password's (same field name, same page).
+  delete_password_wrong: "Delete account: current password is incorrect. Your account was not deleted.",
+  delete_too_many_attempts: "Delete account: too many attempts. Please wait a while and try again. Your account was not deleted.",
   pw_too_short: "Password must be at least 10 characters.",
   pw_too_long: "Password is too long (maximum 72 bytes).",
   new_pw_too_short: "New password must be at least 10 characters.",
@@ -110,4 +114,26 @@ export function passwordFlashCode(error: string, variant: "pw" | "new_pw" = "pw"
   const long = error.includes("too long");
   if (variant === "new_pw") return long ? "new_pw_too_long" : "new_pw_too_short";
   return long ? "pw_too_long" : "pw_too_short";
+}
+
+/** #278: Settings cards that can own a flash banner. The card key in
+ *  the URL is whitelisted here; anything else falls back to the top
+ *  banner, so a crafted link cannot move or invent feedback. */
+export const SETTINGS_CARD_IDS = [
+  "profile",
+  "payment-handles",
+  "change-password",
+  "trusted-devices",
+  "default-split",
+  "delete-account",
+] as const;
+export type SettingsCardId = (typeof SETTINGS_CARD_IDS)[number];
+
+export function isSettingsCard(value: string | undefined | null): value is SettingsCardId {
+  return !!value && (SETTINGS_CARD_IDS as readonly string[]).includes(value);
+}
+
+/** Redirect back to the Settings card that was submitted, flash inside it. */
+export function settingsFlashUrl(card: SettingsCardId, kind: "error" | "notice", code: FlashCode): string {
+  return `/settings?${kind}=${code}&card=${card}#${card}`;
 }

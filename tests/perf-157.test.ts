@@ -26,7 +26,10 @@ describe("perf dedupe + lean selects (#157)", () => {
     expect(shape).not.toContain("signupCountry");
   });
   it("activity feed is bounded and pickers use lean group summaries", () => {
-    expect(read("app/activity/page.tsx")).toContain("getMyRecentActivityRecords(me.id, 100)");
+    // #276: bounded load-older (cap 1000, one extra record per source
+    // to measure overflow) replaces the fixed 100 fetch.
+    expect(read("app/activity/page.tsx")).toContain("getMyRecentActivityRecords(me.id, show + 1)");
+    expect(read("app/activity/page.tsx")).toContain("MAX_SHOW = 1000");
     expect(read("app/settings/page.tsx")).toContain("getMyGroupSummaries");
     expect(read("app/expenses/new/page.tsx")).toContain("getMyGroupSummaries");
   });

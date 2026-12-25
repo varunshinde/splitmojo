@@ -16,11 +16,11 @@ import { storage } from "@/lib/storage";
 import { ocrReceipt } from "@/lib/ocr";
 import { decideAddFriend, isValidEmail, normalizeEmail, normalizePair } from "@/lib/friends";
 import { checkActionThrottle, clientIp, recordAction } from "@/lib/ratelimit";
-import { flashUrl, type FlashCode } from "@/lib/flash";
+import { flashUrl, settingsFlashUrl, type FlashCode } from "@/lib/flash";
 import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
-import { normalizePaymentHandle } from "@/lib/payment-handoff";
+import { displayPaymentHandle, PAYMENT_PROVIDER_LABEL, validatePaymentHandles, type PaymentHandlesFormState, type PaymentProvider } from "@/lib/payment-handoff";
 import { expensePeople, notify } from "@/lib/notifications";
 import {
   assertValidUpload, capString, parseAmountCents, parseCurrency, parseDate, parseExactMinor, requireString, safeBackPath, tryParseAmountCents,
@@ -1425,16 +1425,16 @@ export async function setDefaultSplitForm(formData: FormData) {
   // #169: one scope per default. Group+friend together used to store
   // both ids while the list rendered only the group — the friend half
   // silently vanished. Reject it with a literal flash instead.
-  if (groupId && otherUserId) redirect(flashUrl("/settings", "error", "default_split_scope"));
+  if (groupId && otherUserId) redirect(settingsFlashUrl("default-split", "error", "default_split_scope"));
   if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) {
-    redirect(flashUrl("/settings", "error", "default_split_invalid"));
+    redirect(settingsFlashUrl("default-split", "error", "default_split_invalid"));
   }
   if (groupId) {
     const m = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } } });
-    if (!m || m.status !== "MEMBER") redirect(flashUrl("/settings", "error", "default_split_invalid"));
+    if (!m || m.status !== "MEMBER") redirect(settingsFlashUrl("default-split", "error", "default_split_invalid"));
   }
   if (otherUserId && !(await areFriends(me.id, otherUserId))) {
-    redirect(flashUrl("/settings", "error", "default_split_invalid"));
+    redirect(settingsFlashUrl("default-split", "error", "default_split_invalid"));
   }
   // #169: one default per scope — re-saving replaces instead of
   // appending a duplicate/conflicting row. App-level replace (no
@@ -1444,7 +1444,7 @@ export async function setDefaultSplitForm(formData: FormData) {
     prisma.defaultSplit.create({ data: { userId: me.id, percentage, groupId, otherUserId } }),
   ]);
   revalidatePath("/settings");
-  redirect(flashUrl("/settings", "notice", "default_split_saved"));
+  redirect(settingsFlashUrl("default-split", "notice", "default_split_saved"));
 }
 
 /** #169: remove one saved default split (owner-scoped). */
@@ -1453,7 +1453,7 @@ export async function removeDefaultSplitForm(formData: FormData) {
   const id = String(formData.get("defaultSplitId") ?? "");
   if (id) await prisma.defaultSplit.deleteMany({ where: { id, userId: me.id } });
   revalidatePath("/settings");
-  redirect(flashUrl("/settings", "notice", "default_split_removed"));
+  redirect(settingsFlashUrl("default-split", "notice", "default_split_removed"));
 }
 
 export async function updateProfileForm(formData: FormData) {
@@ -1463,38 +1463,63 @@ export async function updateProfileForm(formData: FormData) {
   // the save is all-or-nothing, so currency/live-conversion are not
   // half-applied when the name is rejected.
   const rawName = String(formData.get("name") ?? "").trim();
-  if (!rawName) redirect(flashUrl("/settings", "error", "name_required"));
-  if (rawName.length > MAX_NAME_LEN) redirect(flashUrl("/settings", "error", "name_too_long"));
+  if (!rawName) redirect(settingsFlashUrl("profile", "error", "name_required"));
+  if (rawName.length > MAX_NAME_LEN) redirect(settingsFlashUrl("profile", "error", "name_too_long"));
   const name = rawName;
-  const defaultCurrency = parseCurrencyForm(formData.get("defaultCurrency"), "/settings");
+  const defaultCurrency = parseCurrencyForm(formData.get("defaultCurrency"), "/settings?card=profile");
   const liveCurrencyConversion = formData.get("liveCurrencyConversion") === "on";
   await prisma.user.update({ where: { id: me.id }, data: { name, defaultCurrency, liveCurrencyConversion } });
   revalidatePath("/settings");
-  redirect(flashUrl("/settings", "notice", "profile_updated"));
+  redirect(settingsFlashUrl("profile", "notice", "profile_updated"));
 }
 
 /**
- * #217: save the session user's own payment-app handles. Separate
- * from the profile form so a bad handle never blocks name/currency,
- * and all-or-nothing: one invalid handle saves none of them. Blank
- * clears that handle. Identity is the session user only — handles
- * can never be set for someone else.
+ * #217/#277: save the session user's own payment-app handles.
+ * Action-state instead of redirect-flash: every invalid field gets
+ * its own inline error, typed values stay in the form (never in a
+ * URL), and success confirms in-card with the exact stored forms.
+ * All-or-nothing: one invalid handle saves none of them. Blank
+ * clears that handle. Identity is the session user only.
  */
-export async function updatePaymentHandlesForm(formData: FormData) {
+export async function updatePaymentHandlesAction(
+  _prev: PaymentHandlesFormState,
+  formData: FormData,
+): Promise<PaymentHandlesFormState> {
   const me = await requireUser();
-  const venmoHandle = normalizePaymentHandle("venmo", String(formData.get("venmoHandle") ?? ""));
-  const cashAppHandle = normalizePaymentHandle("cashApp", String(formData.get("cashAppHandle") ?? ""));
-  const paypalHandle = normalizePaymentHandle("paypal", String(formData.get("paypalHandle") ?? ""));
-  const zelleHandle = normalizePaymentHandle("zelle", String(formData.get("zelleHandle") ?? ""));
-  if (venmoHandle === undefined || cashAppHandle === undefined || paypalHandle === undefined || zelleHandle === undefined) {
-    redirect(flashUrl("/settings", "error", "payment_handle_invalid"));
+  const values: Record<PaymentProvider, string> = {
+    venmo: String(formData.get("venmoHandle") ?? ""),
+    cashApp: String(formData.get("cashAppHandle") ?? ""),
+    paypal: String(formData.get("paypalHandle") ?? ""),
+    zelle: String(formData.get("zelleHandle") ?? ""),
+  };
+  const { normalized, errors } = validatePaymentHandles(values);
+  if (Object.keys(errors).length > 0) {
+    return { status: "error", values, errors, saved: [] };
   }
   await prisma.user.update({
     where: { id: me.id },
-    data: { venmoHandle, cashAppHandle, paypalHandle, zelleHandle },
+    data: {
+      venmoHandle: normalized.venmo,
+      cashAppHandle: normalized.cashApp,
+      paypalHandle: normalized.paypal,
+      zelleHandle: normalized.zelle,
+    },
   });
   revalidatePath("/settings");
-  redirect(flashUrl("/settings", "notice", "payment_handles_updated"));
+  const providers: PaymentProvider[] = ["venmo", "cashApp", "paypal", "zelle"];
+  return {
+    status: "saved",
+    values: {
+      venmo: normalized.venmo ?? "",
+      cashApp: normalized.cashApp ?? "",
+      paypal: normalized.paypal ?? "",
+      zelle: normalized.zelle ?? "",
+    },
+    errors: {},
+    saved: providers
+      .filter((provider) => normalized[provider])
+      .map((provider) => `${PAYMENT_PROVIDER_LABEL[provider]} ${displayPaymentHandle(provider, normalized[provider]!)}`),
+  };
 }
 
 /** Full JSON export of the SESSION user's data. */
