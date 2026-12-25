@@ -27,7 +27,9 @@ describe("activity amounts form one flush-right column (#107)", () => {
     expect(activity).not.toContain("min-h-11 shrink-0 items-center px-1");
   });
   it("every money row carries the measured amount hook, tabular and unbreakable", () => {
-    expect(activity.match(/data-activity-amount/g)).toHaveLength(2);
+    // #279 adds a label hook per money row (data-activity-amount-label).
+    expect(activity.match(/data-activity-amount(?![-\w])/g)).toHaveLength(2);
+    expect(activity.match(/data-activity-amount-label/g)).toHaveLength(2);
     expect(activity).toContain("whitespace-nowrap text-base font-semibold tabular-nums");
   });
   it("voided expenses are labeled and struck through, never silently normal", () => {
