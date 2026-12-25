@@ -75,7 +75,11 @@ export function AddExpenseForm({
   // scanned items ride along on save (see handleSubmit).
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState(me.defaultCurrency ?? "USD");
+  // #282: the context you add in owns the default currency — a group
+  // page entry opens in the group's base currency, not the user's.
+  const [currency, setCurrency] = useState(
+    preselectedGroup?.baseCurrency ?? me.defaultCurrency ?? "USD",
+  );
   const [date, setDate] = useState(() => localToday());
   const [scan, setScan] = useState<PendingScan | null>(null);
   const [scanItems, setScanItems] = useState<ScanItemDraft[]>([]);
@@ -241,8 +245,8 @@ export function AddExpenseForm({
       <div>
         <Label>Expense for</Label>
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1" role="group" aria-label="Expense context">
-          <button type="button" aria-pressed={context === "friends"} onClick={() => setContext("friends")} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "friends" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>Friends</button>
-          <button type="button" aria-pressed={context === "group"} onClick={() => setContext("group")} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "group" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>A group</button>
+          <button type="button" aria-pressed={context === "friends"} onClick={() => { if (context !== "friends") { setContext("friends"); setCurrency(me.defaultCurrency ?? "USD"); } }} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "friends" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>Friends</button>
+          <button type="button" aria-pressed={context === "group"} onClick={() => { if (context !== "group") { setContext("group"); const g = groups.find((x) => x.id === groupId); if (g) setCurrency(g.baseCurrency); } }} className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition active:scale-[0.98] md:min-h-9 ${context === "group" ? "bg-raised text-ink shadow-sm" : "text-neutral-500 hover:text-ink"}`}>A group</button>
         </div>
         {context === "group" && (
           groups.length === 0 ? (
