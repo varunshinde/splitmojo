@@ -13,16 +13,25 @@ export const dynamic = "force-dynamic";
 // Global activity feed: every expense and settlement the session user is
 // part of, newest first. Derived directly from my own records, so it can
 // never leak anyone else's activity.
-export default async function ActivityPage() {
+const PAGE_SIZE = 100;
+const MAX_SHOW = 1000;
+
+export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const me = await requireUser();
-  // Bounded (#157): feed shows newest 100 merged; fetch at most 100
-  // of each source instead of all history.
+  // #276: history is reachable in bounded steps instead of silently
+  // ending at 100. `show` is clamped to whole pages up to MAX_SHOW;
+  // each source fetches one extra record so "older entries exist" is
+  // measured, never guessed from a full page.
+  const requested = Number((await searchParams).show);
+  const show = Number.isFinite(requested)
+    ? Math.min(MAX_SHOW, Math.max(PAGE_SIZE, Math.ceil(requested / PAGE_SIZE) * PAGE_SIZE))
+    : PAGE_SIZE;
   const [{ expenses, settlements }, declineRows] = await Promise.all([
-    getMyRecentActivityRecords(me.id, 100),
+    getMyRecentActivityRecords(me.id, show + 1),
     prisma.activity.findMany({
       where: { type: "friend_request_declined", OR: [{ subjectId: me.id }, { userId: me.id }] },
       orderBy: { createdAt: "desc" },
-      take: 50,
+      take: show + 1,
     }),
   ]);
   // Resolve the other party's current display name for each decline note.
@@ -47,12 +56,17 @@ export default async function ActivityPage() {
       kind: "decline",
       decline: { id: r.id, createdAt: r.createdAt, otherId: r.subjectId === me.id ? r.userId : r.subjectId, iAmRequester: r.subjectId === me.id },
     })),
-  ].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 100);
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
+  const hasOlder = feed.length > show;
+  const visible = feed.slice(0, show);
+  // Anchor target for "Show older": the last row already on screen, so
+  // the longer page lands at the boundary instead of the top.
+  const boundaryKey = visible[visible.length - 1]?.key;
 
   return (
     <div className="mx-auto max-w-[60rem] space-y-6">
       <h1 className="text-2xl font-bold">Activity</h1>
-      {feed.length === 0 ? (
+      {visible.length === 0 ? (
         <div className="flex items-center gap-4 rounded-2xl bg-white px-4 py-4">
           <CoinDisc fraction={null} size={46} ariaLabel="Settled coin: no activity yet." />
           <p className="text-sm text-neutral-500">
@@ -61,8 +75,8 @@ export default async function ActivityPage() {
         </div>
       ) : (
         <Card className="divide-y divide-neutral-100 p-2">
-          {feed.map((item) => item.kind === "expense" ? (
-            <div key={item.key} className="flex min-h-[52px] items-start gap-x-3 px-2 py-2.5 md:min-h-12">
+          {visible.map((item) => item.kind === "expense" ? (
+            <div key={item.key} id={`activity-${item.key}`} className="flex min-h-[52px] scroll-mt-24 items-start gap-x-3 px-2 py-2.5 md:min-h-12">
               <Avatar name={item.expense.paidBy.name} seed={item.expense.paidBy.email} size="balance" />
               {/* #167: Activity is history — titles and subtitles wrap
                   instead of truncating the description and split
@@ -88,7 +102,7 @@ export default async function ActivityPage() {
               </div>
             </div>
           ) : item.kind === "decline" ? (
-            <div key={item.key} className="flex min-h-[52px] items-center gap-x-3 px-2 py-2.5 md:min-h-12">
+            <div key={item.key} id={`activity-${item.key}`} className="flex min-h-[52px] scroll-mt-24 items-center gap-x-3 px-2 py-2.5 md:min-h-12">
               <Avatar name={nameOf.get(item.decline.otherId ?? "")?.name ?? "Former user"} seed={nameOf.get(item.decline.otherId ?? "")?.email} size="balance" />
               <div className="min-w-0 flex-1">
                 <div className="break-words text-base font-medium">
@@ -103,7 +117,7 @@ export default async function ActivityPage() {
               </div>
             </div>
           ) : (
-            <div key={item.key} className="flex min-h-[52px] items-start gap-x-3 px-2 py-2.5 md:min-h-12">
+            <div key={item.key} id={`activity-${item.key}`} className="flex min-h-[52px] scroll-mt-24 items-start gap-x-3 px-2 py-2.5 md:min-h-12">
               <Avatar name={item.settlement.fromUser.name} seed={item.settlement.fromUser.email} size="balance" />
               <div className="min-w-0 flex-1">
                 <div className="break-words text-base font-medium">
@@ -138,6 +152,27 @@ export default async function ActivityPage() {
             </div>
           ))}
         </Card>
+      )}
+      {visible.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-2">
+          <p className="text-sm text-neutral-500" data-activity-footer>
+            {hasOlder
+              ? show >= MAX_SHOW
+                ? `Showing your latest ${visible.length} entries. Older entries exist but aren't shown here.`
+                : `Showing your latest ${visible.length} entries.`
+              : visible.length > PAGE_SIZE || show > PAGE_SIZE
+                ? `Showing all ${visible.length} entries — you've reached the start of your history.`
+                : `Showing all ${visible.length} ${visible.length === 1 ? "entry" : "entries"}.`}
+          </p>
+          {hasOlder && show < MAX_SHOW && (
+            <a
+              href={`/activity?show=${show + PAGE_SIZE}#activity-${boundaryKey}`}
+              className="inline-flex min-h-11 items-center rounded-lg border border-neutral-300 bg-white px-4 text-sm font-semibold text-ink hover:bg-neutral-50 md:min-h-9"
+            >
+              Show older entries
+            </a>
+          )}
+        </div>
       )}
     </div>
   );
