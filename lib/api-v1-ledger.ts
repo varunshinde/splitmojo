@@ -100,6 +100,15 @@ const participantSchema = z.object({
   value: z.number().int().min(0).max(MAX_MINOR_UNITS).optional(),
 });
 
+export const itemCreateSchema = z.object({
+  description: z.string().min(1).max(MAX_DESCRIPTION_LEN),
+  amountCents: z.number().int().min(0).max(MAX_MINOR_UNITS),
+  assignedToUserIds: z.array(idSchema).max(200).optional(),
+});
+
+/** Same ceiling as the web scan flow. */
+const MAX_ITEMS_PER_CREATE = 60;
+
 export const expenseCreateSchema = z.object({
   description: z.string().min(1).max(MAX_DESCRIPTION_LEN),
   amountCents: amountCentsSchema,
@@ -110,6 +119,11 @@ export const expenseCreateSchema = z.object({
   notes: z.string().max(MAX_NOTES_LEN).nullable().optional(),
   mode: splitModeSchema.optional(),
   participants: z.array(participantSchema).min(1).max(200),
+  // Receipt lines reviewed before saving. They are stored with the
+  // expense in one write; with splitByItems they also decide the shares
+  // and `mode` is ignored, whoever paid.
+  items: z.array(itemCreateSchema).max(MAX_ITEMS_PER_CREATE).optional(),
+  splitByItems: z.boolean().optional(),
 });
 
 export const expensePatchSchema = z.object({
@@ -122,12 +136,6 @@ export const expensePatchSchema = z.object({
   paidById: idSchema.optional(),
   mode: splitModeSchema.optional(),
   participants: z.array(participantSchema).min(1).max(200).optional(),
-});
-
-export const itemCreateSchema = z.object({
-  description: z.string().min(1).max(MAX_DESCRIPTION_LEN),
-  amountCents: z.number().int().min(0).max(MAX_MINOR_UNITS),
-  assignedToUserIds: z.array(idSchema).max(200).optional(),
 });
 
 export const settlementCreateSchema = z.object({
@@ -184,6 +192,18 @@ function computeShares(
     return computeSplit(amountCents, mode, payload);
   } catch (e) {
     return fail(400, "expense_invalid", e instanceof Error ? e.message : "Invalid split.");
+  }
+}
+
+function itemShares(
+  totalCents: number,
+  items: { amountInCents: number; assignedToUserIds: string[] }[],
+  participantIds: string[],
+) {
+  try {
+    return itemizedSplits(totalCents, items, participantIds);
+  } catch (e) {
+    return fail(400, "items_exceed_total", e instanceof Error ? e.message : "Items exceed the expense total.");
   }
 }
 
@@ -307,7 +327,22 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
     }
   }
 
-  const splits = computeShares(body.amountCents, body.mode ?? "equal", participants);
+  const participantIds = participants.map((p) => p.userId);
+  const items = (body.items ?? []).map((item) => {
+    assertAmountWithinCap(item.amountCents, currency);
+    // Assignments outside the split are dropped, never charged.
+    const assignedToUserIds = [...new Set(item.assignedToUserIds ?? [])].filter((id) => participantIds.includes(id));
+    return {
+      description: cleanText(() => requireString(item.description, MAX_DESCRIPTION_LEN, "item description")),
+      amountInCents: item.amountCents,
+      assignedToUserIds,
+      assignedToUserId: assignedToUserIds.length === 1 ? assignedToUserIds[0] : null,
+    };
+  });
+  if (body.splitByItems && items.length === 0) fail(400, "no_items", "There are no items to split by.");
+  const splits = body.splitByItems
+    ? itemShares(body.amountCents, items, participantIds)
+    : computeShares(body.amountCents, body.mode ?? "equal", participants);
   const expense = await prisma.expense.create({
     data: {
       groupId,
@@ -319,6 +354,7 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
       date,
       notes,
       splits: { create: splits },
+      items: { create: items },
     },
   });
   await prisma.activity.create({
@@ -565,12 +601,7 @@ export async function applyItemization(me: User, expenseId: string) {
     assignedToUserIds:
       it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
   }));
-  let shares;
-  try {
-    shares = itemizedSplits(expense.amountInCents, items, participantIds);
-  } catch (e) {
-    return fail(400, "items_exceed_total", e instanceof Error ? e.message : "Items exceed the expense total.");
-  }
+  const shares = itemShares(expense.amountInCents, items, participantIds);
   await prisma.$transaction([
     prisma.expenseSplit.deleteMany({ where: { expenseId } }),
     prisma.expenseSplit.createMany({

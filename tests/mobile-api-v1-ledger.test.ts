@@ -479,6 +479,67 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     expect((await removed.json()).deleted).toBe(true);
   }, 60000);
 
+  it("creates an expense with its receipt items in one write", async () => {
+    const post = (body: object) => createExpense(req("/api/v1/expenses", { method: "POST", token: meToken, body }));
+    const base = { description: "Harbor Kitchen", amountCents: 6750, participants: [{ userId: meId }, { userId: friendId }] };
+    const items = [
+      { description: "Salmon", amountCents: 2400, assignedToUserIds: [meId] },
+      { description: "Pasta", amountCents: 1850, assignedToUserIds: [friendId, friendId, strangerId] },
+      { description: "Salad", amountCents: 2000 },
+    ];
+
+    // Items drive the shares; the 500 left over (tax) splits evenly.
+    const created = await post({ ...base, items, splitByItems: true });
+    expect(created.status).toBe(201);
+    const { expense } = await created.json();
+    const owed = Object.fromEntries(expense.participants.map((p: { id: string; amountOwedCents: number }) => [p.id, p.amountOwedCents]));
+    expect(owed).toEqual({ [meId]: 2400 + 1000 + 250, [friendId]: 1850 + 1000 + 250 });
+    expect(expense.items.map((i: { description: string; assignedToUserIds: string[] }) => [i.description, i.assignedToUserIds])).toEqual([
+      ["Salmon", [meId]],
+      ["Pasta", [friendId]],
+      ["Salad", []],
+    ]);
+
+    // Someone else paying does not stop the items deciding the shares.
+    const theirs = await (await post({ ...base, paidById: friendId, items, splitByItems: true })).json();
+    expect(sumShares(theirs.expense)).toBe(6750);
+    expect(theirs.expense.participants.find((p: { id: string }) => p.id === meId).amountOwedCents).toBe(3650);
+
+    // Without splitByItems the lines are kept as notes beside the mode.
+    const noted = await (await post({ ...base, items, mode: "equal" })).json();
+    expect(noted.expense.participants.map((p: { amountOwedCents: number }) => p.amountOwedCents)).toEqual([3375, 3375]);
+    expect(noted.expense.items).toHaveLength(3);
+  });
+
+  it("refuses items that cannot make a split, and saves nothing", async () => {
+    const before = await prisma.expense.count({ where: { paidById: meId } });
+    const post = async (extra: object) => {
+      const res = await createExpense(
+        req("/api/v1/expenses", {
+          method: "POST",
+          token: meToken,
+          body: { description: "Refused", amountCents: 1000, participants: [{ userId: meId }, { userId: friendId }], splitByItems: true, ...extra },
+        }),
+      );
+      return [res.status, (await res.json()).error?.code];
+    };
+    expect(await post({ items: [{ description: "Too much", amountCents: 1001 }] })).toEqual([400, "items_exceed_total"]);
+    expect(await post({ items: [] })).toEqual([400, "no_items"]);
+    expect(await post({ items: [{ description: "Half", amountCents: 10.5 }] })).toEqual([400, "invalid_request"]);
+    expect(await post({ items: Array.from({ length: 61 }, () => ({ description: "x", amountCents: 1 })) })).toEqual([400, "invalid_request"]);
+    expect(await prisma.expense.count({ where: { paidById: meId } })).toBe(before);
+  });
+
+  it("an expense of your own needs nobody else and owes nobody", async () => {
+    const res = await createExpense(
+      req("/api/v1/expenses", { method: "POST", token: meToken, body: { description: "My lunch", amountCents: 1299, participants: [{ userId: meId }] } }),
+    );
+    expect(res.status).toBe(201);
+    const { expense } = await res.json();
+    expect(expense.participants).toMatchObject([{ id: meId, amountOwedCents: 1299 }]);
+    expect(expense.paidBy.id).toBe(meId);
+  });
+
   it("settlement lifecycle: confirm, reject, void dance, wrong party/state", async () => {
     const created = await createSettlementRoute(
       req("/api/v1/settlements", {
