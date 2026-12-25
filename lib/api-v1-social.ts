@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "./db";
 import type { User } from "./auth";
-import { apiError, apiJson, person } from "./api-v1";
+import { apiError, apiJson, paidShape, person } from "./api-v1";
 import { myNet, netBetween, pairwiseNets } from "./balances";
 import { withRunningBalance } from "./balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "./convert";
@@ -256,6 +256,7 @@ export async function friendDetail(me: User, friendId: string, url: URL): Promis
         date: x.createdAt.toISOString(),
         amountCents: x.amountInCents,
         currency: x.currency,
+        ...paidShape(x),
         fromUserId: x.fromUserId,
         toUserId: x.toUserId,
         groupId: x.groupId,
@@ -515,6 +516,7 @@ export async function groupDetail(me: User, groupId: string, url: URL): Promise<
       toName: x.toUser.name,
       amountCents: x.amountInCents,
       currency: x.currency,
+      ...paidShape(x),
       status: x.status,
       countsTowardBalances: x.status === "CONFIRMED" || x.status === "VOID_REQUESTED",
       recordedById: x.recordedById,

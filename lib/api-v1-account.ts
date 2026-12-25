@@ -34,7 +34,7 @@ import { calendarDateInZone, calendarDateKey, validTimeZone, viewerCalendarNow }
 import { searchForUser } from "./search-data";
 import { areFriends } from "./data";
 import { FEEDBACK_CATEGORIES, FEEDBACK_DAILY_LIMIT, FEEDBACK_MAX_CHARS } from "./feedback";
-import { apiError, apiJson, bearerToken, publicProfile, requireBearerUser } from "./api-v1";
+import { apiError, apiJson, bearerToken, paidShape, publicProfile, requireBearerUser } from "./api-v1";
 import { publicUserSelect } from "./data";
 import { normalizePaymentHandle, type PaymentProvider } from "./payment-handoff";
 import { reportAuthFailure } from "./report-error";
@@ -296,6 +296,8 @@ const profilePatchSchema = z
   .object({
     name: z.string().min(1).max(MAX_NAME_LEN).optional(),
     defaultCurrency: z.string().min(3).max(3).optional(),
+    // #126: the "Pay in" choice when settling up. Off by default.
+    liveCurrencyConversion: z.boolean().optional(),
     // #217: own payment handles; null or "" clears, absent = untouched.
     paymentHandles: z
       .object({
@@ -307,17 +309,22 @@ const profilePatchSchema = z
       .optional(),
   })
   .refine(
-    (v) => v.name !== undefined || v.defaultCurrency !== undefined || v.paymentHandles !== undefined,
+    (v) =>
+      v.name !== undefined ||
+      v.defaultCurrency !== undefined ||
+      v.liveCurrencyConversion !== undefined ||
+      v.paymentHandles !== undefined,
   );
 
 export async function patchProfileResponse(request: Request): Promise<Response> {
   const me = await bearerOr401(request.headers);
   if (isResponse(me)) return me;
   const parsed = profilePatchSchema.safeParse(await readJson(request));
-  if (!parsed.success) return invalidBody("name, defaultCurrency and/or paymentHandles");
+  if (!parsed.success) return invalidBody("name, defaultCurrency, liveCurrencyConversion and/or paymentHandles");
   const data: {
     name?: string;
     defaultCurrency?: string;
+    liveCurrencyConversion?: boolean;
     venmoHandle?: string | null;
     cashAppHandle?: string | null;
     paypalHandle?: string | null;
@@ -334,6 +341,9 @@ export async function patchProfileResponse(request: Request): Promise<Response> 
     } catch {
       return apiError(400, "invalid_currency", "Currency must be a 3-letter code.");
     }
+  }
+  if (parsed.data.liveCurrencyConversion !== undefined) {
+    data.liveCurrencyConversion = parsed.data.liveCurrencyConversion;
   }
   if (parsed.data.paymentHandles !== undefined) {
     const fields: [PaymentProvider, "venmoHandle" | "cashAppHandle" | "paypalHandle" | "zelleHandle"][] = [
@@ -609,6 +619,8 @@ export async function activityResponse(request: Request): Promise<Response> {
         voided: e.voidedAt !== null,
         hasReceipt: e.receiptId !== null,
         participants: e.splits.map((s) => personRef(s.user)),
+        // Null when I paid but am not in the split.
+        myShareCents: e.splits.find((s) => s.userId === me.id)?.amountOwedInCents ?? null,
       },
       createdAt: e.createdAt.toISOString(),
       _key: `e-${e.id}`,
@@ -625,6 +637,7 @@ export async function activityResponse(request: Request): Promise<Response> {
         settlementId: s.id,
         amountCents: s.amountInCents,
         currency: s.currency,
+        ...paidShape(s),
         status: s.status,
         recordedById: s.recordedById,
         countsTowardBalance: s.status === "CONFIRMED" || s.status === "VOID_REQUESTED",
