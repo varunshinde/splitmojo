@@ -86,13 +86,14 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   {item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”
                   {item.expense.group && <span className="ml-2 inline-block rounded bg-brand-light px-1.5 py-0.5 align-middle text-xs font-medium text-brand-dark">{item.expense.group.name}</span>}
                 </div>
-                <div className="break-words text-[13px] text-neutral-500">{item.expense.date.toISOString().slice(0, 10)}{item.expense.voidedAt ? " · voided — doesn't count" : ` · split with ${item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")}`}</div>
+                <div className="break-words text-[13px] text-neutral-500">{item.expense.date.toISOString().slice(0, 10)}{item.expense.voidedAt ? " · voided — doesn't count" : ` · split with ${item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")} · ${(() => { const mine = item.expense.splits.find((x) => x.userId === me.id); return mine ? `your share ${formatMoney(mine.amountOwedInCents, item.expense.currency)}` : "not split with you"; })()}`}</div>
               </div>
               {/* Amount stays flush-right in one column (#107); the
                   edit/receipt actions sit under it (#167) instead of
                   on their own line under the subtitle. */}
               <div className="flex shrink-0 flex-col items-end">
                 <span data-activity-amount className={item.expense.voidedAt ? "whitespace-nowrap text-base font-semibold tabular-nums text-neutral-400 line-through" : "whitespace-nowrap text-base font-semibold tabular-nums"}>{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
+                <span data-activity-amount-label className="text-[11px] leading-tight text-neutral-400">expense total</span>
                 {(!item.expense.voidedAt || item.expense.receiptId) && (
                   <div className="-mr-2 flex items-center">
                     {item.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
@@ -148,7 +149,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   )}
                 </div>
               </div>
-              <span data-activity-amount className={item.settlement.status === "VOIDED" ? "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-neutral-400 line-through" : "shrink-0 whitespace-nowrap text-base font-semibold tabular-nums text-neutral-600"}>{formatMoney(item.settlement.amountInCents, item.settlement.currency)}</span>
+              <span className="flex shrink-0 flex-col items-end">
+                <span data-activity-amount className={item.settlement.status === "VOIDED" ? "whitespace-nowrap text-base font-semibold tabular-nums text-neutral-400 line-through" : "whitespace-nowrap text-base font-semibold tabular-nums text-neutral-600"}>{formatMoney(item.settlement.amountInCents, item.settlement.currency)}</span>
+                <span data-activity-amount-label className="text-[11px] leading-tight text-neutral-400">settlement</span>
+              </span>
             </div>
           ))}
         </Card>
