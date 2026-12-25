@@ -8,6 +8,7 @@ import { Avatar } from "@/components/Avatar";
 import { buttonClass, Card } from "@/components/ui/ui";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { LocalDate } from "@/components/LocalDate";
+import { ActivityBoundaryScroll } from "@/components/ActivityBoundaryScroll";
 export const dynamic = "force-dynamic";
 
 // Global activity feed: every expense and settlement the session user is
@@ -66,6 +67,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   return (
     <div className="mx-auto max-w-[60rem] space-y-6">
       <h1 className="text-2xl font-bold">Activity</h1>
+      <ActivityBoundaryScroll />
       {visible.length === 0 ? (
         <div className="flex items-center gap-4 rounded-2xl bg-white px-4 py-4">
           <CoinDisc fraction={null} size={46} ariaLabel="Settled coin: no activity yet." />

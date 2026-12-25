@@ -37,14 +37,13 @@ export function PaymentHandlesForm({ initial }: { initial: Record<PaymentProvide
   // On a failed save, move focus to the first invalid field.
   useEffect(() => {
     if (state.status === "error") {
-      setCleared(new Set());
       formRef.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus();
     }
     if (state.status === "saved") setValues(state.values);
   }, [state]);
 
   return (
-    <form ref={formRef} action={formAction} className="grid gap-3 sm:grid-cols-2" noValidate>
+    <form ref={formRef} action={formAction} onSubmit={() => setCleared(new Set())} className="grid gap-3 sm:grid-cols-2" noValidate>
       {state.status === "error" && (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 sm:col-span-2">
           Nothing was saved. Fix the highlighted {Object.keys(state.errors).length === 1 ? "field" : "fields"} below and save again — your typed values are still here.
