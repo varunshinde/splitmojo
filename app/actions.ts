@@ -20,7 +20,7 @@ import { flashUrl, type FlashCode } from "@/lib/flash";
 import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
-import { normalizePaymentHandle } from "@/lib/payment-handoff";
+import { displayPaymentHandle, PAYMENT_PROVIDER_LABEL, validatePaymentHandles, type PaymentHandlesFormState, type PaymentProvider } from "@/lib/payment-handoff";
 import { expensePeople, notify } from "@/lib/notifications";
 import {
   assertValidUpload, capString, parseAmountCents, parseCurrency, parseDate, parseExactMinor, requireString, safeBackPath, tryParseAmountCents,
@@ -1474,27 +1474,52 @@ export async function updateProfileForm(formData: FormData) {
 }
 
 /**
- * #217: save the session user's own payment-app handles. Separate
- * from the profile form so a bad handle never blocks name/currency,
- * and all-or-nothing: one invalid handle saves none of them. Blank
- * clears that handle. Identity is the session user only — handles
- * can never be set for someone else.
+ * #217/#277: save the session user's own payment-app handles.
+ * Action-state instead of redirect-flash: every invalid field gets
+ * its own inline error, typed values stay in the form (never in a
+ * URL), and success confirms in-card with the exact stored forms.
+ * All-or-nothing: one invalid handle saves none of them. Blank
+ * clears that handle. Identity is the session user only.
  */
-export async function updatePaymentHandlesForm(formData: FormData) {
+export async function updatePaymentHandlesAction(
+  _prev: PaymentHandlesFormState,
+  formData: FormData,
+): Promise<PaymentHandlesFormState> {
   const me = await requireUser();
-  const venmoHandle = normalizePaymentHandle("venmo", String(formData.get("venmoHandle") ?? ""));
-  const cashAppHandle = normalizePaymentHandle("cashApp", String(formData.get("cashAppHandle") ?? ""));
-  const paypalHandle = normalizePaymentHandle("paypal", String(formData.get("paypalHandle") ?? ""));
-  const zelleHandle = normalizePaymentHandle("zelle", String(formData.get("zelleHandle") ?? ""));
-  if (venmoHandle === undefined || cashAppHandle === undefined || paypalHandle === undefined || zelleHandle === undefined) {
-    redirect(flashUrl("/settings", "error", "payment_handle_invalid"));
+  const values: Record<PaymentProvider, string> = {
+    venmo: String(formData.get("venmoHandle") ?? ""),
+    cashApp: String(formData.get("cashAppHandle") ?? ""),
+    paypal: String(formData.get("paypalHandle") ?? ""),
+    zelle: String(formData.get("zelleHandle") ?? ""),
+  };
+  const { normalized, errors } = validatePaymentHandles(values);
+  if (Object.keys(errors).length > 0) {
+    return { status: "error", values, errors, saved: [] };
   }
   await prisma.user.update({
     where: { id: me.id },
-    data: { venmoHandle, cashAppHandle, paypalHandle, zelleHandle },
+    data: {
+      venmoHandle: normalized.venmo,
+      cashAppHandle: normalized.cashApp,
+      paypalHandle: normalized.paypal,
+      zelleHandle: normalized.zelle,
+    },
   });
   revalidatePath("/settings");
-  redirect(flashUrl("/settings", "notice", "payment_handles_updated"));
+  const providers: PaymentProvider[] = ["venmo", "cashApp", "paypal", "zelle"];
+  return {
+    status: "saved",
+    values: {
+      venmo: normalized.venmo ?? "",
+      cashApp: normalized.cashApp ?? "",
+      paypal: normalized.paypal ?? "",
+      zelle: normalized.zelle ?? "",
+    },
+    errors: {},
+    saved: providers
+      .filter((provider) => normalized[provider])
+      .map((provider) => `${PAYMENT_PROVIDER_LABEL[provider]} ${displayPaymentHandle(provider, normalized[provider]!)}`),
+  };
 }
 
 /** Full JSON export of the SESSION user's data. */

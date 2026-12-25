@@ -174,3 +174,41 @@ export function paymentHandoffOptions(args: {
   }
   return options;
 }
+
+/** Expected-shape copy per provider, shared by inline errors + hints (#277). */
+export const PAYMENT_HANDLE_HINT: Record<PaymentProvider, string> = {
+  venmo: "Venmo usernames are 3-30 letters, digits, hyphens, or underscores, with no spaces.",
+  cashApp: "Cash App $Cashtags are 1-20 letters, digits, or underscores and include a letter, with no spaces.",
+  paypal: "PayPal.me names are letters and digits only, with no spaces.",
+  zelle: "Enter a valid email address or a 10-digit US phone number.",
+};
+
+export interface PaymentHandlesFormState {
+  status: "idle" | "error" | "saved";
+  /** Raw values as typed, echoed back so an error never loses input. */
+  values: Record<PaymentProvider, string>;
+  errors: Partial<Record<PaymentProvider, string>>;
+  /** Display forms actually stored, on success. */
+  saved: string[];
+}
+
+/** Validate all four fields at once (#277): every invalid field gets
+ *  its own message; saving stays all-or-nothing. */
+export function validatePaymentHandles(raw: Record<PaymentProvider, string>): {
+  normalized: Record<PaymentProvider, string | null>;
+  errors: Partial<Record<PaymentProvider, string>>;
+} {
+  const providers: PaymentProvider[] = ["venmo", "cashApp", "paypal", "zelle"];
+  const normalized = {} as Record<PaymentProvider, string | null>;
+  const errors: Partial<Record<PaymentProvider, string>> = {};
+  for (const provider of providers) {
+    const value = normalizePaymentHandle(provider, raw[provider]);
+    if (value === undefined) {
+      errors[provider] = `${PAYMENT_PROVIDER_LABEL[provider]} handle doesn't look right. ${PAYMENT_HANDLE_HINT[provider]}`;
+      normalized[provider] = null;
+    } else {
+      normalized[provider] = value;
+    }
+  }
+  return { normalized, errors };
+}
