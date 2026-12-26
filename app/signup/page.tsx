@@ -38,7 +38,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
       </ol>
 
       <p className="mt-8 text-center text-sm text-neutral-500">
-        Already have an account? <Link href="/login" className="font-semibold text-brand hover:underline">Log in</Link>
+        Already have an account? <Link href="/login" className="inline-flex min-h-11 items-center md:min-h-0 font-semibold text-brand hover:underline">Log in</Link>
       </p>
     </AuthShell>
   );

@@ -23,9 +23,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div><Label htmlFor="password">Password</Label><Input id="password" name="password" type="password" required autoComplete="current-password" className="py-2.5" /></div>
         <SubmitButton pendingLabel="Signing in…" className="w-full py-3 text-base">Log in</SubmitButton>
       </form>
-      <div className="mt-4 flex items-center justify-between text-sm">
-        <Link href="/forgot-password" className="font-medium text-brand hover:underline">Forgot password?</Link>
-        <span className="text-neutral-500">New here? <Link href="/signup" className="font-semibold text-brand hover:underline">Sign up free</Link></span>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 text-sm">
+        <Link href="/forgot-password" className="inline-flex min-h-11 items-center md:min-h-0 font-medium text-brand hover:underline">Forgot password?</Link>
+        <span className="inline-flex items-center gap-1 text-neutral-500">New here? <Link href="/signup" className="inline-flex min-h-11 items-center md:min-h-0 font-semibold text-brand hover:underline">Sign up free</Link></span>
       </div>
 
       <div className="mt-8 border-t border-neutral-100 pt-6">

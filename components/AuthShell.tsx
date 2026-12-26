@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { LogoMark } from "@/components/LogoMark";
+import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 
 /* Shared shell for the logged-out auth pages (login, signup): a two-panel
    card that carries the landing page's brand into the auth flow. Left is a
@@ -20,7 +21,7 @@ function Check({ className = "h-5 w-5 text-brand" }: { className?: string }) {
 const BULLETS = [
   "Free forever — no ads, no paywall on the basics",
   "Simplified settle-up: a web of IOUs becomes a couple of payments",
-  "Receipts, charts, and 100+ currencies built in",
+  `Receipts, charts, and ${SUPPORTED_CURRENCIES.length} currencies built in`,
 ];
 
 function BrandPanel() {
