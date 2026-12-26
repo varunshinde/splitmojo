@@ -419,6 +419,13 @@ keep using the pooled `DATABASE_URL`. Schema changes ship as versioned Prisma mi
 `prisma/migrations/` (baseline: `20261205174500_baseline`); nobody applies
 DDL to production by hand.
 
+**Deployments:** Vercel builds only the `main` (production) and
+`staging` branches. The `ignoreCommand` in `vercel.json` skips the
+build for every other branch, so pull-request previews do not pile up
+stored deployments; CI on the pull request is the pre-merge gate, and
+`staging` remains the pre-production environment. Manual/CLI deploys
+(no git branch) still build.
+
 **Migration deploy gate:** a pull request that contains a Prisma
 migration must not merge until the production migration has been
 applied (via `prisma migrate deploy` against production) before or at
