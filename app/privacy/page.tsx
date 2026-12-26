@@ -26,7 +26,7 @@ export default function PrivacyPage() {
     <div className="min-h-screen bg-app">
       <div className="mx-auto max-w-3xl px-5 py-10">
         <header className="mb-8 flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-3">
+          <Link href="/" className="flex min-h-11 items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <LogoMark className="h-10 w-10 text-app" />
             <span className="text-xl font-bold text-neutral-900">
@@ -55,7 +55,7 @@ export default function PrivacyPage() {
                 href="https://github.com/varunshinde/splitmojo"
                 target="_blank"
                 rel="noreferrer"
-                className="text-brand underline"
+                className="inline-block py-[13px] -my-[13px] md:my-0 md:py-0 text-brand underline"
               >
                 github.com/varunshinde/splitmojo
               </a>{" "}
@@ -215,14 +215,14 @@ export default function PrivacyPage() {
         <footer className="mt-12 flex flex-col items-center justify-between gap-2 border-t border-neutral-200 pt-5 text-sm text-neutral-500 sm:flex-row">
           <span>SplitMojo — split expenses, stay friends.</span>
           <span className="flex gap-4">
-            <Link href="/" className="hover:text-brand">
+            <Link href="/" className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand md:min-h-0 md:min-w-0">
               Home
             </Link>
             <a
               href="https://github.com/varunshinde/splitmojo"
               target="_blank"
               rel="noreferrer"
-              className="hover:text-brand"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand md:min-h-0 md:min-w-0"
             >
               GitHub
             </a>

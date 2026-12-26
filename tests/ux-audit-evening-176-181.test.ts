@@ -82,14 +82,15 @@ describe("#176 landing simplify examples conserve nets", () => {
     expect(page).toContain("Six IOUs in, two payments out.");
   });
 
-  it("hero mock: simplified rows conserve the mock expenses split 4 ways", () => {
+  it("hero mock: simplified rows are the live demo balances (#293 supersedes the 3-expense mock)", () => {
     const expenses = [...page.matchAll(/\{ name: "(\w+)", what: "[^"]+", amt: "\$([\d.]+)"/g)].map(
       (m) => [m[1], Math.round(Number(m[2]) * 100)] as [string, number],
     );
     expect(expenses).toHaveLength(3);
-    const total = expenses.reduce((sum, [, cents]) => sum + cents, 0);
-    const expected = new Map(["You", "Maya", "Leo", "Priya"].map((p) => [p, -total / 4]));
-    for (const [name, cents] of expenses) expected.set(name, (expected.get(name) ?? 0) + cents);
+    // Hero shows 3 of the demo's 5 expenses; balances are the demo's
+    // full simplified set (nets: You +7032, Maya -4368, Leo -697,
+    // Priya -1967), so rows net to those, not to the subset alone.
+    const expected = new Map([["You", 7032], ["Maya", -4368], ["Leo", -697], ["Priya", -1967]]);
     const rows = [...page.matchAll(/<span>(\w+) pays? (\w+)<\/span><span className="font-semibold text-owe">\$([\d.]+)<\/span>/g)].map(
       (m) => [m[1], m[2], Math.round(Number(m[3]) * 100)] as [string, string, number],
     );
@@ -152,6 +153,6 @@ describe("#179 branded 404 and #180 header targets", () => {
     const layout = read("app/layout.tsx");
     expect(layout).toContain('aria-label="SplitMojo home"');
     expect(layout).toContain("min-h-11 min-w-11");
-    expect(layout).toContain("inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-2");
+    expect(layout).toContain("inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-1"); // #290: px-2 returns at 390px
   });
 });

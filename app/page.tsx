@@ -5,6 +5,7 @@ import { Avatar } from "@/components/Avatar";
 import { LogoMark } from "@/components/LogoMark";
 import { DemoPlayground } from "@/components/DemoPlayground";
 import { buttonClass, Card } from "@/components/ui/ui";
+import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,7 @@ const FEATURES: Array<{ icon: string; title: string; body: string }> = [
   { icon: ICONS.scale, title: "Balances at a glance", body: "Every group keeps a running ledger. See who owes whom, how much, and why — no spreadsheet archaeology." },
   { icon: ICONS.layers, title: "Simplified settle-up", body: "SplitMojo collapses a web of IOUs into the fewest possible payments, so the group squares up in a couple of transfers." },
   { icon: ICONS.receipt, title: "Receipt scanning built in", body: "Snap the bill and free on-device OCR reads the line items for you — assign each line to whoever had it, and the receipt stays attached as proof. The photo never leaves your browser for scanning." },
-  { icon: ICONS.globe, title: "100+ currencies", body: "Log expenses in the currency you spent, convert at tracked rates, and settle in the currency you call home." },
+  { icon: ICONS.globe, title: `${SUPPORTED_CURRENCIES.length} currencies`, body: "Log expenses in the currency you spent, convert at tracked rates, and settle in the currency you call home." },
   { icon: ICONS.chart, title: "Charts & totals", body: "Monthly spending, per-person totals, and category breakdowns show where the group's money actually went." },
   { icon: ICONS.search, title: "Search & activity", body: "A full activity feed and fast search across every expense, comment, and settlement — nothing gets lost." },
   { icon: ICONS.download, title: "Your data, exportable", body: "Download your complete ledger any time. No lock-in, no hostage data, no ads — ever." },
@@ -64,15 +65,15 @@ function HeroMock() {
         <div className="mb-3 flex items-center justify-between">
           <div>
             <div className="font-bold">Lisbon long weekend</div>
-            <div className="text-xs text-neutral-500">4 friends · 3 expenses</div>
+            <div className="text-xs text-neutral-500">4 friends · 3 of 5 expenses</div>
           </div>
           <span className="rounded-full bg-brand-light px-2.5 py-1 text-xs font-semibold text-brand-dark">Group</span>
         </div>
         <div className="space-y-2.5 text-sm">
           {[
             { name: "Maya", what: "Seafood dinner", amt: "$96.00", note: "split 4 ways" },
+            { name: "You", what: "Airbnb — night 1", amt: "$210.00", note: "split 4 ways" },
             { name: "Leo", what: "Tram passes", amt: "$38.40", note: "split 4 ways" },
-            { name: "Priya", what: "Airbnb — night 2", amt: "$210.00", note: "split 4 ways" },
           ].map((r) => (
             <div key={r.what} className="flex items-center gap-3 rounded-lg bg-app px-3 py-2">
               <Avatar name={r.name} seed={r.name} />
@@ -87,18 +88,18 @@ function HeroMock() {
         <div className="mt-4 border-t border-neutral-100 pt-3">
           <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-400">Simplified balances</div>
           <div className="space-y-1.5 text-sm">
-            <div className="flex items-center justify-between"><span>You pay Priya</span><span className="font-semibold text-owe">$86.10</span></div>
-            <div className="flex items-center justify-between"><span>Leo pays Priya</span><span className="font-semibold text-owe">$47.70</span></div>
-            <div className="flex items-center justify-between"><span>Priya pays Maya</span><span className="font-semibold text-owe">$9.90</span></div>
+            <div className="flex items-center justify-between"><span>Maya pays You</span><span className="font-semibold text-owe">$43.68</span></div>
+            <div className="flex items-center justify-between"><span>Priya pays You</span><span className="font-semibold text-owe">$19.67</span></div>
+            <div className="flex items-center justify-between"><span>Leo pays You</span><span className="font-semibold text-owe">$6.97</span></div>
           </div>
           <div className="mt-3 rounded-lg bg-brand py-2 text-center text-sm font-semibold text-onbrand">Settle up — 3 payments and everyone&apos;s even</div>
         </div>
       </Card>
-      <div className="absolute -right-3 top-16 hidden rotate-3 rounded-xl border border-neutral-200 bg-white px-3 py-2 shadow-lg sm:block">
+      <div className="pointer-events-none absolute -top-10 right-4 hidden rotate-3 rounded-xl border border-neutral-200 bg-white px-3 py-2 shadow-lg sm:block">
         <div className="text-xs text-neutral-500">Receipt attached</div>
         <div className="text-sm font-semibold">tasca-do-chico.pdf</div>
       </div>
-      <div className="absolute -left-4 bottom-14 hidden -rotate-2 items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 shadow-lg sm:flex">
+      <div className="pointer-events-none absolute -bottom-8 left-4 hidden -rotate-2 items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 shadow-lg sm:flex">
         <Check className="h-4 w-4 text-brand" />
         <div className="text-sm font-semibold">Maya confirmed your payment</div>
       </div>
@@ -144,7 +145,7 @@ export default async function Home() {
         </p>
         <DemoPlayground />
         <p className="mt-6 text-center text-sm text-neutral-600">
-          Like what you see? <Link href="/signup" className="font-semibold text-brand hover:underline">Create your free account</Link> and
+          Like what you see? <Link href="/signup" className="inline-block py-[13px] -my-[13px] md:my-0 md:py-0 font-semibold text-brand hover:underline">Create your free account</Link> and
           your real groups work exactly like this — plus receipts, currencies, and history that sticks around.
         </p>
       </section>
@@ -236,10 +237,10 @@ export default async function Home() {
         <footer className="flex flex-col items-center justify-between gap-2 pb-2 text-sm text-neutral-500 sm:flex-row">
           <span>SplitMojo — split expenses, stay friends.</span>
           <span className="flex gap-4">
-            <Link href="/login" className="hover:text-brand">Log in</Link>
-            <Link href="/signup" className="hover:text-brand">Sign up</Link>
-            <Link href="/privacy" className="hover:text-brand">Privacy</Link>
-            <a href="https://github.com/varunshinde/splitmojo" target="_blank" rel="noreferrer" className="hover:text-brand">GitHub</a>
+            <Link href="/login" className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand md:min-h-0 md:min-w-0">Log in</Link>
+            <Link href="/signup" className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand md:min-h-0 md:min-w-0">Sign up</Link>
+            <Link href="/privacy" className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand md:min-h-0 md:min-w-0">Privacy</Link>
+            <a href="https://github.com/varunshinde/splitmojo" target="_blank" rel="noreferrer" className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand md:min-h-0 md:min-w-0">GitHub</a>
           </span>
         </footer>
       </section>

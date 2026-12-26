@@ -19,7 +19,7 @@ export default async function ForgotPasswordPage({ searchParams }: { searchParam
           <SubmitButton pendingLabel="Sending reset link…" className="w-full py-2.5">Send reset link</SubmitButton>
         </form>
         <p className="mt-4 text-center text-sm text-neutral-500">
-          Remembered it? <Link href="/login" className="font-semibold text-brand hover:underline">Log in</Link>
+          Remembered it? <Link href="/login" className="inline-flex min-h-11 items-center md:min-h-0 font-semibold text-brand hover:underline">Log in</Link>
         </p>
       </Card>
     </div>

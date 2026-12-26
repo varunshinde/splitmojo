@@ -31,7 +31,7 @@ export default async function VerifyEmailPage({
           <p className="mb-4 text-sm text-neutral-500">
             The setup link is invalid, expired, or already used. You can request a fresh one from the login page.
           </p>
-          <Link href="/login" className="font-semibold text-brand hover:underline">Go to log in</Link>
+          <Link href="/login" className="inline-flex min-h-11 items-center md:min-h-0 font-semibold text-brand hover:underline">Go to log in</Link>
         </Card>
       </div>
     );
@@ -60,7 +60,7 @@ export default async function VerifyEmailPage({
           </form>
           <p className="mt-3 text-xs text-neutral-400">Logging out only ends this browser session — the link stays valid and will open the setup form next.</p>
           <p className="mt-4 text-sm">
-            <Link href="/dashboard" className="font-semibold text-brand hover:underline">Stay signed in — go to your dashboard</Link>
+            <Link href="/dashboard" className="inline-flex min-h-11 items-center md:min-h-0 font-semibold text-brand hover:underline">Stay signed in — go to your dashboard</Link>
           </p>
         </Card>
       </div>

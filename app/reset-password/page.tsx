@@ -29,7 +29,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
             <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {flashText(sp.error, "error") ?? "That reset link is invalid or has expired."}
             </div>
-            <p className="text-sm text-neutral-500">Request a fresh one from the <Link href="/forgot-password" className="font-semibold text-brand hover:underline">forgot password</Link> page.</p>
+            <p className="text-sm text-neutral-500">Request a fresh one from the <Link href="/forgot-password" className="inline-block py-[13px] -my-[13px] md:my-0 md:py-0 font-semibold text-brand hover:underline">forgot password</Link> page.</p>
           </>
         ) : (
           <>
