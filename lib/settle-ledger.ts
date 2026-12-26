@@ -52,6 +52,10 @@ export async function loadPairLedger(meId: string, otherId: string) {
         AND: { members: { some: { userId: otherId, status: "MEMBER" } } },
       },
       include: { expenses: { include: { splits: true } }, settlements: true },
+      // Scope rows follow this order on the settle screen and in the
+      // mobile API; without an orderBy Postgres may return the groups
+      // in any order (CI run 277 flipped two rows and failed #288).
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
     prisma.expense.findMany({ where: { groupId: null, OR: between }, include: { splits: true } }),
     prisma.settlement.findMany({ where: { groupId: null, OR: paidBetween } }),
