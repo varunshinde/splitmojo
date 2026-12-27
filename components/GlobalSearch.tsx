@@ -39,6 +39,10 @@ type Item = {
   avatarSeed?: string;
   badge?: string;
   amount?: string;
+  /** Literal caption under the amount (#257): "your share" / "total". */
+  amountCaption?: string;
+  /** Second, muted amount line, e.g. "USD 40.00 total" (#257). */
+  subAmount?: string;
   /** Expense rows: 36px icon tile + voided amount treatment (#122). */
   tile?: boolean;
   voided?: boolean;
@@ -135,7 +139,20 @@ export function GlobalSearch() {
         // name and receipt marker are the tail that may clip.
         sublabel: `${e.voided ? "Voided · " : ""}paid by ${e.paidByMe ? "you" : e.paidByName} · ${e.date} · ${e.groupName ?? "Friend expense"}${e.hasReceipt ? " · receipt attached" : ""}`,
         href: `/expenses/${e.id}/edit`,
-        amount: formatMoney(e.amountInCents, e.currency),
+        // #257: never a bare total. Your exact share leads, labeled,
+        // with the labeled total beneath; paid-but-not-in-split shows
+        // only the labeled total. Ink/neutral: not a balance direction.
+        amount: formatMoney(e.myShareInCents ?? e.amountInCents, e.currency),
+        amountCaption:
+          e.myShareInCents === null
+            ? "total"
+            : e.myShareInCents === e.amountInCents
+              ? "your share · total"
+              : "your share",
+        subAmount:
+          e.myShareInCents !== null && e.myShareInCents !== e.amountInCents
+            ? `${formatMoney(e.amountInCents, e.currency)} total`
+            : undefined,
         tile: true,
         voided: e.voided,
       })),
@@ -526,14 +543,33 @@ export function GlobalSearch() {
                               // the description keeps readable width
                               // (#122). Voided gets the house neutral
                               // line-through. Ink, never teal/orange: a
-                              // total is not a balance direction.
-                              <span
-                                className={clsx(
-                                  "shrink-0 text-sm font-semibold tabular-nums sm:text-base",
-                                  item.voided ? "text-neutral-400 line-through" : "text-ink",
+                              // share/total is not a balance direction.
+                              // Caption + total line label the figure
+                              // (#257) so it reconciles at a glance.
+                              <span className="shrink-0 text-right">
+                                <span
+                                  className={clsx(
+                                    "block text-sm font-semibold tabular-nums sm:text-base",
+                                    item.voided ? "text-neutral-400 line-through" : "text-ink",
+                                  )}
+                                >
+                                  {item.amount}
+                                </span>
+                                {item.amountCaption && (
+                                  <span className="block text-[11px] leading-tight text-neutral-500">
+                                    {item.amountCaption}
+                                  </span>
                                 )}
-                              >
-                                {item.amount}
+                                {item.subAmount && (
+                                  <span
+                                    className={clsx(
+                                      "block text-[11px] leading-tight tabular-nums text-neutral-400",
+                                      item.voided && "line-through",
+                                    )}
+                                  >
+                                    {item.subAmount}
+                                  </span>
+                                )}
                               </span>
                             )}
                           </li>

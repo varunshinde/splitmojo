@@ -24,6 +24,10 @@ export interface SearchExpense {
   id: string;
   description: string;
   amountInCents: number;
+  /** The signed-in user's exact split-row share (#257), or null when
+   *  they paid but are not in the split. Never inferred from the
+   *  total or headcount, so uneven splits stay exact. */
+  myShareInCents: number | null;
   currency: string;
   /** ISO date (YYYY-MM-DD). */
   date: string;
