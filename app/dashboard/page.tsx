@@ -275,9 +275,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                 })}
               </div>
               {queueTotal > queue.length && (
-                <p className="border-t border-neutral-100 px-2 pb-1 pt-3 text-[13px] text-neutral-500">
-                  Showing {queue.length} of {queueTotal} — the rest are in Balances below.
-                </p>
+                /* #297: Balances aggregates per person, so omitted
+                   scopes have no settle row there, and on desktop it
+                   is not "below" either. The settle chooser lists
+                   every scope with its own row — link there. */
+                <Link href="/settle" className="flex min-h-11 items-center border-t border-neutral-100 px-2 text-[13px] font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                  Showing {queue.length} of {queueTotal} — see all {queueTotal} balances to settle
+                </Link>
               )}
             </section>
           )}
