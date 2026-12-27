@@ -55,6 +55,30 @@ describe("categoryCoinParts (#112)", () => {
     expect(parts.every((part) => !part.isOther)).toBe(true);
   });
 
+  it("carries the per-category percent through instead of re-allocating over parts (#245)", () => {
+    // Full allocation gives Travel 25%; re-allocating over the grouped
+    // parts (top 3 + Other) gave it 26%, so legend and story card
+    // disagreed for the same amount. Parts must quote the category
+    // percent, Other sums its constituents, total stays 100.
+    const rows: [string, number, number][] = [
+      ["Transport", 62500, 32],
+      ["Travel", 49210, 25],
+      ["Entertainment", 32625, 17],
+      ["Groceries", 10000, 5],
+      ["Utilities", 9000, 5],
+      ["Health", 7000, 4],
+      ["Home", 6000, 3],
+      ["Pets", 5000, 3],
+      ["Gifts", 5233, 3],
+      ["Fees", 3000, 2],
+      ["Fun", 3000, 1],
+    ];
+    const parts = categoryCoinParts(rows.map(([name, cents, percent]) => ({ name, cents, percent })));
+    expect(parts.find((part) => part.label === "Travel")?.percent).toBe(25);
+    expect(parts.find((part) => part.isOther)?.percent).toBe(5 + 5 + 4 + 3 + 3 + 3 + 2 + 1);
+    expect(parts.reduce((sum, part) => sum + part.percent, 0)).toBe(100);
+  });
+
   it("puts a named category before Other on an exact tie", () => {
     const parts = categoryCoinParts(
       ranked([["A", 500], ["B", 400], ["C", 300], ["D", 150], ["E", 150]]),

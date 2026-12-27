@@ -127,7 +127,8 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   // streamed content in a hidden <div id="S:0"> beside the shown copy, and
   // getByText matches both. (getByRole already skips hidden elements.)
   await expect(pageB.getByText(state.groupName).filter({ visible: true })).toBeVisible();
-  await pageB.getByRole("button", { name: "Accept", exact: true }).click();
+  // #298: the accessible name says which invitation this Accept targets.
+  await pageB.getByRole("button", { name: `Accept group invitation to ${state.groupName}` }).click();
   // The accept action redirects B to the group page. Wait for that
   // redirect instead of navigating manually — an early goto can race
   // the action and render the page while B is still only invited.
@@ -223,6 +224,22 @@ test("global search overlay: pill and Cmd+K find the group, Enter opens it", asy
   await expect(input).toBeVisible();
   await input.press("Escape");
   await expect(input).toHaveCount(0);
+
+  // #255: with a recent search saved, empty query still offers the
+  // suggested actions below the recents.
+  await page.getByRole("button", { name: "Search friends, groups, and expenses" }).click();
+  await expect(page.getByText("Recent searches")).toBeVisible();
+  await expect(page.getByRole("option", { name: /Add expense/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Scan receipt/ })).toBeVisible();
+
+  // #257/#259: the expense row says it edits, and labels your share
+  // over the total (USD 60 split equally with B).
+  await input.fill(state.expenseDesc);
+  await expect(
+    page.getByRole("option", { name: new RegExp(`Edit expense ${state.expenseDesc}, your share USD 30\\.00, total USD 60\\.00`) }),
+  ).toBeVisible();
+  await expect(page.getByText("your share", { exact: true })).toBeVisible();
+  await input.press("Escape");
 
   await context.close();
 });

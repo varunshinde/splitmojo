@@ -221,6 +221,10 @@ export interface CategoryCoinPart {
   id: string;
   label: string;
   cents: number;
+  /** Whole percent from the per-category allocation (#245): named
+   *  parts carry their category's percent, Other sums its
+   *  constituents, so legend/donut/story quote one figure. */
+  percent: number;
   isOther: boolean;
   /** How many categories the Other aggregate combines (0 for named). */
   otherCount: number;
@@ -237,23 +241,35 @@ export interface CategoryCoinPart {
  */
 export function categoryCoinParts(categories: RankedAmount[], maxSlices = 4): CategoryCoinPart[] {
   const positive = categories.filter((category) => category.cents > 0);
-  if (positive.length <= maxSlices) {
-    return positive.map((category) => ({
+  // #245: percents are allocated once across every category. Carry
+  // them through instead of re-allocating across grouped parts —
+  // merging the tail changes remainder competition and a named
+  // category could quote one percent in the legend and another in
+  // the story card. Callers that pass no allocation (percents not
+  // summing to 100) get one computed here over the full set.
+  const allocated = positive.reduce((sum, category) => sum + category.percent, 0) === 100
+    ? positive.map((category) => category.percent)
+    : largestRemainderPercents(positive.map((category) => category.cents));
+  const withPercent = positive.map((category, index) => ({ ...category, percent: allocated[index] }));
+  if (withPercent.length <= maxSlices) {
+    return withPercent.map((category) => ({
       id: category.name,
       label: category.name,
       cents: category.cents,
+      percent: category.percent,
       isOther: false,
       otherCount: 0,
       constituents: [category.name],
     }));
   }
-  const head = positive.slice(0, maxSlices - 1);
-  const tail = positive.slice(maxSlices - 1);
+  const head = withPercent.slice(0, maxSlices - 1);
+  const tail = withPercent.slice(maxSlices - 1);
   const parts: CategoryCoinPart[] = [
     ...head.map((category) => ({
       id: category.name,
       label: category.name,
       cents: category.cents,
+      percent: category.percent,
       isOther: false,
       otherCount: 0,
       constituents: [category.name],
@@ -262,6 +278,7 @@ export function categoryCoinParts(categories: RankedAmount[], maxSlices = 4): Ca
       id: "__other__",
       label: `Other (${tail.length} categories)`,
       cents: tail.reduce((sum, category) => sum + category.cents, 0),
+      percent: tail.reduce((sum, category) => sum + category.percent, 0),
       isOther: true,
       otherCount: tail.length,
       constituents: tail.map((category) => category.name),

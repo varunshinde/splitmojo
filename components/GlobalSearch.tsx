@@ -39,9 +39,17 @@ type Item = {
   avatarSeed?: string;
   badge?: string;
   amount?: string;
+  /** Literal caption under the amount (#257): "your share" / "total". */
+  amountCaption?: string;
+  /** Second, muted amount line, e.g. "USD 40.00 total" (#257). */
+  subAmount?: string;
   /** Expense rows: 36px icon tile + voided amount treatment (#122). */
   tile?: boolean;
   voided?: boolean;
+  /** Expense rows open the edit form (#259): pencil tile + label. */
+  edit?: boolean;
+  /** Full accessible name when the row action needs stating (#259). */
+  ariaLabel?: string;
 };
 
 const LISTBOX_ID = "global-search-listbox";
@@ -59,6 +67,23 @@ function SearchIcon({ className = "h-5 w-5" }: { className?: string }) {
     >
       <circle cx="11" cy="11" r="7" />
       <path d="m20 20-3.8-3.8" />
+    </svg>
+  );
+}
+
+function PencilIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
     </svg>
   );
 }
@@ -93,15 +118,21 @@ export function GlobalSearch() {
 
   const items = useMemo<Item[]>(() => {
     if (!searching) {
-      if (recents.length > 0) {
-        return recents.map((r) => ({
-          key: `recent-${r}`,
-          section: "Recent searches",
-          label: r,
-          href: `__recent__:${r}`,
-        }));
+      const recentItems = recents.map((r) => ({
+        key: `recent-${r}`,
+        section: "Recent searches",
+        label: r,
+        href: `__recent__:${r}`,
+      }));
+      // #255: recents sit above the suggested actions, never replace
+      // them — Add expense/Scan stay one tap away after first use.
+      // One flat items list keeps keyboard selection and
+      // aria-activedescendant in the same model. The 1-character
+      // keep-typing state keeps its previous shape.
+      if (trimmed.length === 1) {
+        return recents.length > 0 ? recentItems : SUGGESTED_ACTIONS.map(actionItem);
       }
-      return SUGGESTED_ACTIONS.map(actionItem);
+      return [...recentItems, ...SUGGESTED_ACTIONS.map(actionItem)];
     }
     if (!results) return [];
     return [
@@ -133,15 +164,34 @@ export function GlobalSearch() {
         // Front-load the decision-relevant fields (#122): voided and
         // paid-by can never be truncated away on a phone; the group
         // name and receipt marker are the tail that may clip.
-        sublabel: `${e.voided ? "Voided · " : ""}paid by ${e.paidByMe ? "you" : e.paidByName} · ${e.date} · ${e.groupName ?? "Friend expense"}${e.hasReceipt ? " · receipt attached" : ""}`,
+        // #259: tapping opens the edit form — say so up front.
+        // Voided rows land on the voided notice, never the form.
+        sublabel: `${e.voided ? "Voided · " : "Edit · "}paid by ${e.paidByMe ? "you" : e.paidByName} · ${e.date} · ${e.groupName ?? "Friend expense"}${e.hasReceipt ? " · receipt attached" : ""}`,
+        ariaLabel: e.voided
+          ? `Voided expense ${e.description}, total ${formatMoney(e.amountInCents, e.currency)}`
+          : `Edit expense ${e.description}${e.myShareInCents !== null ? `, your share ${formatMoney(e.myShareInCents, e.currency)}` : ""}, total ${formatMoney(e.amountInCents, e.currency)}`,
+        edit: !e.voided,
         href: `/expenses/${e.id}/edit`,
-        amount: formatMoney(e.amountInCents, e.currency),
+        // #257: never a bare total. Your exact share leads, labeled,
+        // with the labeled total beneath; paid-but-not-in-split shows
+        // only the labeled total. Ink/neutral: not a balance direction.
+        amount: formatMoney(e.myShareInCents ?? e.amountInCents, e.currency),
+        amountCaption:
+          e.myShareInCents === null
+            ? "total"
+            : e.myShareInCents === e.amountInCents
+              ? "your share · total"
+              : "your share",
+        subAmount:
+          e.myShareInCents !== null && e.myShareInCents !== e.amountInCents
+            ? `${formatMoney(e.amountInCents, e.currency)} total`
+            : undefined,
         tile: true,
         voided: e.voided,
       })),
       ...results.actions.map(actionItem),
     ];
-  }, [searching, recents, results]);
+  }, [searching, trimmed, recents, results]);
 
   const sections = useMemo(() => {
     const out: { label: string; items: { item: Item; index: number }[] }[] = [];
@@ -317,6 +367,7 @@ export function GlobalSearch() {
   const clearRecents = () => {
     window.localStorage.removeItem(RECENT_SEARCHES_KEY);
     setRecents([]);
+    setActiveIndex(0);
     inputRef.current?.focus();
   };
 
@@ -479,6 +530,7 @@ export function GlobalSearch() {
                             key={item.key}
                             id={`${LISTBOX_ID}-option-${index}`}
                             role="option"
+                            aria-label={item.ariaLabel}
                             aria-selected={index === activeIndex}
                             onMouseEnter={() => setActiveIndex(index)}
                             onClick={() => select(item)}
@@ -505,6 +557,8 @@ export function GlobalSearch() {
                               >
                                 {item.href === null ? (
                                   <CameraIcon className="h-5 w-5 shrink-0 text-neutral-500" />
+                                ) : item.edit ? (
+                                  <PencilIcon className="h-[18px] w-[18px] shrink-0 text-neutral-500" />
                                 ) : (
                                   <SearchIcon className="h-[18px] w-[18px] shrink-0 text-neutral-400" />
                                 )}
@@ -526,14 +580,33 @@ export function GlobalSearch() {
                               // the description keeps readable width
                               // (#122). Voided gets the house neutral
                               // line-through. Ink, never teal/orange: a
-                              // total is not a balance direction.
-                              <span
-                                className={clsx(
-                                  "shrink-0 text-sm font-semibold tabular-nums sm:text-base",
-                                  item.voided ? "text-neutral-400 line-through" : "text-ink",
+                              // share/total is not a balance direction.
+                              // Caption + total line label the figure
+                              // (#257) so it reconciles at a glance.
+                              <span className="shrink-0 text-right">
+                                <span
+                                  className={clsx(
+                                    "block text-sm font-semibold tabular-nums sm:text-base",
+                                    item.voided ? "text-neutral-400 line-through" : "text-ink",
+                                  )}
+                                >
+                                  {item.amount}
+                                </span>
+                                {item.amountCaption && (
+                                  <span className="block text-[11px] leading-tight text-neutral-500">
+                                    {item.amountCaption}
+                                  </span>
                                 )}
-                              >
-                                {item.amount}
+                                {item.subAmount && (
+                                  <span
+                                    className={clsx(
+                                      "block text-[11px] leading-tight tabular-nums text-neutral-400",
+                                      item.voided && "line-through",
+                                    )}
+                                  >
+                                    {item.subAmount}
+                                  </span>
+                                )}
                               </span>
                             )}
                           </li>
@@ -549,7 +622,7 @@ export function GlobalSearch() {
                 </ul>
               )}
 
-              {!searching && trimmed.length === 0 && recents.length === 0 && (
+              {!searching && trimmed.length === 0 && (
                 <p className="px-4 pb-4 text-[13px] text-neutral-400">
                   Search by friend or group name, or by expense description.
                 </p>

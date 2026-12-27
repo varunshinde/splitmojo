@@ -10,13 +10,19 @@ const viz = readFileSync("components/BalanceViz.tsx", "utf8");
 
 describe("#190 invite cards compact, actions never split", () => {
   it("invite cards sit in a tight stack, text on its own row", () => {
-    expect(dash).toContain("Group invitation:");
+    expect(dash).toContain("· group invitation");
     expect(dash).toContain("· friend request");
     expect(dash).not.toContain("basis-48");
     expect(dash).not.toContain("basis-56");
   });
-  it("Accept/Decline share one nowrap action row per card", () => {
-    expect(dash.match(/mt-2 flex flex-nowrap items-center gap-2/g)).toHaveLength(2);
+  it("Accept/Decline share one action row per card, wrapping whole at 320px (#298)", () => {
+    expect(dash.match(/mt-2 flex flex-wrap items-center gap-2/g)).toHaveLength(2);
+  });
+  it("every invitation/settle action names its target (#298)", () => {
+    expect(dash).toContain("Accept group invitation to ${group.name}");
+    expect(dash).toContain("Decline friend request from ${requester.name}");
+    expect(dash).toContain("Settle up with ${u.name}");
+    expect(dash).not.toContain('className="ml-auto"');
   });
   it("requester email stays fully visible, not truncated", () => {
     expect(dash).toContain("break-all text-[13px] text-neutral-500");
@@ -26,7 +32,8 @@ describe("#190 invite cards compact, actions never split", () => {
 describe("#191 Needs attention discloses its cap", () => {
   it("counts nonzero scopes and says Showing X of Y when capped", () => {
     expect(dash).toContain("queueRows.filter((row) => row.netCents !== 0).length");
-    expect(dash).toContain("Showing {queue.length} of {queueTotal} — the rest are in Balances below.");
+    expect(dash).toContain("Showing {queue.length} of {queueTotal} — see all {queueTotal} balances to settle");
+    expect(dash).not.toContain("Balances below");
   });
   it("queue rows key by scope href, not person alone", () => {
     expect(dash).toContain("key={href}");

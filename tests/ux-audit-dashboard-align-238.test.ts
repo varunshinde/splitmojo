@@ -25,7 +25,11 @@ describe("#238 one alignment system for the four blocks", () => {
   it("settled footnotes live inside their cards as footers", () => {
     expect(dash).toContain("Settled up with");
     expect(dash).toContain("Settled up in");
-    expect(dash.match(/border-t border-neutral-100 px-2 pb-1 pt-3/g)).toHaveLength(2);
+    // Balances settled footnote; Groups' is conditional-classed, and
+    // the Needs attention overflow is a settle-chooser link footer
+    // since #297, not a footnote.
+    expect(dash.match(/border-t border-neutral-100 px-2 pb-1 pt-3/g)).toHaveLength(1);
+    expect(dash).toContain('<Link href="/settle" className="flex min-h-11 items-center border-t border-neutral-100 px-2');
   });
   it("Groups rows use the same 76px module as Balances rows", () => {
     expect(dash).toContain("flex min-h-[76px] items-center gap-3 rounded-lg px-2 py-2");

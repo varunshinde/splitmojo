@@ -65,7 +65,12 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
           ...tokenContains("description"),
         ],
       },
-      include: { paidBy: true, group: true },
+      include: {
+        paidBy: true,
+        group: true,
+        // #257: only my own split row, for the exact "your share".
+        splits: { where: { userId }, select: { amountOwedInCents: true } },
+      },
       orderBy: { date: "desc" },
       take: 40,
     }),
@@ -101,6 +106,7 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
     id: e.id,
     description: e.description,
     amountInCents: e.amountInCents,
+    myShareInCents: e.splits[0]?.amountOwedInCents ?? null,
     currency: e.currency,
     date: e.date.toISOString().slice(0, 10),
     groupName: e.group?.name ?? null,

@@ -24,6 +24,10 @@ export interface SearchExpense {
   id: string;
   description: string;
   amountInCents: number;
+  /** The signed-in user's exact split-row share (#257), or null when
+   *  they paid but are not in the split. Never inferred from the
+   *  total or headcount, so uneven splits stay exact. */
+  myShareInCents: number | null;
   currency: string;
   /** ISO date (YYYY-MM-DD). */
   date: string;
@@ -179,7 +183,7 @@ export function buildSearchActions(query: string, friends: SearchFriend[], group
   return actions.slice(0, SEARCH_CAPS.actions);
 }
 
-/** Suggested actions shown before typing when there are no recents. */
+/** Suggested actions shown on empty query, below any recents (#255). */
 export const SUGGESTED_ACTIONS: SearchAction[] = [
   { kind: "add-expense", label: "+ Add expense", href: "/expenses/new" },
   { kind: "scan-receipt", label: "Scan receipt", href: null },

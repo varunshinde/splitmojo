@@ -44,6 +44,7 @@ describe("search ranking (pure)", () => {
   it("ranks expenses by match strength, then most recent", () => {
     const base: Omit<SearchExpense, "id" | "description" | "date"> = {
       amountInCents: 100,
+      myShareInCents: 50,
       currency: "USD",
       groupName: null,
       paidByName: "A",
@@ -181,6 +182,15 @@ run("global search scoping/privacy (DB)", () => {
         splits: { create: [{ userId: userB.id, amountOwedInCents: 2500 }, { userId: userC.id, amountOwedInCents: 2500 }] },
       },
     });
+    // Paid by A but A is not in the split: share must be null (#257).
+    await prisma.expense.create({
+      data: {
+        description: `Frontedonly ${suffix}`,
+        amountInCents: 4000,
+        paidById: userA.id,
+        splits: { create: [{ userId: userC.id, amountOwedInCents: 4000 }] },
+      },
+    });
     await prisma.expense.create({
       data: {
         description: `Myexpense ${tag}`,
@@ -214,6 +224,12 @@ run("global search scoping/privacy (DB)", () => {
     expect(mine.friends.map((f: { id: string }) => f.id)).not.toContain(userB.id);
     expect(mine.groups.map((g: { name: string }) => g.name)).toEqual([`Mygroup ${tag}`]);
     expect(mine.expenses.map((e: { description: string }) => e.description)).toEqual([`Myexpense ${tag}`]);
+    // #257: exact split-row share, and null when paid but not in split.
+    expect(mine.expenses[0].myShareInCents).toBe(1500);
+    expect(mine.expenses[0].amountInCents).toBe(3000);
+    const fronted = await searchForUser(userA.id, "frontedonly");
+    expect(fronted.expenses).toHaveLength(1);
+    expect(fronted.expenses[0].myShareInCents).toBeNull();
   });
 
   it("multi-word queries find reversed names and expenses; caps report hasMore (#120/#121)", async () => {

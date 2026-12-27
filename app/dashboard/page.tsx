@@ -159,22 +159,30 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <div className="divide-y divide-brand/10">
             {invitations.map(({ group, invitedById, invitedByName }) => (
               <div key={group.id} className="py-2">
-                <span className="block break-words text-sm">
-                  Group invitation: <strong>{group.name}</strong>{invitedByName ? <> — invited by {invitedByName}</> : null}
+                {/* #298: group and friend rows scan as siblings — same
+                    leading tile the Groups card uses, name + kind, and
+                    a subline. Every action carries a contextual
+                    accessible name; visible labels stay short. */}
+                <span className="flex min-w-0 items-center gap-3 text-sm">
+                  <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-light text-sm font-bold text-brand-dark">{group.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="min-w-0">
+                    <strong className="block break-words">{group.name} <span className="font-normal text-neutral-500">· group invitation</span></strong>
+                    {invitedByName && <span className="block break-words text-[13px] text-neutral-500">Invited by {invitedByName}</span>}
+                  </span>
                 </span>
-                <div className="mt-2 flex flex-nowrap items-center gap-2">
+                <div className="mt-2 flex flex-wrap items-center gap-2">
                 <form action={acceptGroupInviteForm}>
                   <input type="hidden" name="groupId" value={group.id} />
-                  <Button type="submit">Accept</Button>
+                  <Button type="submit" aria-label={`Accept group invitation to ${group.name}`}>Accept</Button>
                 </form>
                 <form action={declineGroupInviteForm}>
                   <input type="hidden" name="groupId" value={group.id} />
-                  <Button type="submit" variant="secondary">Decline</Button>
+                  <Button type="submit" variant="secondary" aria-label={`Decline group invitation to ${group.name}`}>Decline</Button>
                 </form>
                 {invitedById && (
-                  <form action={blockUserForm} className="ml-auto">
+                  <form action={blockUserForm}>
                     <input type="hidden" name="friendId" value={invitedById} />
-                    <ConfirmButton variant="ghost" className="px-2 text-red-700" confirmMessage={`Block ${invitedByName ?? "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
+                    <ConfirmButton variant="ghost" className="whitespace-nowrap px-2 text-red-700" ariaLabel={`Block ${invitedByName ?? "the inviter"}`} confirmMessage={`Block ${invitedByName ?? "the inviter"}? They won't be able to send you friend requests or add you to groups. You can unblock them later from the Friends page.`}>Block inviter</ConfirmButton>
                   </form>
                 )}
                 </div>
@@ -190,16 +198,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                     <span className="block break-all text-[13px] text-neutral-500">{requester.email}</span>
                   </span>
                 </span>
-                <div className="mt-2 flex flex-nowrap items-center gap-2">
+                <div className="mt-2 flex flex-wrap items-center gap-2">
                 <form action={acceptFriendForm}>
                   <input type="hidden" name="friendId" value={requester.id} />
                   <input type="hidden" name="back" value="/dashboard" />
-                  <Button type="submit">Accept</Button>
+                  <Button type="submit" aria-label={`Accept friend request from ${requester.name}`}>Accept</Button>
                 </form>
                 <form action={declineFriendForm}>
                   <input type="hidden" name="friendId" value={requester.id} />
                   <input type="hidden" name="back" value="/dashboard" />
-                  <Button type="submit" variant="secondary">Decline</Button>
+                  <Button type="submit" variant="secondary" aria-label={`Decline friend request from ${requester.name}`}>Decline</Button>
                 </form>
                 </div>
               </div>
@@ -260,16 +268,20 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                       tone={youPay ? "owe" : "owed"}
                       scopeLabel={scopeLabel}
                       action={
-                        <Link href={href} className={buttonClass(youPay ? "primary" : "secondary")}>Settle up</Link>
+                        <Link href={href} aria-label={`Settle up with ${u.name} — ${youPay ? "you owe" : "owes you"} ${formatMoney(Math.abs(netCents), cur)} — ${scopeLabel}`} className={buttonClass(youPay ? "primary" : "secondary")}>Settle up</Link>
                       }
                     />
                   );
                 })}
               </div>
               {queueTotal > queue.length && (
-                <p className="border-t border-neutral-100 px-2 pb-1 pt-3 text-[13px] text-neutral-500">
-                  Showing {queue.length} of {queueTotal} — the rest are in Balances below.
-                </p>
+                /* #297: Balances aggregates per person, so omitted
+                   scopes have no settle row there, and on desktop it
+                   is not "below" either. The settle chooser lists
+                   every scope with its own row — link there. */
+                <Link href="/settle" className="flex min-h-11 items-center border-t border-neutral-100 px-2 text-[13px] font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                  Showing {queue.length} of {queueTotal} — see all {queueTotal} balances to settle
+                </Link>
               )}
             </section>
           )}
