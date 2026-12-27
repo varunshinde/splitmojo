@@ -5,7 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { minorPerMajor } from "@/lib/currency";
 import { coinPillFontSize } from "@/lib/coin-pill"; // donut center: 109px budget = 96px hole at the helper's 88% share (#181)
-import { largestRemainderPercents, type CategoryCoinPart, type HeatmapDay, type InsightsCategoryRow } from "@/lib/insights";
+import type { CategoryCoinPart, HeatmapDay, InsightsCategoryRow } from "@/lib/insights";
 import { categoryColor, coinSlices, donutSlicePath, OTHER_CATEGORY_COLOR } from "@/lib/split-coin";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { Card } from "@/components/ui/ui";
@@ -165,7 +165,9 @@ export function InsightsExplorer({
   // category always returns to the filtered list.
   const [showAllPeriod, setShowAllPeriod] = useState(false);
 
-  const partPercents = useMemo(() => largestRemainderPercents(parts.map((part) => part.cents)), [parts]);
+  // #245: part percents come from the one per-category allocation in
+  // lib; re-allocating across grouped parts made legend and story
+  // card disagree for the same category.
   // Fixed amount column sized to the widest amount on show, so the
   // percent column's right edge aligns across legend rows instead of
   // jogging left on the widest-amount row (#150 verifier note).
@@ -268,7 +270,7 @@ export function InsightsExplorer({
   const biggestDay = biggestDayKey ? heatmap.find((d) => d.key === biggestDayKey) : null;
 
   const centerLabel = selectedPart
-    ? { name: selectedPart.isOther ? "Other" : selectedPart.label, cents: selectedPart.cents, percent: partPercents[parts.indexOf(selectedPart)] }
+    ? { name: selectedPart.isOther ? "Other" : selectedPart.label, cents: selectedPart.cents, percent: selectedPart.percent }
     : selectedConstituent
       ? {
           name: selectedConstituent,
@@ -308,7 +310,7 @@ export function InsightsExplorer({
                       role="button"
                       tabIndex={0}
                       aria-pressed={isSelected}
-                      aria-label={`${part.label}: ${formatMoney(part.cents, currency)}, ${partPercents[index]}%. ${selected === part.id ? "Tap to clear the filter." : "Tap to filter the expense list."}`}
+                      aria-label={`${part.label}: ${formatMoney(part.cents, currency)}, ${part.percent}%. ${selected === part.id ? "Tap to clear the filter." : "Tap to filter the expense list."}`}
                       className="cursor-pointer transition-opacity focus:outline-none focus-visible:stroke-neutral-800"
                       onClick={() => togglePart(part.id)}
                       onKeyDown={(event) => {
@@ -401,7 +403,7 @@ export function InsightsExplorer({
                           </span>
                         </span>
                         <span className="pt-0.5 text-right text-[13px] tabular-nums text-neutral-400">
-                          {partPercents[index]}%
+                          {part.percent}%
                         </span>
                         <span className="whitespace-nowrap pt-0.5 text-right font-semibold tabular-nums text-ink">
                           {formatMoney(part.cents, currency)}
