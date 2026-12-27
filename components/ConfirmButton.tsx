@@ -13,17 +13,22 @@ export function ConfirmButton({
   confirmMessage,
   className,
   variant,
+  ariaLabel,
 }: {
   children: React.ReactNode;
   confirmMessage: string;
   className?: string;
   variant?: React.ComponentProps<typeof Button>["variant"];
+  /** Contextual accessible name when the visible label alone is
+   *  ambiguous out of context (#298: several Block buttons). */
+  ariaLabel?: string;
 }) {
   return (
     <Button
       type="submit"
       className={className}
       variant={variant}
+      aria-label={ariaLabel}
       onClick={(e) => {
         if (!window.confirm(confirmMessage)) e.preventDefault();
       }}
