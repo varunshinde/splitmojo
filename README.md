@@ -502,6 +502,17 @@ panel on a normal account). Grant it directly in the database, e.g.
 - **Feature flags** — manage the per-user rollout lists in `FeatureFlag`.
 - **Feedback** — the in-app feedback inbox (Bug / Idea / Other), with
   resolve/reopen.
+- **Demo data** — generate a labeled, removable demo set around one real
+  account (demo friends, groups, expenses in every split mode,
+  settlements, multi-currency rows, six months of Insights history,
+  activity/feedback/default-split extras; Light / Full / Insights-heavy
+  presets with a row-count preview and typed-email confirmation). Every
+  generated row is recorded in a `DemoBatch`/`DemoRow` manifest; removal
+  deletes manifest rows only, in FK order, and refuses if real rows now
+  reference the demo data. One active batch per kind per user —
+  overlapping kinds are refused until the earlier batch is removed.
+  Demo people are labeled “(demo)”, use `@example.com` addresses, cannot
+  sign in, and no email or notification is sent.
 - **Audit log** — every mutating admin action is recorded (who, what, target,
   IP, timestamp) in `AdminAuditLog`, and the trail survives account deletions.
 

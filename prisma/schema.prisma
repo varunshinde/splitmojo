@@ -520,3 +520,34 @@ model PushTicket {
 
   @@index([createdAt])
 }
+
+// Admin demo-data tool (/admin/demo): one batch = one generated set of
+// labeled demo rows for a real target user. DemoRow is the manifest of
+// every row the generator created, so a batch can be removed exactly —
+// nothing outside the manifest is ever deleted. targetUserId and
+// createdByAdminId deliberately have no FK (like AdminAuditLog) so the
+// record survives account deletion. Composite-key rows (GroupMember,
+// ExpenseSplit) store rowId as "keyA|keyB".
+model DemoBatch {
+  id               String    @id @default(cuid())
+  targetUserId     String
+  createdByAdminId String
+  kinds            Json
+  createdAt        DateTime  @default(now())
+  removedAt        DateTime?
+  rows             DemoRow[]
+
+  @@index([targetUserId, removedAt])
+  @@index([createdAt])
+}
+
+model DemoRow {
+  id      String    @id @default(cuid())
+  batchId String
+  table   String
+  rowId   String
+  batch   DemoBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, table, rowId])
+  @@index([batchId])
+}
