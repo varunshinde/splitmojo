@@ -46,6 +46,10 @@ type Item = {
   /** Expense rows: 36px icon tile + voided amount treatment (#122). */
   tile?: boolean;
   voided?: boolean;
+  /** Expense rows open the edit form (#259): pencil tile + label. */
+  edit?: boolean;
+  /** Full accessible name when the row action needs stating (#259). */
+  ariaLabel?: string;
 };
 
 const LISTBOX_ID = "global-search-listbox";
@@ -63,6 +67,23 @@ function SearchIcon({ className = "h-5 w-5" }: { className?: string }) {
     >
       <circle cx="11" cy="11" r="7" />
       <path d="m20 20-3.8-3.8" />
+    </svg>
+  );
+}
+
+function PencilIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
     </svg>
   );
 }
@@ -137,7 +158,13 @@ export function GlobalSearch() {
         // Front-load the decision-relevant fields (#122): voided and
         // paid-by can never be truncated away on a phone; the group
         // name and receipt marker are the tail that may clip.
-        sublabel: `${e.voided ? "Voided · " : ""}paid by ${e.paidByMe ? "you" : e.paidByName} · ${e.date} · ${e.groupName ?? "Friend expense"}${e.hasReceipt ? " · receipt attached" : ""}`,
+        // #259: tapping opens the edit form — say so up front.
+        // Voided rows land on the voided notice, never the form.
+        sublabel: `${e.voided ? "Voided · " : "Edit · "}paid by ${e.paidByMe ? "you" : e.paidByName} · ${e.date} · ${e.groupName ?? "Friend expense"}${e.hasReceipt ? " · receipt attached" : ""}`,
+        ariaLabel: e.voided
+          ? `Voided expense ${e.description}, total ${formatMoney(e.amountInCents, e.currency)}`
+          : `Edit expense ${e.description}${e.myShareInCents !== null ? `, your share ${formatMoney(e.myShareInCents, e.currency)}` : ""}, total ${formatMoney(e.amountInCents, e.currency)}`,
+        edit: !e.voided,
         href: `/expenses/${e.id}/edit`,
         // #257: never a bare total. Your exact share leads, labeled,
         // with the labeled total beneath; paid-but-not-in-split shows
@@ -496,6 +523,7 @@ export function GlobalSearch() {
                             key={item.key}
                             id={`${LISTBOX_ID}-option-${index}`}
                             role="option"
+                            aria-label={item.ariaLabel}
                             aria-selected={index === activeIndex}
                             onMouseEnter={() => setActiveIndex(index)}
                             onClick={() => select(item)}
@@ -522,6 +550,8 @@ export function GlobalSearch() {
                               >
                                 {item.href === null ? (
                                   <CameraIcon className="h-5 w-5 shrink-0 text-neutral-500" />
+                                ) : item.edit ? (
+                                  <PencilIcon className="h-[18px] w-[18px] shrink-0 text-neutral-500" />
                                 ) : (
                                   <SearchIcon className="h-[18px] w-[18px] shrink-0 text-neutral-400" />
                                 )}
