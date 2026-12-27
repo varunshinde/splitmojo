@@ -118,15 +118,21 @@ export function GlobalSearch() {
 
   const items = useMemo<Item[]>(() => {
     if (!searching) {
-      if (recents.length > 0) {
-        return recents.map((r) => ({
-          key: `recent-${r}`,
-          section: "Recent searches",
-          label: r,
-          href: `__recent__:${r}`,
-        }));
+      const recentItems = recents.map((r) => ({
+        key: `recent-${r}`,
+        section: "Recent searches",
+        label: r,
+        href: `__recent__:${r}`,
+      }));
+      // #255: recents sit above the suggested actions, never replace
+      // them — Add expense/Scan stay one tap away after first use.
+      // One flat items list keeps keyboard selection and
+      // aria-activedescendant in the same model. The 1-character
+      // keep-typing state keeps its previous shape.
+      if (trimmed.length === 1) {
+        return recents.length > 0 ? recentItems : SUGGESTED_ACTIONS.map(actionItem);
       }
-      return SUGGESTED_ACTIONS.map(actionItem);
+      return [...recentItems, ...SUGGESTED_ACTIONS.map(actionItem)];
     }
     if (!results) return [];
     return [
@@ -185,7 +191,7 @@ export function GlobalSearch() {
       })),
       ...results.actions.map(actionItem),
     ];
-  }, [searching, recents, results]);
+  }, [searching, trimmed, recents, results]);
 
   const sections = useMemo(() => {
     const out: { label: string; items: { item: Item; index: number }[] }[] = [];
@@ -361,6 +367,7 @@ export function GlobalSearch() {
   const clearRecents = () => {
     window.localStorage.removeItem(RECENT_SEARCHES_KEY);
     setRecents([]);
+    setActiveIndex(0);
     inputRef.current?.focus();
   };
 
@@ -615,7 +622,7 @@ export function GlobalSearch() {
                 </ul>
               )}
 
-              {!searching && trimmed.length === 0 && recents.length === 0 && (
+              {!searching && trimmed.length === 0 && (
                 <p className="px-4 pb-4 text-[13px] text-neutral-400">
                   Search by friend or group name, or by expense description.
                 </p>

@@ -183,7 +183,7 @@ export function buildSearchActions(query: string, friends: SearchFriend[], group
   return actions.slice(0, SEARCH_CAPS.actions);
 }
 
-/** Suggested actions shown before typing when there are no recents. */
+/** Suggested actions shown on empty query, below any recents (#255). */
 export const SUGGESTED_ACTIONS: SearchAction[] = [
   { kind: "add-expense", label: "+ Add expense", href: "/expenses/new" },
   { kind: "scan-receipt", label: "Scan receipt", href: null },
