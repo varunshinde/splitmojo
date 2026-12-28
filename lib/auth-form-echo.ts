@@ -8,6 +8,9 @@
 // only ever prefill a capped plain-text field (React escapes it).
 
 export const AUTH_FORM_ECHO_COOKIE = "auth_form_echo";
+/** Same echo pattern for the add-a-friend form (#309), scoped to
+ *  /friends so a friend address never prefills a login form. */
+export const FRIEND_ADD_ECHO_COOKIE = "friend_add_echo";
 export const AUTH_FORM_ECHO_MAX_AGE_S = 300;
 
 const MAX_NAME_LEN = 100;

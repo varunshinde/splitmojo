@@ -1,5 +1,5 @@
 "use server";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -15,6 +15,7 @@ import { ocrReceipt } from "@/lib/ocr";
 import { decideAddFriend, isValidEmail, normalizeEmail, normalizePair } from "@/lib/friends";
 import { checkActionThrottle, clientIp, recordAction } from "@/lib/ratelimit";
 import { flashUrl, settingsFlashUrl, type FlashCode } from "@/lib/flash";
+import { AUTH_FORM_ECHO_MAX_AGE_S, FRIEND_ADD_ECHO_COOKIE, serializeAuthFormEcho } from "@/lib/auth-form-echo";
 import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
@@ -94,10 +95,29 @@ async function sendSetupInvite(
 
 export async function addFriendForm(formData: FormData) {
   const me = await requireUser();
-  if (await checkActionThrottle("friend_add", me.email)) {
-    redirect(flashUrl("/friends", "error", "friend_add_throttled"));
-  }
   const email = normalizeEmail(String(formData.get("email") ?? ""));
+  // #309: an error must not wipe the typed email. It rides back in a
+  // short-lived httpOnly cookie (the #178 auth pattern), never the
+  // URL, and only on error paths — notice outcomes (request sent /
+  // already friends / accepted) stay identical for every target
+  // case, so preservation can never become an account oracle.
+  const errorBack = async (code: "friend_add_throttled" | "invalid_email" | "own_email"): Promise<never> => {
+    try {
+      (await cookies()).set(FRIEND_ADD_ECHO_COOKIE, serializeAuthFormEcho({ email }), {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/friends",
+        maxAge: AUTH_FORM_ECHO_MAX_AGE_S,
+      });
+    } catch {
+      // Echo is a convenience; the error redirect stands without it.
+    }
+    redirect(flashUrl("/friends", "error", code));
+  };
+  if (await checkActionThrottle("friend_add", me.email)) {
+    await errorBack("friend_add_throttled");
+  }
   const existing = await prisma.user.findUnique({ where: { email } }).catch(() => null);
   // Self-add must reach decideAddFriend's "self" branch (own_email
   // flash), never the pair lookup (ux-audit #65).
@@ -109,8 +129,8 @@ export async function addFriendForm(formData: FormData) {
     existingUser: existing ? { id: existing.id, email: existing.email, isPlaceholder: existing.isPlaceholder } : null,
     friendship: friendship ? { status: friendship.status, requestedById: friendship.requestedById } : null,
   });
-  if (decision.kind === "invalid-email") redirect(flashUrl("/friends", "error", "invalid_email"));
-  if (decision.kind === "self") redirect(flashUrl("/friends", "error", "own_email"));
+  if (decision.kind === "invalid-email") await errorBack("invalid_email");
+  if (decision.kind === "self") await errorBack("own_email");
   if (decision.kind === "already-friends") redirect(flashUrl("/friends", "notice", "already_friends"));
   if (decision.kind === "accept-theirs") {
     await prisma.friendship.update({ where: { id: friendship!.id }, data: { status: "ACCEPTED" } });
