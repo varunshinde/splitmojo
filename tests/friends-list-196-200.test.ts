@@ -24,9 +24,8 @@ describe("friends list (#196-#200)", () => {
     expect(friends).not.toContain("after accepting. If they");
     expect(friends).toContain("awaiting acceptance · you can split now");
   });
-  it("#199 invited marker cannot truncate away", () => {
-    expect(friends).toContain("shrink-0 whitespace-nowrap");
-    expect(friends).toContain("· invited</span>");
+  it("#199 invited marker cannot truncate away (now its own subline, #307)", () => {
+    expect(friends).toContain("invited · not signed up yet</span>");
     expect(friend).toContain("· invited, not signed up yet</span>");
   });
   it("#200 request actions one mobile row, desktop restored", () => {
