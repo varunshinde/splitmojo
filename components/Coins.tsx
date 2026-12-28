@@ -74,22 +74,20 @@ export function CoinDisc({
 
 /**
  * Mini coin for one signed balance (friend row, group member). Tilts
- * from 50/50 toward the direction color by |net| relative to the
- * largest balance on the page; settled is the gray coin.
+ * from 50/50 toward the direction color on an absolute log scale
+ * (#308); settled is the gray coin.
  */
 export function MiniCoin({
   netCents,
-  maxAbsCents,
   size = 46,
   ariaLabel,
 }: {
   netCents: number;
-  maxAbsCents: number;
   size?: number;
   ariaLabel: string;
 }) {
   return (
-    <CoinDisc fraction={miniCoinFraction(netCents, maxAbsCents)} size={size} ariaLabel={ariaLabel} />
+    <CoinDisc fraction={miniCoinFraction(netCents)} size={size} ariaLabel={ariaLabel} />
   );
 }
 

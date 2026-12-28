@@ -146,7 +146,6 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     if (s.toUserId === me.id) settlementsReceivedInGroup += convertCurrency(s.amountInCents, s.currency, group.baseCurrency);
     if (s.fromUserId === me.id) settlementsPaidInGroup += convertCurrency(s.amountInCents, s.currency, group.baseCurrency);
   }
-  const maxAbsMemberBalance = Math.max(0, ...memberBalanceRows.map((r) => Math.abs(r.value)));
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const byMonthMap = new Map<string, number>();
   const byCatMap = new Map<string, number>();
@@ -378,7 +377,6 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                   <div key={uid} className="flex min-w-16 flex-col items-center text-center">
                     <MiniCoin
                       netCents={value}
-                      maxAbsCents={maxAbsMemberBalance}
                       size={52}
                       ariaLabel={
                         value === 0

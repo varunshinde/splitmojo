@@ -128,27 +128,31 @@ import {
 
 describe("miniCoinFraction", () => {
   it("is null when settled", () => {
-    expect(miniCoinFraction(0, 18600)).toBeNull();
-    expect(miniCoinFraction(0, 0)).toBeNull();
+    expect(miniCoinFraction(0)).toBeNull();
   });
 
-  it("the largest balance is a full coin of its direction color", () => {
-    expect(miniCoinFraction(18600, 18600)).toBe(1);
-    expect(miniCoinFraction(-18600, 18600)).toBe(0);
+  it("tilts on an absolute log scale: each 10x step adds equal tilt (#308)", () => {
+    expect(miniCoinFraction(1000)).toBeCloseTo(0.55, 2); // $10
+    expect(miniCoinFraction(10000)).toBeCloseTo(0.67, 2); // $100
+    expect(miniCoinFraction(100000)).toBeCloseTo(0.83, 2); // $1,000
+    expect(miniCoinFraction(-10000)).toBeCloseTo(0.33, 2);
   });
 
-  it("tilts from 50/50 in proportion to relative size", () => {
-    expect(miniCoinFraction(9300, 18600)).toBe(0.75);
-    expect(miniCoinFraction(-4650, 18600)).toBe(0.375);
-    // A small balance barely tilts but keeps its direction side.
-    const small = miniCoinFraction(100, 18600)!;
+  it("an outlier no longer flattens ordinary balances to 50/50 (#308)", () => {
+    // Reported list: $12,345.67 full coin, but $152 / $65 / $32.15
+    // must stay visibly separated instead of all rendering ~50/50.
+    expect(miniCoinFraction(1234567)).toBe(1);
+    expect(miniCoinFraction(-15200)).toBeCloseTo(0.3, 2);
+    expect(miniCoinFraction(6500)).toBeCloseTo(0.65, 2);
+    expect(miniCoinFraction(3215)).toBeCloseTo(0.6, 2);
+    expect(miniCoinFraction(15200)! - miniCoinFraction(3215)!).toBeGreaterThan(0.08);
+  });
+
+  it("tiny balances barely tilt but keep their direction side", () => {
+    const small = miniCoinFraction(100)!;
     expect(small).toBeGreaterThan(0.5);
     expect(small).toBeLessThan(0.51);
-  });
-
-  it("clamps when net exceeds the stated max (defensive)", () => {
-    expect(miniCoinFraction(50000, 18600)).toBe(1);
-    expect(miniCoinFraction(500, 0)).toBe(1);
+    expect(miniCoinFraction(-100)!).toBeLessThan(0.5);
   });
 });
 
