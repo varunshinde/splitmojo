@@ -115,16 +115,18 @@ export function coinGeometry(fraction: number, r = 28, cx = 32, cy = 32): CoinGe
 // two direction colors; exact numbers always also appear as text.
 
 /**
- * Teal fraction for a mini coin showing ONE signed balance. The coin
- * tilts from 50/50 toward the direction color in proportion to
- * |net| / maxAbs (the largest balance on the page): the biggest
- * balance is a full coin of its color, a small one barely tilts.
+ * Teal fraction for a mini coin showing ONE signed balance (#308).
+ * Tilt is absolute and logarithmic: each 10x step in |net| adds equal
+ * tilt (about $10 -> 55/45, $100 -> 67/33, $1,000 -> 83/17, full
+ * coin near $10,000), so one outlier balance cannot flatten every
+ * sibling to 50/50 and the same balance tilts the same on every page.
  * Null when settled (render the gray coin). Direction is never
- * color-only — rows also carry signed amounts and words.
+ * color-only — rows also carry signed amounts and words, which carry
+ * the exact truth the coin only ranks.
  */
-export function miniCoinFraction(netCents: number, maxAbsCents: number): number | null {
+export function miniCoinFraction(netCents: number): number | null {
   if (netCents === 0) return null;
-  const intensity = maxAbsCents > 0 ? Math.min(1, Math.abs(netCents) / maxAbsCents) : 1;
+  const intensity = Math.min(1, Math.log10(1 + Math.abs(netCents) / 1000) / 3);
   return 0.5 + (netCents > 0 ? 0.5 : -0.5) * intensity;
 }
 

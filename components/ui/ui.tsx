@@ -41,7 +41,7 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return (
     <input
       className={clsx(
-        "flex h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 md:h-10 md:text-sm",
+        "flex h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand md:h-10 md:text-sm",
         !hasExplicitWidth && "w-full",
         className,
       )}
@@ -51,9 +51,9 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
 }
 
 export const selectClass =
-  "h-11 max-w-full rounded-lg border border-neutral-300 bg-white px-2 text-base text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 md:h-10 md:text-sm";
+  "h-11 max-w-full rounded-lg border border-neutral-300 bg-white px-2 text-base text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand md:h-10 md:text-sm";
 export const textareaClass =
-  "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 md:text-sm";
+  "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-ink placeholder:text-neutral-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand md:text-sm";
 
 export function Card({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
   return <div id={id} className={clsx("scroll-mt-24 rounded-2xl border border-neutral-200/80 bg-white p-4", className)}>{children}</div>;
