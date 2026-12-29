@@ -542,6 +542,10 @@ export interface InsightsRangeSummary {
    *  current or previous window, sorted (#146). Empty when every
    *  figure on the page is native-currency exact. */
   convertedFromCurrencies: string[];
+  /** Any spending before the current window (#243): without it a
+   *  delta against an empty previous window is the whole total and
+   *  every category would read as new — comparison theater. */
+  hasEarlierHistory: boolean;
 }
 
 function bucketize(
@@ -712,6 +716,15 @@ export function summarizeInsightsRange(
     .filter(([, row]) => row.cents > 0)
     .sort((a, b) => b[1].cents - a[1].cents || a[0].localeCompare(b[0]));
   const categoryPercents = largestRemainderPercents(categoryEntries.map(([, row]) => row.cents));
+  // #243: "new" means first seen in this window while earlier
+  // history exists — not merely absent from the like-for-like
+  // previous window (a Nov 20 utilities expense made December
+  // utilities "new" against a Nov 1-19 window). With no spending
+  // before the window at all, nothing is tagged new.
+  const hasEarlierHistory = filtered.some((entry) => entry.date.getTime() < range.start);
+  const seenBeforeWindow = new Set(
+    filtered.filter((entry) => entry.date.getTime() < range.start).map((entry) => entry.category),
+  );
   const categories: InsightsCategoryRow[] = categoryEntries.map(([name, row], index) => ({
     name,
     cents: row.cents,
@@ -719,7 +732,7 @@ export function summarizeInsightsRange(
     count: row.count,
     previousCents: row.previousCents,
     changeCents: row.cents - row.previousCents,
-    isNew: row.previousCents === 0 && previousTotalCents !== null,
+    isNew: hasEarlierHistory && !seenBeforeWindow.has(name) && previousTotalCents !== null,
   }));
 
   const coveredMap = new Map<string, WhoCoveredRow>();
@@ -775,12 +788,13 @@ export function summarizeInsightsRange(
     // category, the top-category story already tells it — suppress
     // rather than repeat the same category in two cards.
     biggestJump: (() => {
-      if (range.previousLabel === null) return null;
+      if (range.previousLabel === null || !hasEarlierHistory) return null;
       const jump = categories.filter((row) => row.changeCents > 0).sort((a, b) => b.changeCents - a.changeCents)[0] ?? null;
       return jump && categories[0] && jump.name === categories[0].name ? null : jump;
     })(),
     entries: sortedEntries,
     topExpenses: [...current].sort((a, b) => b.cents - a.cents || b.date.getTime() - a.date.getTime()).slice(0, 5),
+    hasEarlierHistory,
     convertedFromCurrencies: [
       ...new Set(
         [...current, ...previous]

@@ -87,6 +87,22 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   if (friendship.status === "PENDING" && !shared) notFound();
   if (!friend) notFound();
   const cur = me.defaultCurrency;
+  // #312: one identity everywhere. A placeholder has no name yet, so
+  // the label is their email (userLabel rule, Deleted user untouched);
+  // the raw stored name never renders. After the header establishes
+  // who, hero/legend/scope copy uses they/them instead of repeating a
+  // long address on every line.
+  const friendLabel = userLabel(friend as LabelUser, me.id);
+  const isInvitedPlaceholder = friend.isPlaceholder && friendLabel === friend.email;
+  const they = isInvitedPlaceholder ? "They" : friendLabel;
+  const theyLower = isInvitedPlaceholder ? "they" : friendLabel;
+  const them = isInvitedPlaceholder ? "them" : friendLabel;
+  const their = isInvitedPlaceholder ? "their" : `${friendLabel}'s`;
+  // Break a long email at @/. boundaries, never mid-word (#312).
+  const breakableEmail = (email: string) =>
+    email.split(/(?=[@.])/).map((part, i) => (
+      <span key={i}>{i > 0 && <wbr />}{part}</span>
+    ));
   // Settlement scopes (#125): the headline is outside-groups pairwise
   // plus each shared group's simplest-plan transfer with this friend.
   // The direct pairwise ledger below is history; group pool positions
@@ -173,10 +189,10 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     coveredForThem - coveredForMe + legendSettlements.paidCents - legendSettlements.receivedCents;
   const pairwiseDiffers = pairwiseNetCents !== net;
   const directionText = (cents: number) =>
-    cents === 0 ? "settled up" : cents > 0 ? `${friend.name} owes you ${formatMoney(cents, cur)}` : `you owe ${friend.name} ${formatMoney(-cents, cur)}`;
+    cents === 0 ? "settled up" : cents > 0 ? `${they} owe${isInvitedPlaceholder ? "" : "s"} you ${formatMoney(cents, cur)}` : `you owe ${them} ${formatMoney(-cents, cur)}`;
   const legendSettlementText = [
-    legendSettlements.receivedCents > 0 ? `${formatMoney(legendSettlements.receivedCents, cur)} ${friend.name} paid you in settlements.` : "",
-    legendSettlements.paidCents > 0 ? `${formatMoney(legendSettlements.paidCents, cur)} you paid ${friend.name} in settlements.` : "",
+    legendSettlements.receivedCents > 0 ? `${formatMoney(legendSettlements.receivedCents, cur)} ${them} paid you in settlements.` : "",
+    legendSettlements.paidCents > 0 ? `${formatMoney(legendSettlements.paidCents, cur)} you paid ${them} in settlements.` : "",
   ].filter(Boolean).join(" ");
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   // Ledger grouped by month, newest first. Expenses group by their
@@ -194,8 +210,29 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     if (last?.label === label) last.items.push(h);
     else ledgerGroups.push({ label, items: [h] });
   }
+  // Ledger row notes (#313/#314): a converted delta must be checkable
+  // from the row (share in the original currency, converted value
+  // matching the delta; conversions are estimates, labeled once under
+  // History), and a third-party-paid group expense must say why the
+  // pair balance does not move instead of reading bare "no effect".
+  const shareOf = (e: (typeof expenses)[number], userId: string) =>
+    e.splits.find((x) => x.userId === userId)?.amountOwedInCents ?? 0;
+  const isThirdParty = (e: (typeof expenses)[number]) => e.paidById !== me.id && e.paidById !== friendId;
+  const expenseNote = (e: (typeof expenses)[number], deltaCents: number): string | null => {
+    if (e.voidedAt) return null;
+    if (isThirdParty(e)) {
+      return `your share ${formatMoney(shareOf(e, me.id), e.currency)}, ${their} share ${formatMoney(shareOf(e, friendId), e.currency)} — ${e.group ? `settles through ${e.group.name}` : "neither of you paid"}, so this pair balance doesn't move`;
+    }
+    if (e.currency === cur) return null;
+    const share = e.paidById === me.id ? shareOf(e, friendId) : shareOf(e, me.id);
+    const whose = e.paidById === me.id ? `${their} share` : "your share";
+    return `${whose} ${formatMoney(share, e.currency)} ≈ ${formatMoney(Math.abs(deltaCents), cur)}`;
+  };
+  const hasForeignLedger = ledger.some((h) =>
+    h.kind === "expense" ? h.expense.currency !== cur : h.settlement.currency !== cur,
+  );
   // Right-hand ledger column: this event's effect, then the balance after it.
-  const effectColumn = (deltaCents: number, balanceAfterCents: number) => (
+  const effectColumn = (deltaCents: number, balanceAfterCents: number, zeroLabel = "no effect") => (
     // Fixed width, flush right, last element on every row (ux-audit
     // #97): expense rows used to append Edit/Receipt after this column
     // while settlement rows did not, so amounts never formed a column.
@@ -204,9 +241,9 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     // description to one character per line. Amounts stay unbreakable;
     // the direction line shortens on mobile (full name for screen
     // readers and at md+, where there is room).
-    <div className="w-32 shrink-0 text-right md:w-40">
+    <div className="w-full shrink-0 text-right">
       <div className={deltaCents > 0 ? "whitespace-nowrap text-[15px] font-semibold leading-5 tabular-nums text-brand" : deltaCents < 0 ? "whitespace-nowrap text-[15px] font-semibold leading-5 tabular-nums text-owe" : "whitespace-nowrap text-[13px] leading-5 tabular-nums text-neutral-400"}>
-        {deltaCents > 0 ? `+${formatMoneySymbol(deltaCents, cur)}` : deltaCents < 0 ? `−${formatMoneySymbol(-deltaCents, cur)}` : "no effect"}
+        {deltaCents > 0 ? `+${formatMoneySymbol(deltaCents, cur)}` : deltaCents < 0 ? `−${formatMoneySymbol(-deltaCents, cur)}` : zeroLabel}
         <span className="sr-only">, balance after: </span>
       </div>
       <div className="whitespace-nowrap text-[13px] leading-5 tabular-nums text-neutral-500">
@@ -220,8 +257,8 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           "settled up"
         ) : (
           <>
-            <span aria-hidden="true" className="md:hidden">{balanceAfterCents > 0 ? "owes you" : "you owe"}</span>
-            <span className="sr-only md:not-sr-only">{balanceAfterCents > 0 ? `${friend.name} owes you` : `you owe ${friend.name}`}</span>
+            <span aria-hidden="true" className={isInvitedPlaceholder ? "" : "md:hidden"}>{balanceAfterCents > 0 ? "owes you" : "you owe"}</span>
+            {!isInvitedPlaceholder && <span className="sr-only md:not-sr-only">{balanceAfterCents > 0 ? `${friendLabel} owes you` : `you owe ${friendLabel}`}</span>}
           </>
         )}
       </div>
@@ -230,7 +267,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   const timelineDot = (kind: "expense" | "settlement", deltaCents: number) => {
     const dot = ledgerDotKind(kind, deltaCents);
     return (
-      <span className="relative z-10 flex w-6 shrink-0 justify-center pt-1.5" aria-hidden="true">
+      <span className="relative z-10 row-span-2 flex w-6 shrink-0 justify-center pt-1.5" aria-hidden="true">
         <span className={dot === "owed-more" ? "h-2.5 w-2.5 rounded-full bg-brand ring-4 ring-white" : dot === "owe-more" ? "h-2.5 w-2.5 rounded-full bg-owe ring-4 ring-white" : "h-2.5 w-2.5 rounded-full bg-neutral-300 ring-4 ring-white"} />
       </span>
     );
@@ -239,17 +276,21 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   return (
     <div className={net < 0 ? "mx-auto max-w-[60rem] space-y-5 pb-20 md:pb-0" : "mx-auto max-w-[60rem] space-y-5"}>
       <div className="flex flex-wrap items-center gap-3">
-        <Avatar name={friend.name} seed={friend.email} size="lg" />
+        <Avatar name={friendLabel} seed={friend.email} size="lg" glyph={isInvitedPlaceholder ? "@" : undefined} />
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold [overflow-wrap:anywhere]">{friend.name}</h1>
-          <div className="flex min-w-0 text-sm text-neutral-500"><span className="min-w-0 truncate">{friend.email}</span>{friend.isPlaceholder && <span className="shrink-0 whitespace-nowrap">&nbsp;· invited, not signed up yet</span>}</div>
+          <h1 className="text-2xl font-bold [overflow-wrap:break-word]">{isInvitedPlaceholder ? breakableEmail(friend.email) : friendLabel}</h1>
+          {isInvitedPlaceholder ? (
+            <div className="text-sm text-neutral-500">invited · not signed up yet</div>
+          ) : (
+            <div className="flex min-w-0 text-sm text-neutral-500"><span className="min-w-0 truncate">{friend.email}</span></div>
+          )}
         </div>
       </div>
       {flashText(notice, "notice") && <div className="rounded-lg border border-brand/40 bg-brand-light px-3 py-2 text-sm text-brand-dark">{flashText(notice, "notice")}</div>}
       {friendship.status === "PENDING" && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
           <p className="text-sm font-medium text-amber-900">
-            Friend request pending — {friendship.requestedById === friendId ? `${friend.name} asked to connect with you.` : `you asked ${friend.name} to connect.`}
+            Friend request pending — {friendship.requestedById === friendId ? `${they} asked to connect with you.` : `you asked ${them} to connect.`}
           </p>
           <p className="mt-0.5 text-[13px] leading-5 text-amber-800">You can already split expenses together; {friendship.requestedById === friendId ? "accepting just confirms the friendship." : "they can accept whenever."}</p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -262,13 +303,13 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 </form>
                 <form action={declineFriendForm}>
                   <input type="hidden" name="friendId" value={friend.id} />
-                  <ConfirmButton variant="secondary" className="min-h-11 px-4 text-sm md:min-h-9" confirmMessage={`Decline ${friend.name}'s friend request? Expenses you already split stay exactly as recorded${net !== 0 ? `, and the balance (${directionText(net)}) still stands` : ""}. This page will close and you'll land on Friends.`}>Decline</ConfirmButton>
+                  <ConfirmButton variant="secondary" className="min-h-11 px-4 text-sm md:min-h-9" confirmMessage={`Decline ${their} friend request? Expenses you already split stay exactly as recorded${net !== 0 ? `, and the balance (${directionText(net)}) still stands` : ""}. This page will close and you'll land on Friends.`}>Decline</ConfirmButton>
                 </form>
               </>
             ) : (
               <form action={cancelFriendRequestForm}>
                 <input type="hidden" name="friendId" value={friend.id} />
-                <ConfirmButton variant="secondary" className="min-h-11 px-4 text-sm md:min-h-9" confirmMessage={`Cancel your friend request to ${friend.name}? Expenses you already split stay exactly as recorded${net !== 0 ? `, and the balance (${directionText(net)}) still stands` : ""}.`}>Cancel request</ConfirmButton>
+                <ConfirmButton variant="secondary" className="min-h-11 px-4 text-sm md:min-h-9" confirmMessage={`Cancel your friend request to ${them}? Expenses you already split stay exactly as recorded${net !== 0 ? `, and the balance (${directionText(net)}) still stands` : ""}.`}>Cancel request</ConfirmButton>
               </form>
             )}
           </div>
@@ -282,10 +323,10 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             size={144}
             ariaLabel={
               net === 0
-                ? `Settled up with ${friend.name}: no outstanding balance. ${legendSettlementText}`
+                ? `Settled up with ${them}: no outstanding balance. ${legendSettlementText}`
                 : net > 0
-                  ? `${friend.name} owes you ${formatMoney(net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you. ${legendSettlementText}`
-                  : `You owe ${friend.name} ${formatMoney(-net, cur)}. Teal is what you covered for ${friend.name}, orange is what ${friend.name} covered for you. ${legendSettlementText}`
+                  ? `${directionText(net)}. Teal is what you covered for ${them}, orange is what ${theyLower} covered for you. ${legendSettlementText}`
+                  : `${directionText(net)}. Teal is what you covered for ${them}, orange is what ${theyLower} covered for you. ${legendSettlementText}`
             }
           >
             {/* Direction only (ux-audit #74): a long name truncated here
@@ -306,7 +347,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             {net === 0 ? (
               <>
                 <div className="text-2xl font-semibold leading-snug tracking-tight text-ink [overflow-wrap:anywhere]">
-                  {hasScopeBalance ? `Scopes with ${friend.name} offset each other` : `You’re settled up with ${friend.name}`}
+                  {hasScopeBalance ? `Scopes with ${them} offset each other` : `You’re settled up with ${them}`}
                 </div>
                 <p className="mt-1 text-sm text-neutral-500">
                   {hasScopeBalance
@@ -317,10 +358,10 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             ) : (
               <>
                 <div className="text-2xl font-semibold leading-snug tracking-tight text-ink [overflow-wrap:anywhere]">
-                  {net > 0 ? `${friend.name} owes you ` : `You owe ${friend.name} `}
+                  {net > 0 ? `${they} owe${isInvitedPlaceholder ? "" : "s"} you ` : `You owe ${them} `}
                   <span className={`whitespace-nowrap tabular-nums ${net > 0 ? "text-brand" : "text-owe"}`}>{formatMoney(Math.abs(net), cur)}</span>
                 </div>
-                <p className="mt-1 text-[13px] leading-5 text-neutral-400">Across every scope below — outside groups and each shared group. History shows the pairwise ledger between you two, entry by entry.</p>
+                <p className="mt-1 text-[13px] leading-5 text-neutral-400">{breakdown.rows.length > 1 ? "Across every scope below — outside groups and each shared group. " : ""}History shows the pairwise ledger between you two, entry by entry.</p>
               </>
             )}
             {(coveredForThem > 0 || coveredForMe > 0 || legendSettlements.receivedCents > 0 || legendSettlements.paidCents > 0) && (
@@ -330,21 +371,21 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
               // entries are neutral ink — neither owed nor owe (#73).
               <p className="mx-auto mt-3 flex w-fit max-w-full flex-col items-start gap-x-3 gap-y-1 text-left text-sm md:mx-0 md:w-auto md:flex-row md:flex-wrap md:items-center">
                 <span className="inline-flex max-w-full items-start gap-1.5">
-                  <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-brand" />
-                  <span className="whitespace-nowrap font-semibold tabular-nums text-brand">{formatMoneySymbol(coveredForThem, cur)}</span>
-                  <span className="min-w-0 text-neutral-500 [overflow-wrap:anywhere]">you covered for {friend.name}</span>
+                  <span aria-hidden="true" className={`mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full ${coveredForThem > 0 ? "bg-brand" : "bg-neutral-300"}`} />
+                  <span className={`whitespace-nowrap font-semibold tabular-nums ${coveredForThem > 0 ? "text-brand" : "text-neutral-400"}`}>{formatMoneySymbol(coveredForThem, cur)}</span>
+                  <span className="min-w-0 text-neutral-500 [overflow-wrap:anywhere]">you covered for {them}</span>
                 </span>
                 <span className="inline-flex max-w-full items-start gap-1.5">
-                  <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-owe" />
-                  <span className="whitespace-nowrap font-semibold tabular-nums text-owe">{formatMoneySymbol(coveredForMe, cur)}</span>
-                  <span className="min-w-0 text-neutral-500 [overflow-wrap:anywhere]">{friend.name} covered for you</span>
+                  <span aria-hidden="true" className={`mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full ${coveredForMe > 0 ? "bg-owe" : "bg-neutral-300"}`} />
+                  <span className={`whitespace-nowrap font-semibold tabular-nums ${coveredForMe > 0 ? "text-owe" : "text-neutral-400"}`}>{formatMoneySymbol(coveredForMe, cur)}</span>
+                  <span className="min-w-0 text-neutral-500 [overflow-wrap:anywhere]">{they} covered for you</span>
                 </span>
                 {legendSettlements.receivedCents > 0 && (
                   <>
                     <span className="inline-flex max-w-full items-start gap-1.5">
                       <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-neutral-400" />
                       <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoneySymbol(legendSettlements.receivedCents, cur)}</span>
-                      <span className="min-w-0 text-neutral-500 [overflow-wrap:anywhere]">{friend.name} paid you in settlements</span>
+                      <span className="min-w-0 text-neutral-500 [overflow-wrap:anywhere]">{they} paid you in settlements</span>
                     </span>
                   </>
                 )}
@@ -353,7 +394,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                     <span className="inline-flex max-w-full items-start gap-1.5">
                       <span aria-hidden="true" className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full bg-neutral-400" />
                       <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoneySymbol(legendSettlements.paidCents, cur)}</span>
-                      <span className="min-w-0 text-neutral-500 [overflow-wrap:anywhere]">you paid {friend.name} in settlements</span>
+                      <span className="min-w-0 text-neutral-500 [overflow-wrap:anywhere]">you paid {them} in settlements</span>
                     </span>
                   </>
                 )}
@@ -369,7 +410,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             {(net !== 0 || hasScopeBalance) && (
               <div className="mt-4 hidden md:block">
                 <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className={buttonClass("primary", "min-h-12 px-6 text-base md:min-h-12")}>
-                  {net < 0 ? <><span className="min-w-0 truncate">Pay {friend.name}</span><span className="whitespace-nowrap">{formatMoney(Math.abs(net), cur)}</span></> : "Settle up"}
+                  {net < 0 ? <><span className="min-w-0 truncate">Pay {them}</span><span className="whitespace-nowrap">{formatMoney(Math.abs(net), cur)}</span></> : "Settle up"}
                 </Link>
               </div>
             )}
@@ -398,9 +439,9 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                       {row.groupAllSettled
                         ? `All settled in this group${row.netCents === 0 ? "" : ""}.`
                         : row.netCents > 0
-                          ? `${friend.name} owes you in this scope.`
+                          ? `${they} owe${isInvitedPlaceholder ? "" : "s"} you in this scope.`
                           : row.netCents < 0
-                            ? `You owe ${friend.name} in this scope.`
+                            ? `You owe ${them} in this scope.`
                             : row.groupId
                               ? `No plan payment between you two here. You: ${formatMoney(Math.abs(row.myGroupNetCents ?? 0), cur)} ${(row.myGroupNetCents ?? 0) > 0 ? "owed to you" : (row.myGroupNetCents ?? 0) < 0 ? "you owe" : "settled"} in the group pool.`
                               : "Settled in this scope."}
@@ -412,7 +453,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 </>
               );
               return row.groupId ? (
-                <Link key={row.key} href={`/groups/${row.groupId}?tab=balances`} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-neutral-50">
+                <Link key={row.key} href={`/groups/${row.groupId}?tab=balances`} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
                   {inner}
                 </Link>
               ) : (
@@ -424,18 +465,18 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
       )}
 
       <ScanActionCluster
-        scanSublabel={`Split with ${friend.name}`}
-        scanAriaLabel={`Scan a receipt to split with ${friend.name}`}
+        scanSublabel={`Split with ${them}`}
+        scanAriaLabel={`Scan a receipt to split with ${friendLabel}`}
         scanDestination={`/expenses/new?scan=1&friend=${friend.id}`}
-        addSublabel={`Split with ${friend.name}`}
-        addAriaLabel={`Add an expense split with ${friend.name}`}
+        addSublabel={`Split with ${them}`}
+        addAriaLabel={`Add an expense split with ${friendLabel}`}
         addHref={`/expenses/new?friend=${friend.id}`}
       />
 
       {net < 0 && (
         <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 border-t border-neutral-200 bg-white/95 px-4 py-3 backdrop-blur md:hidden">
           <Link href={`/settle?person=${friend.id}&back=/friends/${friend.id}`} className={buttonClass("primary", "mx-auto flex min-h-12 w-full max-w-xl text-base")}>
-            <span className="min-w-0 truncate">Pay {friend.name}</span><span className="whitespace-nowrap">{formatMoney(Math.abs(net), cur)}</span>
+            <span className="min-w-0 truncate">Pay {them}</span><span className="whitespace-nowrap">{formatMoney(Math.abs(net), cur)}</span>
           </Link>
         </div>
       )}
@@ -445,9 +486,10 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           <div className="px-1">
             <h2 className="text-lg font-semibold">History</h2>
             {pairwiseDiffers && <p className="text-[13px] leading-5 text-neutral-500">Running balance is pairwise between you two; the total at the top follows each group&rsquo;s settlement plan.</p>}
+            {hasForeignLedger && <p className="text-[13px] leading-5 text-neutral-500">Converted amounts use estimated rates; each row shows the share in its original currency.</p>}
           </div>
         )}
-        {ledger.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No expenses with {friend.name} yet. <Link href={`/expenses/new?friend=${friend.id}`} className="font-semibold text-brand hover:underline">Add the first one</Link>.</Card>}
+        {ledger.length === 0 && <Card className="p-6 text-center text-sm text-neutral-500">No expenses with {them} yet. <Link href={`/expenses/new?friend=${friend.id}`} className="rounded font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Add the first one</Link>.</Card>}
         {fullLedger.length > ledger.length && (
           <p className="px-1 text-[13px] text-neutral-500">
             Showing the latest {ledger.length} of {fullLedger.length} entries. Running balances include the older history.
@@ -459,31 +501,29 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
             <div className="relative divide-y divide-neutral-100 rounded-2xl bg-white px-4">
             <span aria-hidden="true" className="absolute bottom-5 left-[27px] top-5 w-px bg-neutral-200" />
             {g.items.map((h) => h.kind === "expense" ? (
-          <article key={`e-${h.expense.id}`} className="relative flex min-h-[52px] items-start gap-2.5 py-2.5 md:min-h-12">
+          <article key={`e-${h.expense.id}`} className="relative grid grid-cols-[1.5rem_minmax(0,1fr)_7rem] gap-x-2.5 py-2.5 md:grid-cols-[1.5rem_minmax(0,1fr)_10rem]">
             {timelineDot("expense", h.deltaCents)}
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="min-w-0 break-words text-[15px] font-medium leading-snug md:text-base">{h.expense.description}</span>
-                {h.expense.group ? <span className="max-w-36 truncate rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark md:max-w-none">{h.expense.group.name}</span> : null}
-                {h.expense.voidedAt ? <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}
-              </div>
-              <div className="text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidBy.name} paid <span className="whitespace-nowrap">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? <> · voided by {h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? friend.name : "a participant"} on <LocalDate iso={h.expense.voidedAt.toISOString()} /> — no longer counts</> : ""}</div>
-              {(!h.expense.voidedAt || h.expense.receiptId) && (
-                <div className="-ml-2 mt-0.5 flex items-center gap-1">
-                  {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} label={`${h.expense.description}, ${formatMoney(h.expense.amountInCents, h.expense.currency)}`} />}
-                  {h.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
-                </div>
-              )}
+            {/* #316: title spans the amount column too and the edit
+                pencil sits inline at its right end — no orphan action
+                line, no empty lower-right quadrant. */}
+            <div className="col-start-2 col-end-4 flex min-w-0 flex-wrap items-start gap-x-2">
+              <span className="min-w-0 flex-1 break-words pt-1 text-[15px] font-medium leading-snug max-[389px]:min-w-36 md:text-base">{h.expense.description}</span>
+              {h.expense.group ? <span className="mt-1 max-w-36 shrink truncate rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark max-[389px]:order-4 md:max-w-none">{h.expense.group.name}</span> : null}
+              {h.expense.voidedAt ? <span className="mt-1 shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}
+              {h.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-9" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
+              {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} label={`${h.expense.description}, ${formatMoney(h.expense.amountInCents, h.expense.currency)}`} className="-my-1 -mr-2" />}
             </div>
-            {effectColumn(h.deltaCents, h.balanceAfterCents)}
+            <div className="col-start-2 min-w-0 text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidById === friendId ? they : userLabel(h.expense.paidBy as LabelUser, me.id)} paid <span className="whitespace-nowrap">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>{expenseNote(h.expense, h.deltaCents) ? <> · {expenseNote(h.expense, h.deltaCents)}</> : ""}{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? <> · voided by {h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? them : "a participant"} on <LocalDate iso={h.expense.voidedAt.toISOString()} /> — no longer counts</> : ""}</div>
+            <div className="col-start-3 row-start-2">{effectColumn(h.deltaCents, h.balanceAfterCents, isThirdParty(h.expense) && !h.expense.voidedAt ? "group only" : "no effect")}</div>
           </article>
         ) : (
-          <article key={`s-${h.settlement.id}`} className="relative flex min-h-[52px] items-start gap-2.5 py-2.5 md:min-h-12">
+          <article key={`s-${h.settlement.id}`} className="relative grid grid-cols-[1.5rem_minmax(0,1fr)_7rem] gap-x-2.5 py-2.5 md:grid-cols-[1.5rem_minmax(0,1fr)_10rem]">
             {timelineDot("settlement", h.deltaCents)}
-            <div className="min-w-0 flex-1">
-              {/* flex-wrap: the status badge drops below the title on
-                  narrow screens instead of overlapping the effect
-                  column (verifier spot-check finding). */}
+            {/* Title spans the amount column (like expense rows,
+                #316); meta/actions sit in column 2 beside the effect
+                column — wrapping all of it in one grid cell stacked
+                the effect column underneath and ballooned the row. */}
+            <div className="col-start-2 col-end-4 min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-medium leading-snug md:text-base">
                 Settlement
                 <span className="max-w-36 truncate rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-600 md:max-w-none">
@@ -493,11 +533,13 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 {h.settlement.status === "VOIDED" && <span className="whitespace-nowrap rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                 {h.settlement.status === "VOID_REQUESTED" && <span className="whitespace-nowrap rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">Void requested</span>}
               </div>
+            </div>
+            <div className="col-start-2 min-w-0">
               {/* Amount in the subtitle for every status (ux-audit #71):
                   Confirm/Reject/Cancel/void must never be blind. Original
                   currency, like expense rows — the effect column already
                   shows the converted balance impact. */}
-              <div className="text-[13px] leading-5 text-neutral-500"><LocalDate iso={h.settlement.createdAt.toISOString()} /> · {h.settlement.fromUserId === me.id ? "You" : friend.name} paid {h.settlement.toUserId === me.id ? "you" : friend.name} <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(h.settlement.amountInCents, h.settlement.currency)}</span>{h.settlement.paidCurrency && h.settlement.paidAmountInCents !== null ? ` · paid ${formatMoney(h.settlement.paidAmountInCents, h.settlement.paidCurrency)}${h.settlement.rateSource ? ` (${h.settlement.rateSource}${h.settlement.rateDate ? `, ${h.settlement.rateDate}` : ""})` : ""}` : ""}{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
+              <div className="text-[13px] leading-5 text-neutral-500"><LocalDate iso={h.settlement.createdAt.toISOString()} /> · {h.settlement.fromUserId === me.id ? "You" : they} paid {h.settlement.toUserId === me.id ? "you" : them} <span className="whitespace-nowrap font-semibold tabular-nums text-neutral-700">{formatMoney(h.settlement.amountInCents, h.settlement.currency)}</span>{h.settlement.currency !== cur ? ` ≈ ${formatMoney(convertCurrency(h.settlement.amountInCents, h.settlement.currency, cur), cur)}` : ""}{h.settlement.paidCurrency && h.settlement.paidAmountInCents !== null ? ` · paid ${formatMoney(h.settlement.paidAmountInCents, h.settlement.paidCurrency)}${h.settlement.rateSource ? ` (${h.settlement.rateSource}${h.settlement.rateDate ? `, ${h.settlement.rateDate}` : ""})` : ""}` : ""}{h.settlement.status === "PENDING" ? " · doesn't count until confirmed" : ""}</div>
               {h.settlement.status === "PENDING" && h.settlement.recordedById !== me.id && (
                 <div className="mt-1.5 flex gap-2">
                   <form action={confirmSettlementForm}>
@@ -508,7 +550,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                   <form action={rejectSettlementForm}>
                     <input type="hidden" name="settlementId" value={h.settlement.id} />
                     <input type="hidden" name="back" value={`/friends/${friendId}`} />
-                    <ConfirmButton variant="secondary" className="px-2.5 py-1 text-xs" confirmMessage={`Reject this payment? ${h.settlement.fromUserId === me.id ? "You" : friend.name} paid ${h.settlement.toUserId === me.id ? "you" : friend.name} ${formatMoney(h.settlement.amountInCents, h.settlement.currency)}. It won't count toward balances, this can't be undone, and they'd need to record it again.`}>Reject</ConfirmButton>
+                    <ConfirmButton variant="secondary" className="px-2.5 py-1 text-xs" confirmMessage={`Reject this payment? ${h.settlement.fromUserId === me.id ? "You" : they} paid ${h.settlement.toUserId === me.id ? "you" : them} ${formatMoney(h.settlement.amountInCents, h.settlement.currency)}. It won't count toward balances, this can't be undone, and they'd need to record it again.`}>Reject</ConfirmButton>
                   </form>
                 </div>
               )}
@@ -516,19 +558,19 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 <form action={voidSettlementForm} className="mt-1.5">
                   <input type="hidden" name="settlementId" value={h.settlement.id} />
                   <input type="hidden" name="back" value={`/friends/${friendId}`} />
-                  <ConfirmButton variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-700" confirmMessage={`Cancel this entry? ${h.settlement.fromUserId === me.id ? "You" : friend.name} paid ${h.settlement.toUserId === me.id ? "you" : friend.name} ${formatMoney(h.settlement.amountInCents, h.settlement.currency)}. It won't count toward balances, this can't be undone, and you'd need to record it again.`}>Cancel entry</ConfirmButton>
+                  <ConfirmButton variant="ghost" className="px-2.5 py-1 text-xs text-neutral-600 hover:text-red-700" confirmMessage={`Cancel this entry? ${h.settlement.fromUserId === me.id ? "You" : they} paid ${h.settlement.toUserId === me.id ? "you" : them} ${formatMoney(h.settlement.amountInCents, h.settlement.currency)}. It won't count toward balances, this can't be undone, and you'd need to record it again.`}>Cancel entry</ConfirmButton>
                 </form>
               )}
               {h.settlement.status === "CONFIRMED" && (
                 <form action={voidSettlementForm} className="mt-1.5">
                   <input type="hidden" name="settlementId" value={h.settlement.id} />
                   <input type="hidden" name="back" value={`/friends/${friendId}`} />
-                  <ConfirmButton variant="ghost" className="whitespace-nowrap px-2.5 py-1 text-xs text-neutral-600 hover:text-red-700" confirmMessage={`Ask ${friend.name} to void this settlement? ${h.settlement.fromUserId === me.id ? "You" : friend.name} paid ${h.settlement.toUserId === me.id ? "you" : friend.name} ${formatMoney(h.settlement.amountInCents, h.settlement.currency)}. It keeps counting until they agree, and you can withdraw the request.`}>Request void</ConfirmButton>
+                  <ConfirmButton variant="ghost" className="whitespace-nowrap px-2.5 py-1 text-xs text-neutral-600 hover:text-red-700" confirmMessage={`Ask ${them} to void this settlement? ${h.settlement.fromUserId === me.id ? "You" : they} paid ${h.settlement.toUserId === me.id ? "you" : them} ${formatMoney(h.settlement.amountInCents, h.settlement.currency)}. It keeps counting until they agree, and you can withdraw the request.`}>Request void</ConfirmButton>
                 </form>
               )}
               {h.settlement.status === "VOID_REQUESTED" && h.settlement.voidRequestedById !== me.id && (
-                <div className="mt-1.5 w-[calc(100%+8.625rem)] space-y-2 md:w-[calc(100%+10.625rem)]">
-                  <p className="text-[13px] leading-5 text-neutral-500">{friend.name} asked to void this settlement. It keeps counting unless you agree.</p>
+                <div className="mt-1.5 w-[calc(100%+7.625rem)] space-y-2 md:w-[calc(100%+10.625rem)]">
+                  <p className="text-[13px] leading-5 text-neutral-500">{they} asked to void this settlement. It keeps counting unless you agree.</p>
                   <div className="flex flex-wrap gap-2">
                   <form action={confirmVoidSettlementForm}>
                     <input type="hidden" name="settlementId" value={h.settlement.id} />
@@ -544,8 +586,8 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 </div>
               )}
               {h.settlement.status === "VOID_REQUESTED" && h.settlement.voidRequestedById === me.id && (
-                <div className="mt-1.5 w-[calc(100%+8.625rem)] space-y-2 md:w-[calc(100%+10.625rem)]">
-                  <p className="text-[13px] leading-5 text-neutral-500">You asked to void this — it keeps counting until {friend.name} agrees.</p>
+                <div className="mt-1.5 w-[calc(100%+7.625rem)] space-y-2 md:w-[calc(100%+10.625rem)]">
+                  <p className="text-[13px] leading-5 text-neutral-500">You asked to void this — it keeps counting until {theyLower} agree{isInvitedPlaceholder ? "" : "s"}.</p>
                   <form action={rejectVoidSettlementForm}>
                     <input type="hidden" name="settlementId" value={h.settlement.id} />
                     <input type="hidden" name="back" value={`/friends/${friendId}`} />
@@ -554,7 +596,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 </div>
               )}
             </div>
-            {effectColumn(h.deltaCents, h.balanceAfterCents)}
+            <div className="col-start-3 row-start-2">{effectColumn(h.deltaCents, h.balanceAfterCents)}</div>
           </article>
             ))}
             </div>

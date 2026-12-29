@@ -26,7 +26,7 @@ describe("friends list (#196-#200)", () => {
   });
   it("#199 invited marker cannot truncate away (now its own subline, #307)", () => {
     expect(friends).toContain("invited · not signed up yet</span>");
-    expect(friend).toContain("· invited, not signed up yet</span>");
+    expect(friend).toContain("invited · not signed up yet</div>"); // #312: own subline, email shown once in header
   });
   it("#200 request actions one mobile row, desktop restored", () => {
     expect(friends).toContain("flex-col gap-y-2");

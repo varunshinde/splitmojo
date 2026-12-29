@@ -120,7 +120,11 @@ export default async function InsightsPage({
   const deltaText =
     summary.deltaCents === null || range.previousLabel === null
       ? null
-      : summary.deltaCents === 0
+      : summary.previousTotalCents === 0 && !summary.hasEarlierHistory
+        ? // #243: no earlier spending at all — the delta would be the
+          // whole total dressed as growth.
+          "No earlier spending to compare with yet."
+        : summary.deltaCents === 0
         ? `Same as ${range.previousLabel}.`
         : `${formatMoney(Math.abs(summary.deltaCents), currency)} ${summary.deltaCents > 0 ? "more" : "less"} than ${range.previousLabel}.`;
 
@@ -396,7 +400,7 @@ export default async function InsightsPage({
         <InsightsExplorer
           currency={currency}
           periodLabel={range.label}
-          previousLabel={range.previousLabel}
+          previousLabel={summary.hasEarlierHistory ? range.previousLabel : null}
           totalCents={summary.totalCents}
           categories={summary.categories}
           parts={categoryParts}

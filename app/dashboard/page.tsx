@@ -14,6 +14,7 @@ import { BalanceRow, SettleRow } from "@/components/BalanceViz";
 import { SplitCoin } from "@/components/SplitCoin";
 import { ScanActionCluster } from "@/components/ScanActionCluster";
 import { flashText } from "@/lib/flash";
+import { userLabel } from "@/lib/activity-render";
 import { settleQueue } from "@/lib/balance-viz";
 import { acceptFriendForm, acceptGroupInviteForm, blockUserForm, declineFriendForm, declineGroupInviteForm } from "../actions";
 
@@ -254,21 +255,27 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   const u = userById.get(userId);
                   if (!u) return null;
                   const youPay = netCents < 0;
+                  // #312 sibling: placeholder identity is the invited
+                  // email with an @ avatar, never the raw stored name.
+                  const label = userLabel({ id: userId, ...u }, me.id);
+                  const glyph = u.isPlaceholder && label === u.email ? "@" : undefined;
                   return (
                     <SettleRow
                       key={href}
-                      fromName={youPay ? "You" : u.name}
+                      fromName={youPay ? "You" : label}
                       fromSeed={youPay ? me.email : u.email}
                       fromAvatarName={youPay ? me.name : undefined}
-                      toName={youPay ? u.name : "You"}
+                      fromGlyph={youPay ? undefined : glyph}
+                      toName={youPay ? label : "You"}
                       toSeed={youPay ? u.email : me.email}
                       toAvatarName={youPay ? undefined : me.name}
+                      toGlyph={youPay ? glyph : undefined}
                       amountCents={Math.abs(netCents)}
                       currency={cur}
                       tone={youPay ? "owe" : "owed"}
                       scopeLabel={scopeLabel}
                       action={
-                        <Link href={href} aria-label={`Settle up with ${u.name} — ${youPay ? "you owe" : "owes you"} ${formatMoney(Math.abs(netCents), cur)} — ${scopeLabel}`} className={buttonClass(youPay ? "primary" : "secondary")}>Settle up</Link>
+                        <Link href={href} aria-label={`Settle up with ${label} — ${youPay ? "you owe" : "owes you"} ${formatMoney(Math.abs(netCents), cur)} — ${scopeLabel}`} className={buttonClass(youPay ? "primary" : "secondary")}>Settle up</Link>
                       }
                     />
                   );
@@ -305,10 +312,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                     .map((row) => `${row.label === "Outside groups" ? "Outside" : row.label.startsWith("In ") ? row.label.slice(3) : row.label} ${row.netCents > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(row.netCents), cur)}`);
                   const scopeNote = scopeSegments.join(" · ");
                   const lead = netCents > 0 ? "owes you" : netCents < 0 ? "you owe" : "scopes offset";
+                  const label = userLabel({ id: userId, ...u }, me.id);
                   return (
                     <BalanceRow
                       key={userId}
-                      name={u.name}
+                      name={label}
+                      avatarGlyph={u.isPlaceholder && label === u.email ? "@" : undefined}
                       seed={u.email}
                       note={u.isPlaceholder ? "(invited)" : undefined}
                       direction={`${lead} · ${scopeNote}`}
@@ -325,7 +334,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             )}
             {settledFriends.length > 0 && balanceRows.length > 0 && (
               <p className="border-t border-neutral-100 px-2 pb-1 pt-3 text-[13px] text-neutral-400">
-                Settled up with {settledFriends.length <= 3 ? settledFriends.map((friend) => friend.name).join(", ") : `${settledFriends.length} friends`}
+                Settled up with {settledFriends.length <= 3 ? settledFriends.map((friend) => userLabel(friend, me.id)).join(", ") : `${settledFriends.length} friends`}
               </p>
             )}
           </section>

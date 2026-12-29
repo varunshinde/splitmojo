@@ -33,18 +33,23 @@ export function AvatarFlow({
   fromName,
   fromSeed,
   fromAvatarName,
+  fromGlyph,
   toName,
   toSeed,
   toAvatarName,
+  toGlyph,
   size = "md",
 }: {
   fromName: string;
   fromSeed?: string;
   /** Real name for initials when the label is "You". */
   fromAvatarName?: string;
+  /** Glyph instead of initials (email-only invitees, #312). */
+  fromGlyph?: string;
   toName: string;
   toSeed?: string;
   toAvatarName?: string;
+  toGlyph?: string;
   size?: "sm" | "balance" | "md" | "lg";
 }) {
   return (
@@ -52,10 +57,10 @@ export function AvatarFlow({
       {/* On phones the name text carries direction; dropping the
           from-avatar keeps names from truncating next to the action. */}
       <span className="hidden sm:inline-flex">
-        <Avatar name={fromAvatarName ?? fromName} seed={fromSeed} size={size} />
+        <Avatar name={fromAvatarName ?? fromName} seed={fromSeed} size={size} glyph={fromGlyph} />
       </span>
       <DirectionArrow />
-      <Avatar name={toAvatarName ?? toName} seed={toSeed} size={size} />
+      <Avatar name={toAvatarName ?? toName} seed={toSeed} size={size} glyph={toGlyph} />
     </span>
   );
 }
@@ -115,6 +120,7 @@ export function BalanceHero({
 export function BalanceRow({
   name,
   avatarName,
+  avatarGlyph,
   seed,
   note,
   direction,
@@ -129,6 +135,7 @@ export function BalanceRow({
   name: string;
   /** Real name for initials when the label is "You". */
   avatarName?: string;
+  avatarGlyph?: string;
   seed?: string;
   note?: string;
   direction: string;
@@ -148,7 +155,7 @@ export function BalanceRow({
 }) {
   const inner = (
     <>
-      <Avatar name={avatarName ?? name} seed={seed} size="balance" />
+      <Avatar name={avatarName ?? name} seed={seed} size="balance" glyph={avatarGlyph} />
       <span className="min-w-0 flex-1">
         <span className={wrapName ? "block break-words text-base font-medium leading-5 text-ink" : "block truncate text-base font-medium leading-5 text-ink"}>
           {name}
@@ -222,9 +229,11 @@ export function SettleRow({
   fromName,
   fromSeed,
   fromAvatarName,
+  fromGlyph,
   toName,
   toSeed,
   toAvatarName,
+  toGlyph,
   amountCents,
   currency,
   tone,
@@ -234,9 +243,11 @@ export function SettleRow({
   fromName: string;
   fromSeed?: string;
   fromAvatarName?: string;
+  fromGlyph?: string;
   toName: string;
   toSeed?: string;
   toAvatarName?: string;
+  toGlyph?: string;
   amountCents: number;
   currency: string;
   tone: "owe" | "owed" | "neutral";
@@ -256,7 +267,7 @@ export function SettleRow({
     // amount only, no avatar pair. Wide: avatar pair + inline amount.
     <div className="@container flex min-h-[52px] items-center gap-x-3 px-2 py-2 md:min-h-12">
       <span className="hidden @min-[30rem]:inline-flex">
-        <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} size="balance" />
+        <AvatarFlow fromName={fromName} fromSeed={fromSeed} fromAvatarName={fromAvatarName} fromGlyph={fromGlyph} toName={toName} toSeed={toSeed} toAvatarName={toAvatarName} toGlyph={toGlyph} size="balance" />
       </span>
       <div className="min-w-0 flex-1">
         <div data-settle-name className="break-words text-base font-medium leading-5 text-ink @min-[30rem]:truncate">
