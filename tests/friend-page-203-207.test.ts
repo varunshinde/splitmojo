@@ -17,9 +17,10 @@ describe("friend page (#203-#207)", () => {
     expect(friend).toContain("History shows the pairwise ledger between you two");
   });
   it("#204 unbreakable names wrap anywhere, amount stays whole", () => {
-    expect(friend).toContain('className="text-2xl font-bold [overflow-wrap:anywhere]"');
+    // #312: header breaks at @/. boundaries for placeholder emails.
+    expect(friend).toContain('className="text-2xl font-bold [overflow-wrap:break-word]"');
     expect(friend).toContain("w-full min-w-0 max-w-full flex-1");
-    expect(friend).toContain('<span className="min-w-0 truncate">Pay {friend.name}</span>');
+    expect(friend).toContain('<span className="min-w-0 truncate">Pay {them}</span>');
   });
   it("#205 pending banner with direction-correct actions", () => {
     expect(friend).toContain('friendship.status === "PENDING"');

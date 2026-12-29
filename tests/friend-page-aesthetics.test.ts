@@ -25,14 +25,16 @@ describe("friend page type rhythm matches group/dashboard (#97)", () => {
 
 describe("ledger amounts form one flush-right column (#97)", () => {
   it("effect column is fixed width at both viewports", () => {
-    expect(friend).toContain('className="w-32 shrink-0 text-right md:w-40"');
-    expect(friend).not.toContain("w-32 shrink-0 text-right md:w-auto");
+    // #316: fixed grid track (7rem mobile, 10rem desktop), amounts
+    // still one flush-right column.
+    expect(friend).toContain("grid-cols-[1.5rem_minmax(0,1fr)_7rem]");
+    expect(friend).toContain("md:grid-cols-[1.5rem_minmax(0,1fr)_10rem]");
   });
-  it("Edit/Receipt live in the action row under the subtitle, not after amounts", () => {
-    const actionRow = friend.indexOf("-ml-2 mt-0.5 flex items-center gap-1");
-    const effectCall = friend.indexOf("{effectColumn(h.deltaCents, h.balanceAfterCents)}");
-    expect(actionRow).toBeGreaterThan(-1);
-    expect(effectCall).toBeGreaterThan(actionRow);
+  it("Edit/Receipt live inline in the title row, not after amounts (#316)", () => {
+    const titleRow = friend.indexOf("col-start-2 col-end-4 flex min-w-0 flex-wrap items-start");
+    const effectCall = friend.indexOf("{effectColumn(h.deltaCents, h.balanceAfterCents,");
+    expect(titleRow).toBeGreaterThan(-1);
+    expect(effectCall).toBeGreaterThan(titleRow);
     // The old trailing placement is gone.
     expect(friend).not.toContain("min-h-11 shrink-0 items-center px-1");
   });

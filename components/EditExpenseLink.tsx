@@ -13,7 +13,7 @@ export function EditExpenseLink({ expenseId, label, className = "" }: { expenseI
       href={`/expenses/${expenseId}/edit`}
       aria-label={ariaLabel}
       title={ariaLabel}
-      className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition duration-150 hover:bg-brand-light hover:text-brand-dark active:scale-95 md:h-9 md:w-9 ${className}`}
+      className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition duration-150 hover:bg-brand-light hover:text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-95 md:h-9 md:w-9 ${className}`}
     >
       <svg
         fill="none"

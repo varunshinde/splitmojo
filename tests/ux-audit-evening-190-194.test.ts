@@ -21,7 +21,7 @@ describe("#190 invite cards compact, actions never split", () => {
   it("every invitation/settle action names its target (#298)", () => {
     expect(dash).toContain("Accept group invitation to ${group.name}");
     expect(dash).toContain("Decline friend request from ${requester.name}");
-    expect(dash).toContain("Settle up with ${u.name}");
+    expect(dash).toContain("Settle up with ${label}");
     expect(dash).not.toContain('className="ml-auto"');
   });
   it("requester email stays fully visible, not truncated", () => {
