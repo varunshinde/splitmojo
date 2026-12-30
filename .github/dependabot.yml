@@ -13,6 +13,16 @@ updates:
       # with ERESOLVE (CI run 112 / issue #28). Re-enable once upstream
       # widens the peer range to include TypeScript 7.
       - dependency-name: "eslint-config-next"
+      # Prisma 8 removes `prisma generate` (replaced by `contract emit`),
+      # so a CLI-only major bump breaks CI at "Generate Prisma client"
+      # while @prisma/client and the adapters stay on 7.x (CI runs 297/298,
+      # issues #319/#321). Moving to Prisma 8 is a deliberate migration of
+      # the whole @prisma/* stack, not a Dependabot bump. Minor/patch 7.x
+      # updates still flow.
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
