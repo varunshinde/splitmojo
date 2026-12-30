@@ -178,7 +178,9 @@ The full model lives in [SECURITY.md](SECURITY.md); the short version:
 | **Throttling** | Login lockout per account+IP plus a per-email backstop; code attempts claimed atomically; signup and email sends rate-limited per email and per IP |
 | **No enumeration** | Login, signup, resend, and reset responses never reveal whether an account exists |
 | **Authorization (IDOR)** | Every read/write is scoped to the session user in `lib/data.ts`; non-members get **404**; covered by two-user DB tests |
-| **Settlements** | Two-step record → confirm; voids of confirmed payments need counterparty agreement |
+| **Settlements** | Two-step record → confirm; voids of confirmed payments need counterparty agreement; every transition is an atomic conditional update, so concurrent confirm/reject/cancel has exactly one winner |
+| **Blocks** | A block is a mutual boundary in groups too: a third party cannot invite a blocked person into the blocker's group (the invitation is silently suppressed, never revealed), acceptance re-checks, and new charges or settlement claims directly across a block are refused; history and pre-existing balances stand |
+| **Account mail** | Reset/verification links are minted by a server-only helper that sends only to the account's own stored email — never to a caller-chosen address; suspended accounts' live sessions stop authenticating immediately |
 | **Activity privacy** | Feeds store structured references, never names — a deleted user's history reads "Deleted user" everywhere |
 | **Headers** | Per-request nonce CSP (`strict-dynamic`, no `unsafe-inline` for scripts in production), HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options: DENY` |
 | **Database** | The app connects as a **limited-privilege role** (row CRUD only — no DDL, no DROP); the owner credential is not in the app's environment |
