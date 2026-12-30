@@ -3,19 +3,19 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { createSession, destroySession, getCurrentUser, requireUser, SESSION_COOKIE } from "@/lib/auth";
-import { DUMMY_PASSWORD_HASH, generateSessionToken, hashPassword, hashToken, validateNewPassword, verifyPassword, MIN_PASSWORD_LENGTH } from "@/lib/auth-utils";
+import { DUMMY_PASSWORD_HASH, hashPassword, hashToken, validateNewPassword, verifyPassword, MIN_PASSWORD_LENGTH } from "@/lib/auth-utils";
 import { decideSignup, normalizeEmail, isValidEmail } from "@/lib/friends";
 import { isDisposableEmail } from "@/lib/disposable-domains";
 import { checkEmailSendIpThrottle, checkEmailSendThrottle, checkLoginEmailBackstop, checkLoginIpThrottle, checkLoginLockout, checkSettingsPwLockout, checkSignupThrottle, clientIp, recordAttempt } from "@/lib/ratelimit";
-import { deviceCodeEmailHtml, existingAccountEmailHtml, getAppUrl, newSigninAlertEmailHtml, resetEmailHtml, sendEmail, verificationEmailHtml, type SigninContext } from "@/lib/mail";
+import { deviceCodeEmailHtml, existingAccountEmailHtml, newSigninAlertEmailHtml, sendEmail, type SigninContext } from "@/lib/mail";
 import {
   challengeState, describeDevice, deviceTokenFor, deviceTrustExpiry, generateDeviceToken, generateLoginCode, hashDeviceToken, hashLoginCode, legacyDeviceToken, locationChanged,
   locationLabel, loginCodeMatches, parseDeviceTokens, parseGeo, removeDeviceToken, serializeDeviceTokens, upsertDeviceToken, DEVICE_CHALLENGE_COOKIE, DEVICE_TOKEN_COOKIE, DEVICE_TOKEN_MAX_AGE_S, LOGIN_CODE_MAX_ATTEMPTS, LOGIN_CODE_TTL_MS,
 } from "@/lib/device";
 import { flashUrl, passwordFlashCode, settingsFlashUrl, type FlashCode } from "@/lib/flash";
 import { AUTH_FORM_ECHO_COOKIE, AUTH_FORM_ECHO_MAX_AGE_S, serializeAuthFormEcho, type AuthFormEcho } from "@/lib/auth-form-echo";
-import { RESET_TTL_MS, tokenExpiry, tokenState, VERIFICATION_TTL_MS } from "@/lib/tokens";
-import { issueVerificationToken } from "@/lib/email-tokens";
+import { tokenState } from "@/lib/tokens";
+import { sendResetEmail, sendVerificationEmail } from "@/lib/auth-mail";
 import { capString, MAX_NAME_LEN } from "@/lib/validate";
 import { reportAuthFailure } from "@/lib/report-error";
 import { deleteOwnAccount } from "@/lib/account-deletion";
@@ -99,26 +99,9 @@ async function inBackground(task: () => Promise<unknown>, flow = "background") {
 }
 
 
-/** Issue a fresh verification token (invalidating prior unused ones) and
- *  email the link. Returns the send result so callers can surface outages. */
-export async function sendVerificationEmail(userId: string, email: string) {
-  const raw = await issueVerificationToken(userId);
-  const link = `${getAppUrl()}/verify-email?token=${raw}`;
-  return sendEmail({ to: email, subject: "Verify your SplitMojo email", html: verificationEmailHtml(link) });
-}
-
-export async function sendResetEmail(userId: string, email: string) {
-  await prisma.passwordResetToken.updateMany({
-    where: { userId, usedAt: null },
-    data: { usedAt: new Date() },
-  });
-  const raw = generateSessionToken();
-  await prisma.passwordResetToken.create({
-    data: { tokenHash: hashToken(raw), userId, expiresAt: tokenExpiry(RESET_TTL_MS) },
-  });
-  const link = `${getAppUrl()}/reset-password?token=${raw}`;
-  return sendEmail({ to: email, subject: "Reset your SplitMojo password", html: resetEmailHtml(link) });
-}
+// NOTE (#330): sendResetEmail / sendVerificationEmail live in
+// lib/auth-mail.ts, never here. Every export of this "use server" file
+// is a remotely callable server action; only form actions belong here.
 
 export async function signupAction(formData: FormData) {
   const hdrs = await headers();
@@ -190,7 +173,7 @@ export async function signupAction(formData: FormData) {
     // owner can still use the resend link on the login page later.
     redirect(done);
   }
-  const sent = await sendVerificationEmail(userId, email);
+  const sent = await sendVerificationEmail(userId);
   if (!sent.ok) {
     await backTo("/signup", "signup_send_failed", { name, email });
   }
@@ -523,7 +506,7 @@ export async function resendVerificationAction(formData: FormData) {
       const user = await prisma.user.findUnique({ where: { email } });
       if (user && !user.emailVerifiedAt && !user.isPlaceholder) {
         await recordAttempt("verify_resend", email, ip, true);
-        const sent = await sendVerificationEmail(user.id, email);
+        const sent = await sendVerificationEmail(user.id);
         if (!sent.ok) throw new Error("verification resend email failed");
       }
     }, "resend_verification");
@@ -545,7 +528,7 @@ export async function forgotPasswordAction(formData: FormData) {
       const user = await prisma.user.findUnique({ where: { email } });
       if (user && !user.isPlaceholder) {
         await recordAttempt("password_reset", email, ip, true);
-        const sent = await sendResetEmail(user.id, email);
+        const sent = await sendResetEmail(user.id);
         if (!sent.ok) throw new Error("password reset email failed");
       }
     }, "forgot_password");
