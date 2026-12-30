@@ -26,6 +26,7 @@ import { checkActionThrottle, clientIp, recordAction } from "./ratelimit";
 import { MAX_GROUP_INVITEES, MAX_GROUP_NAME_LEN, parseCurrency } from "./validate";
 import { notify } from "./notifications";
 import { isBlockedWithAny } from "./blocks";
+import { summarizeGroupInviteOutcomes, type GroupInviteOutcome } from "./group-page";
 
 // Mobile API v1 friends + groups service layer.
 //
@@ -593,7 +594,6 @@ export async function createGroup(
   );
 }
 
-type GroupInviteOutcome = "added" | "declined" | "invalid";
 
 /** One group invitation, mirroring the web invite helper step for step. */
 async function inviteGroupMember(me: User, groupId: string, email: string, ip: string): Promise<GroupInviteOutcome> {
@@ -601,6 +601,9 @@ async function inviteGroupMember(me: User, groupId: string, email: string, ip: s
   const { user } = await resolveUserByEmail(email);
   const prior = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: user.id, groupId } } });
   if (prior?.status === "DECLINED") return "declined";
+  // #323: already a member — no activity/notification/email, and the
+  // caller reports it truthfully instead of counting an invitation.
+  if (prior?.status === "MEMBER") return "already-member";
   const memberRows = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" }, select: { userId: true } });
   if (await isBlockedWithAny(user.id, memberRows.map((m) => m.userId))) {
     // Suppressed invitation (#331: block vs any current member, either
@@ -656,10 +659,12 @@ export async function addGroupMembers(
   const ip = clientIp(headersList);
   const outcomes: GroupInviteOutcome[] = [];
   for (const email of list) outcomes.push(await inviteGroupMember(me, groupId, email, ip));
-  if (outcomes.every((o) => o === "invalid")) {
+  const summary = summarizeGroupInviteOutcomes(outcomes);
+  if (summary === "already-member") return apiJson({ status: "already_member", recorded: 0 });
+  if (summary === "invalid") {
     return apiError(400, "member_email_invalid", "Enter a valid email address.");
   }
-  if (outcomes.every((o) => o === "declined")) {
+  if (summary === "declined") {
     return apiError(409, "member_previously_declined", "That person previously declined this group.");
   }
   return apiJson({ status: "invitations_recorded", recorded: outcomes.filter((o) => o === "added").length });
