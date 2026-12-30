@@ -41,6 +41,9 @@ export interface MyShareEntry {
 }
 
 export interface RankedAmount {
+  /** Stable identity when rows are people (#325): two members can
+   *  share a display name and must never merge or share a key. */
+  id?: string;
   name: string;
   cents: number;
   percent: number;

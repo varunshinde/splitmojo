@@ -25,13 +25,16 @@ import { LocalDate, LocalDateTime } from "@/components/LocalDate";
 import { getViewerCalendarNow } from "@/lib/viewer-time-server";
 import { coinFraction } from "@/lib/split-coin";
 import { groupCoinSubline } from "@/lib/group-subline";
+import { parseGroupTab, trimLeadingZeroMonths } from "@/lib/group-page";
+import { cookies } from "next/headers";
+import { GROUP_INVITE_ECHO_COOKIE, parseAuthFormEcho } from "@/lib/auth-form-echo";
 export const dynamic = "force-dynamic";
 
 export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; view?: string; notice?: string; error?: string }> }) {
   const me = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
-  const tab = sp.tab === "settle" ? "balances" : sp.tab === "charts" ? "expenses" : sp.tab ?? "balances";
+  const tab = parseGroupTab(sp.tab);
   // Membership-scoped fetch: a non-member gets a 404, never the group's data.
   // Parallel (#157): invite-friend list does not depend on the group
   // row; fetching it serially at the end added a full round trip.
@@ -40,6 +43,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     getFriends(me.id).catch(() => []),
   ]);
   if (!group) notFound();
+  // #323: typed invite email survives an invite error (echo cookie).
+  const inviteEmailEcho = sp.error ? parseAuthFormEcho((await cookies()).get(GROUP_INVITE_ECHO_COOKIE)?.value).email : "";
 
   // R1: activity text is rendered from user ids against CURRENT rows, so
   // renames and deletions ("Deleted user") show correctly with no stored
@@ -149,14 +154,18 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const byMonthMap = new Map<string, number>();
   const byCatMap = new Map<string, number>();
-  const byPayerMap = new Map<string, number>();
+  // #325: aggregate payers by user id, not display name — same-named
+  // members must not merge, and the viewer reads "You" like the rows.
+  const byPayerMap = new Map<string, { name: string; cents: number }>();
   for (const e of group.expenses) {
     if (e.voidedAt) continue;
     const base = convertCurrency(e.amountInCents, e.currency, group.baseCurrency);
     const monthKey = e.date.toISOString().slice(0, 7);
     byMonthMap.set(monthKey, (byMonthMap.get(monthKey) ?? 0) + base);
     byCatMap.set(e.category, (byCatMap.get(e.category) ?? 0) + base);
-    byPayerMap.set(e.paidBy.name, (byPayerMap.get(e.paidBy.name) ?? 0) + base);
+    const payer = byPayerMap.get(e.paidById) ?? { name: e.paidById === me.id ? "You" : e.paidBy.name, cents: 0 };
+    payer.cents += base;
+    byPayerMap.set(e.paidById, payer);
   }
   const ranked = (map: Map<string, number>) => {
     const total = [...map.values()].reduce((sum, cents) => sum + cents, 0);
@@ -167,7 +176,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   // #146: month coins end at the viewer's local current month.
   const calendarNow = await getViewerCalendarNow();
   const currentMonthIndex = calendarNow.getUTCFullYear() * 12 + calendarNow.getUTCMonth();
-  const byMonth = Array.from({ length: 6 }, (_, offset) => {
+  const byMonthWindow = Array.from({ length: 6 }, (_, offset) => {
     const index = currentMonthIndex - 5 + offset;
     const year = Math.floor(index / 12);
     const month = index % 12;
@@ -180,8 +189,12 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       isCurrent: index === currentMonthIndex,
     };
   });
+  const byMonth = trimLeadingZeroMonths(byMonthWindow);
   const byCategory = ranked(byCatMap);
-  const byPayer = ranked(byPayerMap);
+  const payerTotal = [...byPayerMap.values()].reduce((sum, p) => sum + p.cents, 0);
+  const byPayer = [...byPayerMap.entries()]
+    .map(([id, p]) => ({ id, name: p.name, cents: p.cents, percent: payerTotal > 0 ? Math.round((p.cents / payerTotal) * 100) : 0 }))
+    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const largestExpenses = group.expenses
     .filter((e) => !e.voidedAt)
     .map((e) => ({ e, base: convertCurrency(e.amountInCents, e.currency, group.baseCurrency) }))
@@ -222,7 +235,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             key={t.key}
             href={`/groups/${id}?tab=${t.key}`}
             aria-current={tab === t.key ? "page" : undefined}
-            className={`flex min-h-11 items-center justify-center rounded-lg px-2 text-sm font-semibold transition md:min-h-10 ${tab === t.key ? "bg-raised text-ink shadow-sm" : "text-neutral-600 hover:text-ink"}`}
+            className={`flex min-h-11 items-center justify-center rounded-lg px-2 text-sm font-semibold transition-[background-color,color] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-10 ${tab === t.key ? "bg-raised text-ink shadow-sm" : "text-neutral-600 hover:text-ink"}`}
           >
             {t.label}
           </Link>
@@ -299,8 +312,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                   {largestExpenses.map(({ e, base }) => (
                     <div key={e.id} className="flex min-h-[52px] items-center gap-3 py-2 md:min-h-12">
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-base font-medium">{e.description}</span>
-                        <span className="block text-[13px] text-neutral-500">{e.category} · Paid by {e.paidBy.name} · {e.date.toISOString().slice(0, 10)}</span>
+                        <span className="block break-words text-base font-medium">{e.description}</span>
+                        <span className="block text-[13px] text-neutral-500">{e.category} · Paid by {e.paidById === me.id ? "You" : e.paidBy.name} · {e.date.toISOString().slice(0, 10)}</span>
                       </span>
                       <span className="shrink-0 text-base font-semibold tabular-nums">{formatMoneySymbol(base, group.baseCurrency)}</span>
                     </div>
@@ -312,12 +325,16 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         </div>
       )}
 
-      {tab === "balances" && group.members.filter((m) => m.status === "MEMBER").length === 1 && !group.members.some((m) => m.status === "INVITED") && group.expenses.length === 0 && group.settlements.length === 0 && (
+      {tab === "balances" && group.members.filter((m) => m.status === "MEMBER").length === 1 && group.expenses.length === 0 && group.settlements.length === 0 && (
         <div className="space-y-8">
           <Card>
-            <h2 className="mb-1 text-lg font-semibold">Invite people to split with</h2>
-            <p className="mb-4 text-sm text-neutral-500">This group is just you so far. Invite someone and balances, the coin, and the settle plan appear here. They become members only when they accept.</p>
-            <InviteMembersForm groupId={id} friends={inviteFriends} />
+            <h2 className="mb-1 text-lg font-semibold">{group.members.some((m) => m.status === "INVITED") ? "Waiting for your invitation to be accepted" : "Invite people to split with"}</h2>
+            <p className="mb-4 text-sm text-neutral-500">
+              {group.members.some((m) => m.status === "INVITED")
+                ? `1 member · ${group.members.filter((m) => m.status === "INVITED").length} invited · 0 expenses. Balances, the coin, and the settle plan appear here once someone accepts or you add an expense. Nothing is charged to invited people before they accept.`
+                : "This group is just you so far. Invite someone and balances, the coin, and the settle plan appear here. They become members only when they accept."}
+            </p>
+            <InviteMembersForm groupId={id} friends={inviteFriends} initialEmail={inviteEmailEcho} />
           </Card>
           <ScanActionCluster
             scanLabel="Scan a receipt"
@@ -330,7 +347,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         </div>
       )}
 
-      {tab === "balances" && !(group.members.filter((m) => m.status === "MEMBER").length === 1 && !group.members.some((m) => m.status === "INVITED") && group.expenses.length === 0 && group.settlements.length === 0) && (
+      {tab === "balances" && !(group.members.filter((m) => m.status === "MEMBER").length === 1 && group.expenses.length === 0 && group.settlements.length === 0) && (
         <div className="space-y-8">
           <Card className="px-5 py-5">
             <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
@@ -395,7 +412,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 {group.members.filter((m) => m.status === "INVITED").map((m) => (
                   <div key={m.userId} className="flex min-w-16 flex-col items-center text-center opacity-70">
                     <CoinDisc fraction={null} size={52} ariaLabel={`${m.user.email}: invitation pending.`} />
-                    <div className="mt-1.5 min-h-8 max-w-24 break-all text-xs font-semibold leading-4">{m.user.email}</div>
+                    <div title={m.user.email} className="mt-1.5 min-h-8 w-24 max-w-24 truncate text-xs font-semibold leading-4">{m.user.email}</div>
                     <div className="text-xs font-bold text-neutral-400">invited</div>
                   </div>
                 ))}
@@ -561,7 +578,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     (never the account's real name — that was an email->name
                     oracle). After acceptance, co-members see the name;
                     the email itself is shown only to its owner. */}
-                <Avatar name={m.status === "INVITED" ? m.user.email : m.user.name} seed={m.user.email} size="balance" />
+                <Avatar name={m.status === "INVITED" ? m.user.email : m.user.name} seed={m.user.email} size="balance" glyph={m.status === "INVITED" ? "@" : undefined} />
                 <div className="min-w-0 flex-1">
                   {m.status === "INVITED" ? (
                     <>
@@ -581,7 +598,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
           <Card>
             <h2 className="mb-1 text-lg font-semibold">Invite members</h2>
             <p className="mb-4 text-sm text-neutral-500">They become members only when they accept. Nothing is charged to them before that.</p>
-            <InviteMembersForm groupId={id} friends={inviteFriends} />
+            <InviteMembersForm groupId={id} friends={inviteFriends} initialEmail={inviteEmailEcho} />
           </Card>
           <Card>
             <h2 className="mb-1 font-semibold">Leave this group</h2>

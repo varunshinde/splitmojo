@@ -49,7 +49,8 @@ describe("#211-#215 group pages", () => {
   });
   it("coin and Everyone names wrap, amounts stay exact", () => {
     expect(group).toContain("min-h-8 max-w-24 break-words");
-    expect(group).toContain("break-all");
+    // #324: invited email truncates on one line instead of break-all.
+    expect(group).toContain("w-24 max-w-24 truncate");
     expect(group).toContain("wrapName");
     expect(read("components/BalanceViz.tsx")).toContain("wrapName = false");
   });
@@ -61,7 +62,9 @@ describe("#211-#215 group pages", () => {
   });
   it("solo empty state is strictly gated", () => {
     expect(group).toContain('group.members.filter((m) => m.status === "MEMBER").length === 1');
-    expect(group).toContain('!group.members.some((m) => m.status === "INVITED")');
+    // #324: pending invites keep the invite-first state; the gate is
+    // one accepted member and no expenses/settlements.
+    expect(group).toContain("Waiting for your invitation to be accepted");
     expect(group).toContain("group.expenses.length === 0 && group.settlements.length === 0");
     expect(group).toContain("Invite people to split with");
   });

@@ -136,7 +136,11 @@ before they accept. People without accounts exist as placeholders and claim thei
 history when they sign up with that email. Inviting someone who has no account yet
 emails them a setup link (24 hours, single-use, one live link per account — a newer
 link invalidates the older ones); setting their password claims the placeholder with
-the request or invitation already waiting.
+the request or invitation already waiting. Inviting someone who is already a member
+says so plainly and sends nothing; a mistyped invite email stays in the field to
+correct. A brand-new group with only pending invitations leads with invite/waiting
+guidance instead of settle machinery, and invited people are shown by email only
+until they accept.
 
 **Balances & settling.** Balances are scoped: outside-groups balances are pairwise, and
 each group is a clearing pool whose simplest-plan transfers are the in-group figures —
@@ -212,7 +216,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live segmented-coin preview; scan-first receipt capture prefills it; currency defaults to the group's base currency in group context and to your default currency with friends (always changeable in the picker) |
 | `/settle` | Settle up by scope: chooser rows are labeled per scope with pending-payment notes; preselected via `?person=` (incl. group context) with a scope selector (this group / outside groups / everything with allocation preview) — editable amount, exact/partial/overpay copy, optional pay-in currency conversion, counterparty confirms each recorded payment; a stale person or group settle link explains itself instead of silently changing scope, and a settled origin group reframes the heading to the person being paid |
 | `/activity` | Your expense + settlement feed |
-| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (group coin, everyone's mini coins, Settle this group) · Expenses (list, add form, group spending below) · Members · Activity |
+| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (group coin, everyone's mini coins, Settle this group; invite-first state until the group has activity) · Expenses (list, add form, group spending below — month axis starts at first spending, viewer reads "You") · Members · Activity. Unknown tab values fall back to Balances; unknown/non-member groups show the branded not-found page (streamed shell, so HTTP 200) |
 | `/search` | Redirects to `/dashboard` — search is the header pill / ⌘K overlay over every page (friends, groups, expenses, actions; scoped to your own data) |
 | `/settings` | Profile, change password, trusted devices, default split (one per scope, removable), storage, JSON export, delete account |
 | `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |
