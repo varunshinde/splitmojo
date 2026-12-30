@@ -51,6 +51,14 @@ export async function resolveSessionUser(token: string | null | undefined): Prom
     return null;
   }
   if (session.user.isPlaceholder) return null;
+  // #333: suspension is a hard cutoff at the session layer too, not only
+  // at login/admin-suspend. A session minted in a race with suspension
+  // (or left by any path that suspends without revoking) must not keep
+  // authenticating on web or API until expiry.
+  if (session.user.isSuspended) {
+    await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
+    return null;
+  }
   if (shouldTouchLastSeen(session.lastSeenAt)) {
     await prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } }).catch(() => {});
   }

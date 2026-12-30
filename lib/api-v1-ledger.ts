@@ -20,6 +20,7 @@ import { storage } from "./storage";
 import { currencyDecimals, MAX_MINOR_UNITS, maxMinorFor } from "./currency";
 import type { NotificationKind } from "./notification-rules";
 import { expensePeople, notify } from "./notifications";
+import { expenseCrossesBlock, isBlockedPair } from "./blocks";
 import {
   assertValidUpload,
   capString,
@@ -330,6 +331,10 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
     if (pendingIds.has(paidById) && !participants.some((p) => p.userId === paidById)) {
       fail(400, "payer_pending_not_participant", "The payer has a pending friend request and is not in the split.");
     }
+  }
+  // #331 defense in depth: no new charge directly across a block.
+  if (await expenseCrossesBlock(me.id, paidById, participants.map((p) => p.userId))) {
+    fail(400, "expense_invalid", "This expense can't be recorded with the selected people.");
   }
   for (const id of [...participants.map((p) => p.userId), paidById]) {
     if (!allowedIds.has(id)) {
@@ -729,6 +734,10 @@ export async function createSettlement(me: User, body: z.infer<typeof settlement
   if (fromUserId !== me.id && toUserId !== me.id) {
     fail(403, "not_a_party", "You are not a party to this settlement.");
   }
+  // #331: no new settlement claim directly across a block, group or not.
+  if (await isBlockedPair(fromUserId, toUserId)) {
+    fail(400, "settlement_invalid", "This settlement can't be recorded with the selected person.");
+  }
   const otherId = fromUserId === me.id ? toUserId : fromUserId;
   if (groupId) {
     const members = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" } });
@@ -913,6 +922,16 @@ export async function settlementAction(me: User, settlementId: string, action: S
 
   let data: { status: "PENDING" | "CONFIRMED" | "VOIDED" | "VOID_REQUESTED"; voidRequestedById?: string | null };
   let verb: string;
+  // #332: the atomic precondition for this transition. The update below
+  // only lands while the row is still in the expected state with the
+  // expected actor relationship, so concurrent transitions have exactly
+  // one winner; the loser gets a 409 and writes no activity/notification.
+  let expected: {
+    status: "PENDING" | "CONFIRMED" | "VOID_REQUESTED";
+    recordedById?: string | { not: string };
+    voidRequestedById?: { not: string };
+  };
+  let conflict: [string, string];
   if (action === "confirm") {
     if (s.status !== "PENDING") fail(409, "settlement_not_pending", "Settlement is not pending.");
     if (s.recordedById === me.id) {
@@ -920,6 +939,8 @@ export async function settlementAction(me: User, settlementId: string, action: S
     }
     data = { status: "CONFIRMED" };
     verb = "confirmed";
+    expected = { status: "PENDING", recordedById: { not: me.id } };
+    conflict = ["settlement_not_pending", "Settlement is not pending."];
   } else if (action === "reject") {
     if (s.status !== "PENDING") fail(409, "settlement_not_pending", "Settlement is not pending.");
     if (s.recordedById === me.id) {
@@ -927,6 +948,8 @@ export async function settlementAction(me: User, settlementId: string, action: S
     }
     data = { status: "VOIDED" };
     verb = "rejected";
+    expected = { status: "PENDING", recordedById: { not: me.id } };
+    conflict = ["settlement_not_pending", "Settlement is not pending."];
   } else if (action === "void") {
     if (s.status === "VOIDED") fail(409, "settlement_already_voided", "Settlement is already voided.");
     if (s.status === "VOID_REQUESTED") {
@@ -938,10 +961,14 @@ export async function settlementAction(me: User, settlementId: string, action: S
       }
       data = { status: "VOIDED" };
       verb = "voided";
+      expected = { status: "PENDING", recordedById: me.id };
+      conflict = ["settlement_not_pending", "Settlement is not pending."];
     } else {
       // Confirmed: voiding needs both parties; this is only the request.
       data = { status: "VOID_REQUESTED", voidRequestedById: me.id };
       verb = "void_requested";
+      expected = { status: "CONFIRMED" };
+      conflict = ["settlement_already_voided", "Settlement is already voided."];
     }
   } else if (action === "confirm-void") {
     if (s.status !== "VOID_REQUESTED") {
@@ -952,6 +979,8 @@ export async function settlementAction(me: User, settlementId: string, action: S
     }
     data = { status: "VOIDED", voidRequestedById: null };
     verb = "void_confirmed";
+    expected = { status: "VOID_REQUESTED", voidRequestedById: { not: me.id } };
+    conflict = ["settlement_no_void_pending", "No void is pending for this settlement."];
   } else {
     // reject-void: either party — declining the request, or withdrawing
     // your own — returns the settlement to confirmed.
@@ -960,9 +989,12 @@ export async function settlementAction(me: User, settlementId: string, action: S
     }
     data = { status: "CONFIRMED", voidRequestedById: null };
     verb = "void_rejected";
+    expected = { status: "VOID_REQUESTED" };
+    conflict = ["settlement_no_void_pending", "No void is pending for this settlement."];
   }
 
-  await prisma.settlement.update({ where: { id: s.id }, data });
+  const claimed = await prisma.settlement.updateMany({ where: { id: s.id, ...expected }, data });
+  if (claimed.count !== 1) fail(409, conflict[0], conflict[1]);
   await prisma.activity.create({
     data: {
       groupId: s.groupId,

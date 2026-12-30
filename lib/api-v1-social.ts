@@ -25,6 +25,7 @@ import { issueVerificationToken } from "./email-tokens";
 import { checkActionThrottle, clientIp, recordAction } from "./ratelimit";
 import { MAX_GROUP_INVITEES, MAX_GROUP_NAME_LEN, parseCurrency } from "./validate";
 import { notify } from "./notifications";
+import { isBlockedWithAny } from "./blocks";
 
 // Mobile API v1 friends + groups service layer.
 //
@@ -124,12 +125,6 @@ async function befriend(userId: string, otherId: string): Promise<boolean> {
     update: { status: "ACCEPTED" },
   });
   return true;
-}
-
-/** True when `otherId` has blocked `userId` (they must not be re-added). */
-async function blockedBy(userId: string, otherId: string): Promise<boolean> {
-  const f = await findFriendship(userId, otherId);
-  return f?.status === "BLOCKED" && f.blockedById === otherId;
 }
 
 const notFound = () => apiError(404, "not_found", "Not found.");
@@ -554,7 +549,10 @@ export async function createGroup(
   const invitees: { user: Awaited<ReturnType<typeof resolveUserByEmail>>["user"]; suppressed: boolean }[] = [];
   for (const email of inviteEmails) {
     const u = (await resolveUserByEmail(email)).user;
-    invitees.push({ user: u, suppressed: await blockedBy(me.id, u.id) });
+    // #331: suppress when a block exists either direction between the
+    // invitee and anyone already going into the group.
+    const goingIn = [me.id, ...invitees.filter((i) => !i.suppressed).map((i) => i.user.id)];
+    invitees.push({ user: u, suppressed: await isBlockedWithAny(u.id, goingIn) });
   }
   const group = await prisma.group.create({
     data: {
@@ -603,8 +601,10 @@ async function inviteGroupMember(me: User, groupId: string, email: string, ip: s
   const { user } = await resolveUserByEmail(email);
   const prior = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: user.id, groupId } } });
   if (prior?.status === "DECLINED") return "declined";
-  if (await blockedBy(me.id, user.id)) {
-    // Suppressed invitation: looks like a pending invite to the group,
+  const memberRows = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" }, select: { userId: true } });
+  if (await isBlockedWithAny(user.id, memberRows.map((m) => m.userId))) {
+    // Suppressed invitation (#331: block vs any current member, either
+    // direction): looks like a pending invite to the group,
     // never surfaced to the invitee, so the block stays hidden.
     await prisma.groupMember.upsert({
       where: { userId_groupId: { userId: user.id, groupId } },
@@ -668,6 +668,16 @@ export async function addGroupMembers(
 export async function acceptGroupInvite(me: User, groupId: string): Promise<Response> {
   const membership = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } } });
   if (!membership || membership.status !== "INVITED" || membership.inviteSuppressed) {
+    return apiError(404, "no_pending_invitation", "No pending invitation for this group.");
+  }
+  // #331: re-check at accept time; suppress + same 404 if a block now
+  // exists between the invitee and any current member.
+  const memberRows = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" }, select: { userId: true } });
+  if (await isBlockedWithAny(me.id, memberRows.map((m) => m.userId))) {
+    await prisma.groupMember.update({
+      where: { userId_groupId: { userId: me.id, groupId } },
+      data: { inviteSuppressed: true },
+    });
     return apiError(404, "no_pending_invitation", "No pending invitation for this group.");
   }
   await prisma.groupMember.update({

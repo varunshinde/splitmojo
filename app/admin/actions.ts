@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireAdmin, auditAdminAction } from "@/lib/admin";
 import { forgetDevices, forgetNotifications } from "@/lib/notifications";
-import { sendResetEmail, sendVerificationEmail } from "@/app/auth-actions";
+import { sendResetEmail, sendVerificationEmail } from "@/lib/auth-mail";
 import type { User } from "@/lib/generated/prisma/client";
 
 /**
@@ -90,7 +90,7 @@ export async function sendResetAction(formData: FormData) {
   if (target.isPlaceholder || !target.passwordHash) {
     backToUser(target.id, "This account has no password to reset (it is an unclaimed invite placeholder).");
   }
-  const result = await sendResetEmail(target.id, target.email).catch(() => null);
+  const result = await sendResetEmail(target.id).catch(() => null);
   await auditAdminAction(admin, "user.send_reset", "user", target.id, { email: target.email, sent: !!result });
   backToUser(target.id, result ? `Password reset email sent to ${target.email}.` : "The reset email could not be sent — check the mail service.");
 }
@@ -99,7 +99,7 @@ export async function resendVerificationAction(formData: FormData) {
   const { admin, target } = await targetFrom(formData);
   if (target.isPlaceholder) backToUser(target.id, "Placeholder accounts get a setup link, not a verification email.");
   if (target.emailVerifiedAt) backToUser(target.id, "This email is already verified.");
-  const result = await sendVerificationEmail(target.id, target.email).catch(() => null);
+  const result = await sendVerificationEmail(target.id).catch(() => null);
   await auditAdminAction(admin, "user.resend_verification", "user", target.id, { email: target.email, sent: !!result });
   backToUser(target.id, result ? `Verification email sent to ${target.email}.` : "The verification email could not be sent — check the mail service.");
 }
