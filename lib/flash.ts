@@ -47,6 +47,7 @@ export const FLASH_MESSAGES = {
   member_email_invalid: "Enter someone else's valid email.",
   pick_participant: "Pick at least one person to split with.",
   expense_invalid: "That split doesn't work — check the amounts and try again.",
+  amount_invalid: "Enter a valid amount greater than zero, with no more decimal places than the currency allows.",
   invalid_currency: "Pick a supported currency and try again.",
   items_exceed_total: "Your items add up to more than the expense total. Fix the item amounts first.",
   receipt_missing: "Choose a receipt photo or file first.",

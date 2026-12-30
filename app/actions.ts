@@ -19,6 +19,7 @@ import { AUTH_FORM_ECHO_MAX_AGE_S, FRIEND_ADD_ECHO_COOKIE, serializeAuthFormEcho
 import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
+import { expenseCrossesBlock, isBlockedPair, isBlockedWithAny } from "@/lib/blocks";
 import { displayPaymentHandle, PAYMENT_PROVIDER_LABEL, validatePaymentHandles, type PaymentHandlesFormState, type PaymentProvider } from "@/lib/payment-handoff";
 import { expensePeople, notify } from "@/lib/notifications";
 import {
@@ -33,8 +34,17 @@ import {
 // and are validated against the session user's groups/friendships.
 // ---------------------------------------------------------------------------
 
-function parseAmountToCents(raw: FormDataEntryValue | null, currency = "USD"): number {
-  return parseAmountCents(raw, currency);
+/** Amount from a form (#334): a negative, zero, malformed, or
+ *  sub-minor-unit amount is a user-correctable error, so it redirects
+ *  back with a readable flash message instead of crashing the action
+ *  with a 500 (mirrors parseCurrencyForm). Validity rules themselves
+ *  are unchanged — no silent rounding. */
+function parseAmountForm(raw: FormDataEntryValue | null, currency: string, backPath: string): number {
+  try {
+    return parseAmountCents(raw, currency);
+  } catch {
+    redirect(flashUrl(backPath, "error", "amount_invalid"));
+  }
 }
 
 /** Currency from a form: an unsupported code is a user-correctable
@@ -60,12 +70,6 @@ async function befriend(userId: string, otherId: string): Promise<boolean> {
     update: { status: "ACCEPTED" },
   });
   return true;
-}
-
-/** True when `otherId` has blocked `userId` (they must not be re-added). */
-async function blockedBy(userId: string, otherId: string): Promise<boolean> {
-  const f = await findFriendship(userId, otherId);
-  return f?.status === "BLOCKED" && f.blockedById === otherId;
 }
 
 /** Invitations used to be dead ends for people without an account: the
@@ -296,7 +300,11 @@ export async function createGroupForm(formData: FormData) {
     // Someone who blocked me (F1): no membership, no friendship. R11:
     // they still get a (suppressed) invitation row, so the group looks
     // exactly as if they were simply invited — the block stays hidden.
-    invitees.push({ user: u, suppressed: await blockedBy(me.id, u.id) });
+    // #331: suppress when a block exists either direction between the
+    // invitee and anyone already going into the group (creator or an
+    // earlier invitee), not only the inviter.
+    const goingIn = [me.id, ...invitees.filter((i) => !i.suppressed).map((i) => i.user.id)];
+    invitees.push({ user: u, suppressed: await isBlockedWithAny(u.id, goingIn) });
   }
   // N2: invitees start as INVITED — membership (and friendship) begins
   // only when they accept. Until then they see an invitation, accrue no
@@ -343,8 +351,10 @@ async function inviteGroupMember(
   // R10: a previous DECLINE of this group is final — no re-invites.
   const prior = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: user.id, groupId } } });
   if (prior?.status === "DECLINED") return "declined";
-  if (await blockedBy(me.id, user.id)) {
-    // They blocked me. R11: previously the invite silently vanished and
+  const memberRows = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" }, select: { userId: true } });
+  if (await isBlockedWithAny(user.id, memberRows.map((m) => m.userId))) {
+    // A block exists between the invitee and a current member (#331) —
+    // possibly not me. R11: previously the invite silently vanished and
     // the members list showed nothing — which told the inviter they
     // were blocked. Now a suppressed invitation is recorded: it looks
     // exactly like a pending invite to the inviter and the group, but
@@ -446,6 +456,17 @@ export async function acceptGroupInviteForm(formData: FormData) {
   const groupId = String(formData.get("groupId") ?? "");
   const membership = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } } });
   if (!membership || membership.status !== "INVITED" || membership.inviteSuppressed) throw new Error("no pending invitation for this group");
+  // #331: re-check at accept time — a block may have been created after
+  // the invitation. Suppress the invitation and answer exactly as if
+  // there were no pending invitation, so the block is never revealed.
+  const memberRows = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" }, select: { userId: true } });
+  if (await isBlockedWithAny(me.id, memberRows.map((m) => m.userId))) {
+    await prisma.groupMember.update({
+      where: { userId_groupId: { userId: me.id, groupId } },
+      data: { inviteSuppressed: true },
+    });
+    throw new Error("no pending invitation for this group");
+  }
   await prisma.groupMember.update({
     where: { userId_groupId: { userId: me.id, groupId } },
     data: { status: "MEMBER", joinedAt: new Date() },
@@ -543,6 +564,11 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
   }
   for (const id of [...input.participantIds, input.paidById]) {
     if (!allowedIds.has(id)) throw new Error("participant is not in scope for this expense");
+  }
+  // #331 defense in depth: even inside a shared group, a new charge
+  // directly across a block is refused with neutral copy.
+  if (await expenseCrossesBlock(meId, input.paidById, input.participantIds)) {
+    throw new FormValidationError("expense_invalid", "this expense can't be recorded with the selected people");
   }
   // Adopted Dec 5, 2026 at the owner's direction,
   // superseding the R11 pairwise rule: in a friend expense, participants
@@ -653,7 +679,7 @@ export async function addExpenseForm(formData: FormData) {
   // an empty assignment means everyone shares the item.
   const scannedItems = parseScannedItems(formData.get("scannedItems"), participantIds);
   const useItemSplit = String(formData.get("useItemSplit") ?? "") === "1" && scannedItems.length > 0;
-  const amountInCents = parseAmountToCents(formData.get("amount"), currency);
+  const amountInCents = parseAmountForm(formData.get("amount"), currency, "/expenses/new");
   let itemSplits: { userId: string; amountOwedInCents: number }[] | undefined;
   if (useItemSplit) {
     try {
@@ -727,7 +753,7 @@ export async function addGroupExpenseForm(formData: FormData) {
   if (!memberIds.has(paidById)) throw new Error("payer must be a group member");
   const mode = (String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares");
   const currency = parseCurrencyForm(formData.get("currency"), `/groups/${groupId}?tab=expenses`);
-  const amountInCents = parseAmountToCents(formData.get("amount"), currency);
+  const amountInCents = parseAmountForm(formData.get("amount"), currency, `/groups/${groupId}?tab=expenses`);
   let splits;
   try {
     const payload = mode === "exact"
@@ -739,6 +765,9 @@ export async function addGroupExpenseForm(formData: FormData) {
           : participantIds;
     splits = computeSplit(amountInCents, mode, payload);
   } catch {
+    redirect(flashUrl(`/groups/${groupId}?tab=expenses`, "error", "expense_invalid"));
+  }
+  if (await expenseCrossesBlock(me.id, paidById, participantIds)) {
     redirect(flashUrl(`/groups/${groupId}?tab=expenses`, "error", "expense_invalid"));
   }
   const expense = await prisma.expense.create({
@@ -795,7 +824,7 @@ export async function editExpenseForm(formData: FormData) {
     await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
   } else {
     const currency = parseCurrencyForm(formData.get("currency"), `/expenses/${expenseId}/edit`);
-    const amountInCents = parseAmountToCents(formData.get("amount"), currency);
+    const amountInCents = parseAmountForm(formData.get("amount"), currency, `/expenses/${expenseId}/edit`);
     const paidById = String(formData.get("paidById") ?? expense.paidById);
     const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((s) => s.userId)]);
     if (expense.groupId) {
@@ -1116,9 +1145,13 @@ export async function recordSettlementForm(formData: FormData) {
   const groupId = String(formData.get("groupId") ?? "") || null;
   const back = safeBackPath(formData.get("back"));
   const currency = parseCurrencyForm(formData.get("currency"), back);
-  const amountInCents = parseAmountToCents(formData.get("amount"), currency);
+  const amountInCents = parseAmountForm(formData.get("amount"), currency, back);
   if (fromUserId === toUserId) throw new Error("cannot settle with yourself");
   if (fromUserId !== me.id && toUserId !== me.id) throw new Error("you are not a party to this settlement");
+  // #331: no new settlement claim directly across a block, group or not.
+  if (await isBlockedPair(fromUserId, toUserId)) {
+    throw new Error("this settlement can't be recorded with the selected person");
+  }
   const scopeParam = String(formData.get("scope") ?? "");
   if (scopeParam) {
     // Settlement scopes (#125): the client sends only the scope choice,
@@ -1228,7 +1261,12 @@ export async function confirmSettlementForm(formData: FormData) {
   const s = await mySettlement(me.id, String(formData.get("settlementId") ?? ""));
   if (s.status !== "PENDING") throw new Error("settlement is not pending");
   if (s.recordedById === me.id) throw new Error("you cannot confirm your own settlement entry");
-  await prisma.settlement.update({ where: { id: s.id }, data: { status: "CONFIRMED" } });
+  // #332: conditional update — exactly one concurrent transition wins.
+  const claimed = await prisma.settlement.updateMany({
+    where: { id: s.id, status: "PENDING", recordedById: { not: me.id } },
+    data: { status: "CONFIRMED" },
+  });
+  if (claimed.count !== 1) throw new Error("settlement is not pending");
   await settlementActivity(s, me.id, "confirmed");
   await notify({ kind: "payment_confirmed", to: [s.fromUserId, s.toUserId], actorId: me.id, groupId: s.groupId, subjectId: s.id });
   revalidatePath("/dashboard");
@@ -1242,7 +1280,11 @@ export async function rejectSettlementForm(formData: FormData) {
   const s = await mySettlement(me.id, String(formData.get("settlementId") ?? ""));
   if (s.status !== "PENDING") throw new Error("settlement is not pending");
   if (s.recordedById === me.id) throw new Error("cancel your own entry instead of rejecting it");
-  await prisma.settlement.update({ where: { id: s.id }, data: { status: "VOIDED" } });
+  const claimed = await prisma.settlement.updateMany({
+    where: { id: s.id, status: "PENDING", recordedById: { not: me.id } },
+    data: { status: "VOIDED" },
+  });
+  if (claimed.count !== 1) throw new Error("settlement is not pending");
   await settlementActivity(s, me.id, "rejected");
   await notify({ kind: "payment_rejected", to: [s.fromUserId, s.toUserId], actorId: me.id, groupId: s.groupId, subjectId: s.id });
   revalidatePath("/dashboard");
@@ -1263,13 +1305,21 @@ export async function voidSettlementForm(formData: FormData) {
   if (s.status === "VOID_REQUESTED") throw new Error("a void is already awaiting the other party");
   if (s.status === "PENDING") {
     if (s.recordedById !== me.id) throw new Error("only the recorder can cancel a pending settlement — reject it instead");
-    await prisma.settlement.update({ where: { id: s.id }, data: { status: "VOIDED" } });
+    const claimed = await prisma.settlement.updateMany({
+      where: { id: s.id, status: "PENDING", recordedById: me.id },
+      data: { status: "VOIDED" },
+    });
+    if (claimed.count !== 1) throw new Error("settlement is not pending");
     await settlementActivity(s, me.id, "voided");
     revalidatePath("/dashboard");
     redirect(flashUrl(back, "notice", "settlement_voided"));
   }
   // CONFIRMED: record the request; balances do not change yet.
-  await prisma.settlement.update({ where: { id: s.id }, data: { status: "VOID_REQUESTED", voidRequestedById: me.id } });
+  const claimed = await prisma.settlement.updateMany({
+    where: { id: s.id, status: "CONFIRMED" },
+    data: { status: "VOID_REQUESTED", voidRequestedById: me.id },
+  });
+  if (claimed.count !== 1) throw new Error("settlement already voided");
   await settlementActivity(s, me.id, "void_requested");
   await notify({ kind: "payment_void_requested", to: [s.fromUserId, s.toUserId], actorId: me.id, groupId: s.groupId, subjectId: s.id });
   revalidatePath("/dashboard");
@@ -1284,7 +1334,11 @@ export async function confirmVoidSettlementForm(formData: FormData) {
   const s = await mySettlement(me.id, String(formData.get("settlementId") ?? ""));
   if (s.status !== "VOID_REQUESTED") throw new Error("no void is pending for this settlement");
   if (s.voidRequestedById === me.id) throw new Error("you cannot agree to your own void request");
-  await prisma.settlement.update({ where: { id: s.id }, data: { status: "VOIDED", voidRequestedById: null } });
+  const claimed = await prisma.settlement.updateMany({
+    where: { id: s.id, status: "VOID_REQUESTED", voidRequestedById: { not: me.id } },
+    data: { status: "VOIDED", voidRequestedById: null },
+  });
+  if (claimed.count !== 1) throw new Error("no void is pending for this settlement");
   await settlementActivity(s, me.id, "void_confirmed");
   await notify({ kind: "payment_void_agreed", to: [s.fromUserId, s.toUserId], actorId: me.id, groupId: s.groupId, subjectId: s.id });
   revalidatePath("/dashboard");
@@ -1298,7 +1352,11 @@ export async function rejectVoidSettlementForm(formData: FormData) {
   const back = safeBackPath(formData.get("back"));
   const s = await mySettlement(me.id, String(formData.get("settlementId") ?? ""));
   if (s.status !== "VOID_REQUESTED") throw new Error("no void is pending for this settlement");
-  await prisma.settlement.update({ where: { id: s.id }, data: { status: "CONFIRMED", voidRequestedById: null } });
+  const claimed = await prisma.settlement.updateMany({
+    where: { id: s.id, status: "VOID_REQUESTED" },
+    data: { status: "CONFIRMED", voidRequestedById: null },
+  });
+  if (claimed.count !== 1) throw new Error("no void is pending for this settlement");
   await settlementActivity(s, me.id, "void_rejected");
   // Withdrawing your own request is not news to the other party.
   if (s.voidRequestedById !== me.id) {
@@ -1337,7 +1395,7 @@ export async function settleFriendForm(formData: FormData) {
   });
   const net = netBetween(me.id, friendId, expenses, settlements);
   const provided = formData.get("amount");
-  const amountInCents = provided ? parseAmountToCents(provided) : Math.abs(net);
+  const amountInCents = provided ? parseAmountForm(provided, "USD", `/friends/${friendId}`) : Math.abs(net);
   if (amountInCents <= 0) redirect(flashUrl(`/friends/${friendId}`, "notice", "already_settled"));
   const fromUserId = net > 0 ? friendId : me.id;
   const toUserId = net > 0 ? me.id : friendId;
