@@ -71,6 +71,7 @@ export const FLASH_MESSAGES = {
   friend_request_sent: "Friend request sent. You can split expenses with them right away — no need to wait for them to accept.",
   feedback_sent: "Thanks — your feedback was sent. We read every message.",
   member_added: "Invitation sent. They'll become a member when they accept.",
+  member_already_member: "That person is already a member of this group. No invitation was sent.",
   already_settled: "You are already settled up.",
   settlement_recorded: "Settlement recorded — it counts once the other person confirms it.",
   settlements_recorded: "Settlements recorded — each one counts once the other person confirms it.",

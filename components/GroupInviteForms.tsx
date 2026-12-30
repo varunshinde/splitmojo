@@ -89,9 +89,11 @@ export function CreateGroupForm({ friends }: { friends: InviteFriend[] }) {
   );
 }
 
-export function InviteMembersForm({ groupId, friends }: { groupId: string; friends: InviteFriend[] }) {
+export function InviteMembersForm({ groupId, friends, initialEmail = "" }: { groupId: string; friends: InviteFriend[]; initialEmail?: string }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [email, setEmail] = useState("");
+  // #323: an invite error prefills the typed email (echo cookie) so
+  // it can be corrected instead of retyped.
+  const [email, setEmail] = useState(initialEmail);
   const people = useMemo(() => toPickerPeople(friends), [friends]);
   const selectedEmails = friends.filter((friend) => selectedIds.includes(friend.id)).map((friend) => friend.email);
   const inviteEmails = [...selectedEmails, email].filter(Boolean).join(", ");
@@ -113,6 +115,7 @@ export function InviteMembersForm({ groupId, friends }: { groupId: string; frien
         <Label htmlFor="member-email">Or invite by email</Label>
         <Input
           id="member-email"
+          name="email"
           type="email"
           value={email}
           onChange={(event) => setEmail(event.target.value)}

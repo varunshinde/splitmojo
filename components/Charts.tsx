@@ -14,7 +14,7 @@ function RankedRow({ item, currency, topCents }: { item: RankedAmount; currency:
     <div className="py-2.5">
       <div className="flex min-w-0 items-baseline gap-3">
         <span aria-hidden="true" className="h-2 w-2 shrink-0 translate-y-[-1px] rounded-full bg-brand" />
-        <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">{item.name}</span>
+        <span className="min-w-0 flex-1 break-words text-[15px] font-medium text-ink">{item.name}</span>
         <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">{item.percent}%</span>
         <span className="w-28 shrink-0 whitespace-nowrap text-right text-[15px] font-semibold tabular-nums text-ink">
           {formatMoney(item.cents, currency)}
@@ -55,7 +55,7 @@ export function RankedAmountList({
   return (
     <div className="divide-y divide-neutral-100">
       {visible.map((item) => (
-        <RankedRow key={item.name} item={item} currency={currency} topCents={topCents} />
+        <RankedRow key={item.id ?? item.name} item={item} currency={currency} topCents={topCents} />
       ))}
       {other && !expanded && (
         <button

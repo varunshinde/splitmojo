@@ -15,7 +15,8 @@ import { ocrReceipt } from "@/lib/ocr";
 import { decideAddFriend, isValidEmail, normalizeEmail, normalizePair } from "@/lib/friends";
 import { checkActionThrottle, clientIp, recordAction } from "@/lib/ratelimit";
 import { flashUrl, settingsFlashUrl, type FlashCode } from "@/lib/flash";
-import { AUTH_FORM_ECHO_MAX_AGE_S, FRIEND_ADD_ECHO_COOKIE, serializeAuthFormEcho } from "@/lib/auth-form-echo";
+import { AUTH_FORM_ECHO_MAX_AGE_S, FRIEND_ADD_ECHO_COOKIE, GROUP_INVITE_ECHO_COOKIE, serializeAuthFormEcho } from "@/lib/auth-form-echo";
+import { summarizeGroupInviteOutcomes, type GroupInviteOutcome } from "@/lib/group-page";
 import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
@@ -339,7 +340,6 @@ export async function createGroupForm(formData: FormData) {
   redirect(`/groups/${group.id}`);
 }
 
-type GroupInviteOutcome = "added" | "declined" | "invalid";
 
 async function inviteGroupMember(
   me: Awaited<ReturnType<typeof requireUser>>,
@@ -351,6 +351,11 @@ async function inviteGroupMember(
   // R10: a previous DECLINE of this group is final — no re-invites.
   const prior = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: user.id, groupId } } });
   if (prior?.status === "DECLINED") return "declined";
+  // #323: already a member — truthful notice, zero side effects (no
+  // activity, notification, or email claiming an invitation exists).
+  // Before the block check, so block state can never leak through a
+  // different answer for an existing member.
+  if (prior?.status === "MEMBER") return "already-member";
   const memberRows = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" }, select: { userId: true } });
   if (await isBlockedWithAny(user.id, memberRows.map((m) => m.userId))) {
     // A block exists between the invitee and a current member (#331) —
@@ -392,6 +397,25 @@ async function requireGroupMembership(meId: string, groupId: string) {
   if (!membership || membership.status !== "MEMBER") throw new Error("you are not a member of this group");
 }
 
+/** #323: preserve the typed invite email across an error redirect
+ *  via the #309 echo-cookie pattern — httpOnly, short-lived, scoped
+ *  to this group's path, never in the URL. Only the typed address is
+ *  echoed, never picker selections. */
+async function setGroupInviteEcho(groupId: string, email: string) {
+  if (!email) return;
+  try {
+    (await cookies()).set(GROUP_INVITE_ECHO_COOKIE, serializeAuthFormEcho({ email }), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: `/groups/${groupId}`,
+      maxAge: AUTH_FORM_ECHO_MAX_AGE_S,
+    });
+  } catch {
+    // Echo is a convenience; the error redirect stands without it.
+  }
+}
+
 export async function addGroupMemberForm(formData: FormData) {
   const me = await requireUser();
   if (await checkActionThrottle("group_member_add", me.email)) {
@@ -401,8 +425,11 @@ export async function addGroupMemberForm(formData: FormData) {
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   await requireGroupMembership(me.id, groupId);
   const outcome = await inviteGroupMember(me, groupId, email);
-  if (outcome === "invalid") redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_email_invalid"));
-  if (outcome === "declined") redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_previously_declined"));
+  if (outcome === "already-member") redirect(flashUrl(`/groups/${groupId}?tab=members`, "notice", "member_already_member"));
+  if (outcome === "invalid" || outcome === "declined") {
+    await setGroupInviteEcho(groupId, email);
+    redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", outcome === "invalid" ? "member_email_invalid" : "member_previously_declined"));
+  }
   revalidatePath(`/groups/${groupId}`);
   // Non-revealing response (F3): don't confirm the real name behind an
   // arbitrary email to the person adding it. (Co-members see names in the
@@ -430,7 +457,9 @@ export async function addGroupMembersForm(formData: FormData) {
         .filter(Boolean),
     ),
   ];
+  const typedEmail = normalizeEmail(String(formData.get("email") ?? ""));
   if (emails.length === 0) {
+    await setGroupInviteEcho(groupId, typedEmail);
     redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_email_invalid"));
   }
   if (emails.length > MAX_GROUP_INVITEES) {
@@ -438,11 +467,14 @@ export async function addGroupMembersForm(formData: FormData) {
   }
   const outcomes: GroupInviteOutcome[] = [];
   for (const email of emails) outcomes.push(await inviteGroupMember(me, groupId, email));
-  if (outcomes.every((outcome) => outcome === "invalid")) {
-    redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_email_invalid"));
+  // #323: honest summary — "Invitation sent" only when one was.
+  const summary = summarizeGroupInviteOutcomes(outcomes);
+  if (summary === "already-member") {
+    redirect(flashUrl(`/groups/${groupId}?tab=members`, "notice", "member_already_member"));
   }
-  if (outcomes.every((outcome) => outcome === "declined")) {
-    redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", "member_previously_declined"));
+  if (summary === "invalid" || summary === "declined") {
+    await setGroupInviteEcho(groupId, typedEmail);
+    redirect(flashUrl(`/groups/${groupId}?tab=members`, "error", summary === "invalid" ? "member_email_invalid" : "member_previously_declined"));
   }
   revalidatePath(`/groups/${groupId}`);
   redirect(flashUrl(`/groups/${groupId}?tab=members`, "notice", "member_added"));

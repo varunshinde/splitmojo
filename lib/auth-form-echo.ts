@@ -11,6 +11,9 @@ export const AUTH_FORM_ECHO_COOKIE = "auth_form_echo";
 /** Same echo pattern for the add-a-friend form (#309), scoped to
  *  /friends so a friend address never prefills a login form. */
 export const FRIEND_ADD_ECHO_COOKIE = "friend_add_echo";
+/** Same echo pattern for the group invite-by-email field (#323),
+ *  path-scoped to the one group so it never prefills another. */
+export const GROUP_INVITE_ECHO_COOKIE = "group_invite_echo";
 export const AUTH_FORM_ECHO_MAX_AGE_S = 300;
 
 const MAX_NAME_LEN = 100;
