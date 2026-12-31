@@ -289,7 +289,8 @@ export async function getExpense(me: User, expenseId: string) {
     },
     include: {
       receipt: true,
-      items: { include: { assignedTo: true } },
+      // Entry order, matching getMyExpense (#337).
+      items: { include: { assignedTo: true }, orderBy: { id: "asc" } },
       paidBy: true,
       splits: { include: { user: true } },
       group: { include: { members: { include: { user: true } } } },
