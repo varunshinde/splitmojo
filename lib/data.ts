@@ -210,7 +210,9 @@ export async function getMyExpense(userId: string, expenseId: string) {
     where: { id: expenseId, OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
     include: {
       receipt: true,
-      items: { include: { assignedTo: { select: publicUserSelect } } },
+      // Entry order: cuid ids are time-sortable; without an orderBy the
+      // database may return receipt items in any order (#337).
+      items: { include: { assignedTo: { select: publicUserSelect } }, orderBy: { id: "asc" } },
       paidBy: { select: publicUserSelect },
       splits: { include: { user: { select: publicUserSelect } } },
       group: { include: { members: { include: { user: { select: publicUserSelect } } } } },
