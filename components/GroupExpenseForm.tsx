@@ -29,6 +29,7 @@ export function GroupExpenseForm({
   members: GroupExpenseMember[];
   meId: string;
 }) {
+  const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(baseCurrency);
   const [paidById, setPaidById] = useState(meId);
@@ -45,7 +46,19 @@ export function GroupExpenseForm({
   const amountCents = tryParseAmountCents(amount, currency);
   const values = mode === "exact" ? exactValues : mode === "percentage" ? percentageValues : shareValues;
   const setValues = mode === "exact" ? setExactValues : mode === "percentage" ? setPercentageValues : setShareValues;
-  const validationError = amountParseError(amount, currency) ?? splitValidationError({ amountCents, mode, participantIds, values, currency });
+  const amountError = amountParseError(amount, currency);
+  const validationError = amountError ?? splitValidationError({ amountCents, mode, participantIds, values, currency });
+  // #341/#345: same gating and solo hint as the main add-expense form.
+  const descriptionMissing = description.trim() === "";
+  const amountMissing = amount.trim() === "";
+  const missingHint = descriptionMissing && amountMissing
+    ? "Add a description and an amount to save."
+    : descriptionMissing
+      ? "Add a description to save."
+      : amountMissing
+        ? "Add an amount to save."
+        : null;
+  const soloSelfPaid = participantIds.length === 1 && participantIds[0] === paidById;
   const previewById = new Map(
     splitPreview({ amountCents, mode, participantIds, values, currency }).shares.map((share) => [
       share.userId,
@@ -64,9 +77,10 @@ export function GroupExpenseForm({
       <input type="hidden" name="groupId" value={groupId} />
       <div>
         <Label htmlFor="group-expense-description">Description</Label>
-        <Input id="group-expense-description" name="description" required maxLength={200} placeholder="Dinner, hotel, taxi…" />
+        <Input id="group-expense-description" name="description" required maxLength={200} placeholder="Dinner, hotel, taxi…" value={description} onChange={(event) => setDescription(event.target.value)} aria-invalid={descriptionMissing && !amountMissing || undefined} aria-describedby={missingHint ? "group-save-hint" : undefined} />
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
+      <div>
+      <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
         <div>
           <Label htmlFor="group-expense-amount">Amount</Label>
           <Input
@@ -81,12 +95,16 @@ export function GroupExpenseForm({
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
             className="text-right tabular-nums"
+            aria-invalid={!!amountError || undefined}
+            aria-describedby={amountError ? "group-amount-error" : undefined}
           />
         </div>
         <div>
           <Label htmlFor="group-expense-currency">Currency</Label>
           <CurrencySelect id="group-expense-currency" name="currency" value={currency} onChange={setCurrency} align="right" />
         </div>
+      </div>
+      {amountError && <p id="group-amount-error" aria-live="polite" className="mt-1.5 text-sm font-medium text-owe">{amountError}</p>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
@@ -120,6 +138,11 @@ export function GroupExpenseForm({
         name="participantIds"
         placeholder="Select group members"
       />
+      {soloSelfPaid && (
+        <p className="-mt-2 text-sm text-neutral-500">
+          Only {paidById === meId ? "you are" : `${people.find((p) => p.id === paidById)?.name ?? "one person"} is`} in this split, so no one will owe anything.
+        </p>
+      )}
       <SplitModePicker mode={mode} onChange={setMode} />
       <SplitParticipantRows
         people={people}
@@ -132,9 +155,12 @@ export function GroupExpenseForm({
         payerId={paidById}
         meId={meId}
       />
-      <Button type="submit" disabled={!!validationError} className="min-h-12 w-full sm:w-auto md:min-h-11">
-        Add expense
-      </Button>
+      <div>
+        <Button type="submit" disabled={!!validationError || !!missingHint} className="min-h-12 w-full sm:w-auto md:min-h-11">
+          Add expense
+        </Button>
+        {missingHint && <p id="group-save-hint" aria-live="polite" className="pt-1.5 text-xs font-medium text-neutral-500">{missingHint}</p>}
+      </div>
     </form>
   );
 }
