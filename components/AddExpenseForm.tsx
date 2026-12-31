@@ -169,7 +169,34 @@ export function AddExpenseForm({
     ? scanItemsError({ items: scanItems, totalCents: amountCents, participantCount: participantIds.length, currency })
     : splitValidationError({ amountCents, mode, participantIds, values, currency }));
   const contextError = context === "group" && !group ? "Choose a group first." : null;
-  const saveError = contextError ?? validationError;
+  // #341: description gates Save exactly like amount does. Before, an
+  // amount-only form showed a full-strength Save that failed silently
+  // on the native required check, while description-only disabled Save
+  // with no reason. One hint under Save names what is missing.
+  const descriptionMissing = description.trim() === "";
+  const amountMissing = amount.trim() === "";
+  const missingHint = descriptionMissing && amountMissing
+    ? "Add a description and an amount to save."
+    : descriptionMissing
+      ? "Add a description to save."
+      : amountMissing
+        ? "Add an amount to save."
+        : null;
+  // #343: a future date is almost always a picker typo, and it moves
+  // balances the moment it saves. Block it in this form (max=today on
+  // the input plus this reason for typed/scan-prefilled dates); the
+  // API still accepts future dates, so no client contract breaks.
+  const futureDate = date !== "" && date > localToday();
+  // #345: sole participant who is also the payer moves no balance and
+  // used to save into invisibility. Say so before saving. A sole
+  // participant with a different payer is a real debt, no hint there.
+  const soloSelfPaid = participantIds.length === 1 && participantIds[0] === effectivePayer;
+  const saveBlocked = saving || !!contextError || !!missingHint || futureDate || !!validationError;
+  // #342: the line under Save never duplicates a field error. Amount
+  // errors sit under Amount, split errors under the split rows; this
+  // line carries only context, future-date, and missing-field reasons.
+  const itemError = itemSplitActive ? validationError : null;
+  const saveHint = contextError ?? (futureDate ? "Date can't be in the future." : missingHint ?? itemError);
 
   // Segmented-coin preview shares: itemized split when active, else the
   // same splitPreview the participant rows use, so coin and rows agree.
@@ -282,12 +309,22 @@ export function AddExpenseForm({
           emptyText={context === "friends" && friends.length === 0 ? "No friends yet — add one by email from the Friends page first." : undefined}
         />
       )}
+      {soloSelfPaid && (
+        <p className="-mt-3 text-sm text-neutral-500">
+          Only {effectivePayer === me.id ? "you are" : `${payerPerson?.name ?? "one person"} is`} in this split, so no one will owe anything.
+        </p>
+      )}
 
-      <div><Label htmlFor="description">Description</Label><Input id="description" name="description" required maxLength={200} placeholder="Dinner, rent, taxi…" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+      <div><Label htmlFor="description">Description</Label><Input id="description" name="description" required maxLength={200} placeholder="Dinner, rent, taxi…" value={description} onChange={(e) => setDescription(e.target.value)} aria-invalid={descriptionMissing && !amountMissing || undefined} aria-describedby={missingHint ? "save-hint" : undefined} /></div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
-        <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step={amountStep(currency)} min={amountStep(currency)} required placeholder={minorToInputText(0, currency)} value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" /></div>
-        <div><Label htmlFor="currency">Currency</Label><CurrencySelect id="currency" name="currency" value={currency} onChange={(code) => { setCurrency(code); setPickedCurrency(true); }} align="right" /></div>
+      <div>
+        {/* #344: Currency gets the larger share so "USD - US Dollar"
+            reads in full; Amount is a short right-aligned number. */}
+        <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+          <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step={amountStep(currency)} min={amountStep(currency)} required placeholder={minorToInputText(0, currency)} value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" aria-invalid={!!amountError || undefined} aria-describedby={amountError ? "amount-error" : undefined} /></div>
+          <div><Label htmlFor="currency">Currency</Label><CurrencySelect id="currency" name="currency" value={currency} onChange={(code) => { setCurrency(code); setPickedCurrency(true); }} align="right" /></div>
+        </div>
+        {amountError && <p id="amount-error" aria-live="polite" className="mt-1.5 text-sm font-medium text-owe">{amountError}</p>}
       </div>
       <SplitCoinPreview shares={coinShares} amountCents={amountCents} currency={currency || "USD"} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -306,7 +343,7 @@ export function AddExpenseForm({
             </p>
           )}
           </div>
-        <div><Label htmlFor="date">Date</Label><Input id="date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div><Label htmlFor="date">Date</Label><Input id="date" name="date" type="date" max={localToday()} value={date} onChange={(e) => setDate(e.target.value)} aria-invalid={futureDate || undefined} /></div>
       </div>
       <div><Label htmlFor="category">Category</Label><CategorySelect id="category" /></div>
 
@@ -347,10 +384,10 @@ export function AddExpenseForm({
 
       <div><Label htmlFor="notes">Notes (optional)</Label><Input id="notes" name="notes" maxLength={1000} /></div>
       <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 rounded-2xl bg-white/95 p-2 shadow-lg ring-1 ring-neutral-200 backdrop-blur md:static md:bg-transparent md:p-0 md:shadow-none md:ring-0">
-        <Button type="submit" disabled={saving || !!saveError} className="min-h-12 w-full py-2.5 md:min-h-11">
+        <Button type="submit" disabled={saveBlocked} className="min-h-12 w-full py-2.5 md:min-h-11">
           {saving ? "Saving…" : "Save expense"}
         </Button>
-        {saveError && amount.trim() !== "" && <p className="px-1 pt-1.5 text-center text-xs font-medium text-owe md:text-left">{saveError}</p>}
+        {saveHint && <p id="save-hint" aria-live="polite" className={`px-1 pt-1.5 text-center text-xs font-medium md:text-left ${contextError || futureDate || (itemError && saveHint === itemError) ? "text-owe" : "text-neutral-500"}`}>{saveHint}</p>}
       </div>
     </form>
   );

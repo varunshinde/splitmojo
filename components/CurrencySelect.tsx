@@ -121,6 +121,8 @@ export function CurrencySelect({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
+        title={currentLabel}
+        aria-label={currentLabel}
         onClick={() => (open ? setOpen(false) : openPanel())}
         onKeyDown={(event) => {
           if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {

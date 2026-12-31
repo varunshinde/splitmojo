@@ -1,6 +1,6 @@
 // Strict server-side input validation, shared by all server actions.
 import {
-  amountStep, currencyDecimals, isSupportedCurrency, maxMinorFor, minorPerMajor, minorToInputText,
+  amountStep, currencyDecimals, isSupportedCurrency, maxMinorFor, minorPerMajor,
 } from "./currency";
 // Every action reads only the named fields it expects (extra form fields are
 // ignored by construction) and validates them through these helpers.
@@ -50,10 +50,19 @@ export function hasSubCent(raw: unknown): boolean {
  *  1234). Sub-minor-unit input rejects instead of silently rounding
  *  (#129): the recorded amount must be the amount the user typed.
  *  String-exact: no float ever touches the digits. */
+/** Grouped major-unit text for user-facing bounds (#342): the cap
+ *  reads 1,000,000.00 like every other money string, never 1000000.00. */
+function groupedMinorText(minor: number, currency: string): string {
+  const decimals = currencyDecimals(currency);
+  const scale = minorPerMajor(currency);
+  const whole = Math.floor(minor / scale).toLocaleString("en-US");
+  return decimals === 0 ? whole : `${whole}.${String(minor % scale).padStart(decimals, "0")}`;
+}
+
 export function parseAmountCents(raw: unknown, currency = "USD"): number {
   const decimals = currencyDecimals(currency);
   const maxMinor = maxMinorFor(currency);
-  const range = `amount must be between ${amountStep(currency)} and ${minorToInputText(maxMinor, currency)} ${currency}`;
+  const range = `Amount must be between ${amountStep(currency)} and ${groupedMinorText(maxMinor, currency)} ${currency}`;
   let s = String(raw ?? "").trim();
   // Accept well-formed grouped input ("1,234.56") so pasting a displayed
   // amount round-trips instead of silently parsing as 1 (#131). Other
@@ -63,7 +72,7 @@ export function parseAmountCents(raw: unknown, currency = "USD"): number {
   if (!m || hasSubMinorUnit(s, currency)) {
     throw new Error(
       decimals === 0
-        ? `${range}, with no decimal places — ${currency} has no smaller unit`
+        ? `${range}, with no decimal places: ${currency} has no smaller unit`
         : `${range}, with at most ${decimals} decimal places`,
     );
   }

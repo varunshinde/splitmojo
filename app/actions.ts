@@ -768,6 +768,12 @@ export async function addExpenseForm(formData: FormData) {
     });
     if (!notice) notice = "scan_items_saved";
   }
+  // #345: a solo self-paid expense moves no balance, so landing on the
+  // dashboard with no notice looked like it vanished. Name the save;
+  // receipt/scan notices above keep precedence.
+  if (!notice && !expense.groupId && participantIds.length === 1 && participantIds[0] === me.id && paidById === me.id) {
+    notice = "solo_expense_saved";
+  }
   revalidatePath("/dashboard");
   if (expense.groupId) redirect(notice ? flashUrl(`/groups/${expense.groupId}?tab=expenses`, "notice", notice) : `/groups/${expense.groupId}?tab=expenses`);
   redirect(notice ? flashUrl("/dashboard", "notice", notice) : "/dashboard");

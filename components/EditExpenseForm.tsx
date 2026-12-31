@@ -10,6 +10,7 @@ import { SplitModePicker, SplitParticipantRows, splitValidationError, type Split
 import { Button, buttonClass, Input, Label, selectClass } from "./ui/ui";
 import { amountStep, minorToInputText } from "@/lib/currency";
 import { amountParseError, tryParseAmountCents } from "@/lib/validate";
+import { localToday } from "@/lib/local-date";
 
 export interface EditExpensePerson {
   id: string;
@@ -65,6 +66,8 @@ export function EditExpenseForm({
   backHref: string;
   meId: string;
 }) {
+  const [description, setDescription] = useState(expense.description);
+  const [date, setDate] = useState(expense.dateISO);
   const [amount, setAmount] = useState(minorToInputText(expense.amountInCents, expense.currency));
   const [currency, setCurrency] = useState(expense.currency);
   const [paidById, setPaidById] = useState(expense.paidById);
@@ -85,19 +88,36 @@ export function EditExpenseForm({
   const amountCents = tryParseAmountCents(amount, currency);
   const values = mode === "exact" ? exactValues : mode === "percentage" ? percentageValues : shareValues;
   const setValues = mode === "exact" ? setExactValues : mode === "percentage" ? setPercentageValues : setShareValues;
+  const amountError = hasItems ? null : amountParseError(amount, currency);
   const validationError = hasItems
     ? null
-    : amountParseError(amount, currency) ??
+    : amountError ??
       splitValidationError({ amountCents, mode, participantIds, values, currency });
+  // #341/#343: same gating as add-expense. A newly chosen future date
+  // blocks with a reason; an expense that already sits in the future
+  // stays editable (its date is history, not a fresh typo).
+  const descriptionMissing = description.trim() === "";
+  const amountMissing = !hasItems && amount.trim() === "";
+  const missingHint = descriptionMissing && amountMissing
+    ? "Add a description and an amount to save."
+    : descriptionMissing
+      ? "Add a description to save."
+      : amountMissing
+        ? "Add an amount to save."
+        : null;
+  const today = localToday();
+  const futureDateChosen = date !== "" && date > today && date !== expense.dateISO;
+  const saveHint = futureDateChosen ? "Date can't be in the future." : missingHint;
 
   return (
     <form action={editExpenseForm} className="space-y-4">
       <input type="hidden" name="expenseId" value={expense.id} />
       <div>
         <Label htmlFor="edit-description">Description</Label>
-        <Input id="edit-description" name="description" required maxLength={200} defaultValue={expense.description} />
+        <Input id="edit-description" name="description" required maxLength={200} value={description} onChange={(event) => setDescription(event.target.value)} aria-invalid={descriptionMissing && !amountMissing || undefined} aria-describedby={missingHint ? "edit-save-hint" : undefined} />
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
+      <div>
+      <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
         <div>
           <Label htmlFor="edit-amount">Amount</Label>
           <Input
@@ -112,12 +132,16 @@ export function EditExpenseForm({
             onChange={(event) => setAmount(event.target.value)}
             disabled={hasItems}
             className="text-right tabular-nums"
+            aria-invalid={!!amountError || undefined}
+            aria-describedby={amountError ? "edit-amount-error" : undefined}
           />
         </div>
         <div>
           <Label htmlFor="edit-currency">Currency</Label>
           <CurrencySelect id="edit-currency" name="currency" value={currency} onChange={setCurrency} disabled={hasItems} align="right" />
         </div>
+      </div>
+      {amountError && <p id="edit-amount-error" aria-live="polite" className="mt-1.5 text-sm font-medium text-owe">{amountError}</p>}
       </div>
       <div>
         <Label htmlFor="edit-category">Category</Label>
@@ -126,7 +150,7 @@ export function EditExpenseForm({
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor="edit-date">Date</Label>
-          <Input id="edit-date" name="date" type="date" defaultValue={expense.dateISO} />
+          <Input id="edit-date" name="date" type="date" max={expense.dateISO > today ? expense.dateISO : today} value={date} onChange={(event) => setDate(event.target.value)} aria-invalid={futureDateChosen || undefined} />
         </div>
         <div>
           <Label htmlFor="edit-notes">Notes</Label>
@@ -177,13 +201,14 @@ export function EditExpenseForm({
       )}
 
       <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 flex gap-2 rounded-2xl bg-white/95 p-2 shadow-lg ring-1 ring-neutral-200 backdrop-blur md:static md:bg-transparent md:p-0 md:shadow-none md:ring-0">
-        <Button type="submit" disabled={!!validationError} className="min-h-12 flex-1 md:min-h-11 md:flex-none">
+        <Button type="submit" disabled={!!validationError || !!saveHint} className="min-h-12 flex-1 md:min-h-11 md:flex-none">
           Save changes
         </Button>
         <Link href={backHref} className={buttonClass("secondary", "min-h-12 flex-1 md:min-h-11 md:flex-none")}>
           Cancel
         </Link>
       </div>
+      {saveHint && <p id="edit-save-hint" aria-live="polite" className={`text-xs font-medium ${futureDateChosen ? "text-owe" : "text-neutral-500"}`}>{saveHint}</p>}
     </form>
   );
 }

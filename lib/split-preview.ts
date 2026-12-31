@@ -92,7 +92,7 @@ export function splitPreview({
       return { shares: [], error: "Each percentage must be between 0 and 100." };
     }
     if (total !== 100) {
-      return { shares: [], error: `Percentages add up to ${total}% — they need to total 100%.` };
+      return { shares: [], error: `Percentages add up to ${total}%: they need to total 100%.` };
     }
     return { shares: computeSplit(amountCents, mode, parts), error: null };
   }

@@ -91,6 +91,7 @@ export const FLASH_MESSAGES = {
   expense_restored: "Expense restored — it counts toward balances again.",
   group_left: "You left the group. Your past expenses and balance stay as history; rejoining needs a new invitation.",
   receipt_attach_failed: "Expense saved, but the receipt photo couldn't be attached — you can add it from the receipt page.",
+  solo_expense_saved: "Expense saved. Only you are in this split, so no balances changed. You can find it in your activity.",
 } as const;
 
 export type FlashCode = keyof typeof FLASH_MESSAGES;
