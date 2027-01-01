@@ -5,9 +5,9 @@ import { getMyExpense } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { flashText } from "@/lib/flash";
 import { itemizedSplits } from "@/lib/splits";
-import { addItemForm, applyItemizationForm, deleteExpenseForm, deleteItemForm, restoreExpenseForm, uploadReceiptForm } from "../../actions";
+import { addItemForm, applyItemizationForm, deleteItemForm, restoreExpenseForm, uploadReceiptForm } from "../../actions";
+import { DeleteExpenseButton } from "@/components/DeleteExpenseButton";
 import { ReceiptScanner } from "@/components/ReceiptScanner";
-import { ConfirmButton } from "@/components/ConfirmButton";
 import { Button, Card, Input, Label } from "@/components/ui/ui";
 import { amountStep } from "@/lib/currency";
 import { LocalDate } from "@/components/LocalDate";
@@ -46,12 +46,12 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       </p>
       {expense.voidedAt && (
         <div className="rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
-          This expense was <strong>voided</strong>{expense.voidedById ? <> by <strong>{expense.voidedById === me.id ? "you" : participants.get(expense.voidedById) ?? "a participant"}</strong></> : null} on <LocalDate iso={expense.voidedAt.toISOString()} /> — it no longer counts toward anyone&rsquo;s balances. It is kept here as history.
+          This expense was <strong>deleted</strong>{expense.voidedById ? <> by <strong>{expense.voidedById === me.id ? "you" : participants.get(expense.voidedById) ?? "a participant"}</strong></> : null} on <LocalDate iso={expense.voidedAt.toISOString()} /> — it no longer counts toward anyone&rsquo;s balances and does not appear in expense lists or search.
           {(isPayer || expense.voidedById === me.id) && (
             <form action={restoreExpenseForm} className="mt-2">
               <input type="hidden" name="expenseId" value={expense.id} />
               <Button type="submit" className="px-3 py-1.5 text-xs">Restore this expense</Button>
-              <span className="ml-2 text-xs text-neutral-500">You can undo the void. The receipt file was removed when it was voided — you can upload it again after restoring.</span>
+              <span className="ml-2 text-xs text-neutral-500">You can restore it. The receipt file was removed when it was deleted — you can upload it again after restoring.</span>
             </form>
           )}
         </div>
@@ -183,12 +183,9 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
 
       {!expense.voidedAt && (
       <Card>
-        <h2 className="mb-1 font-semibold">Void this expense</h2>
-        <p className="mb-3 text-sm text-neutral-500">Voiding stops the expense counting toward balances for everyone, removes its receipt file, and records the change in activity. The expense stays visible as voided history — it is never silently erased.</p>
-        <form action={deleteExpenseForm}>
-          <input type="hidden" name="expenseId" value={id} />
-          <ConfirmButton variant="secondary" className="text-red-700" confirmMessage={`Void "${expense.description}" (${formatMoney(expense.amountInCents, expense.currency)})? It stops counting toward everyone's balances and its receipt file is removed for good. You or the payer can restore the expense later, but not the receipt.`}>Void expense</ConfirmButton>
-        </form>
+        <h2 className="mb-1 font-semibold">Delete this expense</h2>
+        <p className="mb-3 text-sm text-neutral-500">Deleting removes the expense from expense lists and search, stops it counting toward balances for everyone, removes its receipt file, and records the change in activity. The payer or deleter can restore it later, but the receipt does not come back.</p>
+        <DeleteExpenseButton expenseId={id} description={expense.description} amountInCents={expense.amountInCents} currency={expense.currency} paidByMe={isPayer} hasReceipt={!!expense.receiptId} variant="card" />
       </Card>
       )}
     </div>

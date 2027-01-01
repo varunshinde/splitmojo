@@ -32,9 +32,9 @@ describe("activity amounts form one flush-right column (#107)", () => {
     expect(activity.match(/data-activity-amount-label/g)).toHaveLength(2);
     expect(activity).toContain("whitespace-nowrap text-base font-semibold tabular-nums");
   });
-  it("voided expenses are labeled and struck through, never silently normal", () => {
-    expect(activity).toContain("voided — doesn't count");
-    expect(activity).toContain("text-neutral-400 line-through");
+  it("deleted expenses leave the feed; deletion is recorded (#352)", () => {
+    expect(activity).toContain("expense deleted — doesn't count");
+    expect(activity).not.toContain("item.expense.voidedAt");
   });
   it("totals keep ink/neutral tones, no signed-effect recoloring", () => {
     expect(activity).not.toContain("text-owe");

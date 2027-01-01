@@ -8,10 +8,11 @@ const group = read("app/groups/[id]/page.tsx");
 const viz = read("components/BalanceViz.tsx");
 
 describe("group page blind actions ask first (#80, #81)", () => {
-  it("Void confirms with name, amount, payer and receipt loss", () => {
-    expect(group).toContain("Void \"${e.description}\"");
-    expect(group).toContain("receipt file is removed for good");
-    expect(group).toContain("e.paidById === me.id || e.voidedById === me.id");
+  it("Delete confirms with name, amount and receipt loss (#352)", () => {
+    expect(group).toContain("DeleteExpenseButton");
+    const btn = read("components/DeleteExpenseButton.tsx");
+    expect(btn).toContain('Delete "${description}"');
+    expect(btn).toContain("receipt file is removed for good");
   });
   it("Leave confirms with the current balance and no blocking", () => {
     expect(group).toContain("Leave ${group.name}?");

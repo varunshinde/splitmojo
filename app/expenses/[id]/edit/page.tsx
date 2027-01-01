@@ -6,6 +6,7 @@ import { getMyExpense } from "@/lib/data";
 import { restoreExpenseForm } from "@/app/actions";
 import { Button, Card } from "@/components/ui/ui";
 import { EditExpenseForm } from "@/components/EditExpenseForm";
+import { DeleteExpenseButton } from "@/components/DeleteExpenseButton";
 import { flashText } from "@/lib/flash";
 
 export const dynamic = "force-dynamic";
@@ -34,10 +35,10 @@ export default async function EditExpensePage({
       <div className="mx-auto max-w-2xl space-y-4">
         <Link href={backHref} className="text-sm text-brand-dark hover:underline">← Back</Link>
         <Card className="p-6">
-          <h1 className="text-lg font-bold text-ink">This expense is voided</h1>
+          <h1 className="text-lg font-bold text-ink">This expense is deleted</h1>
           <p className="mt-1 text-sm text-neutral-600">
-            &ldquo;{expense.description}&rdquo; was voided and no longer counts toward balances, so it can&apos;t be
-            edited. {expense.paidById === me.id || expense.voidedById === me.id ? "You can restore it — the receipt file does not come back, but the expense counts again." : "Only the payer or the person who voided it can restore it."}
+            &ldquo;{expense.description}&rdquo; was deleted and no longer counts toward balances or appears in
+            expense lists, so it can&apos;t be edited. {expense.paidById === me.id || expense.voidedById === me.id ? "You can restore it — the receipt file does not come back, but the expense counts and appears again." : "Only the payer or the person who deleted it can restore it."}
           </p>
           {(expense.paidById === me.id || expense.voidedById === me.id) && (
             <form action={restoreExpenseForm} className="mt-4">
@@ -124,6 +125,15 @@ export default async function EditExpensePage({
           backHref={backHref}
           meId={me.id}
         />
+      </Card>
+      <Card className="p-6">
+        <h2 className="mb-1 font-semibold">Delete this expense</h2>
+        <p className="mb-3 text-sm text-neutral-500">
+          Deleting removes it from expense lists and search and stops it counting toward everyone&rsquo;s
+          balances.{expense.receiptId ? " Its receipt file is removed for good." : ""} The payer or the person
+          who deletes it can restore it later from Activity{expense.receiptId ? ", but the receipt does not come back" : ""}.
+        </p>
+        <DeleteExpenseButton expenseId={expense.id} description={expense.description} amountInCents={expense.amountInCents} currency={expense.currency} paidByMe={expense.paidById === me.id} hasReceipt={!!expense.receiptId} variant="card" />
       </Card>
     </div>
   );

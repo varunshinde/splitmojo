@@ -59,6 +59,7 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
     prisma.expense.findMany({
       where: {
         AND: [
+          { voidedAt: null },
           // Participation scoping stays nested inside the AND (#120):
           // flattening this OR would leak other people's expenses.
           { OR: [{ paidById: userId }, { splits: { some: { userId } } }] },

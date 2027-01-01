@@ -148,9 +148,12 @@ so a settled group leaves no phantom pairwise demand, and friend/dashboard total
 the sum of scopes. A settlement starts as *pending* and moves the balance only when the
 counterparty confirms; voiding a confirmed payment needs the other side's agreement too.
 Settlement rows always show their amount, and destructive taps (rejecting a settlement,
-removing or blocking a friend, voiding an expense, leaving a group) ask for confirmation
-first, naming who and how much; a voided expense can be restored by its payer or by
-whoever voided it, and pending payments are called out as not yet counted wherever a
+removing or blocking a friend, deleting an expense, leaving a group) ask for confirmation
+first, naming who and how much. Delete expense is available on the edit page and on
+friend, group, and receipt surfaces; a deleted expense disappears from normal expense
+lists and search, stops counting toward balances, and is recorded in Activity, from
+where its payer or whoever deleted it can restore it (a removed receipt file does not
+come back), and pending payments are called out as not yet counted wherever a
 settle plan is shown. Recording a settlement always lands with a notice naming the
 pending-confirmation step, and amounts render with thousands separators everywhere.
 Opt-in live currency conversion (Settings, off by default) adds a pay-in currency
@@ -228,7 +231,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `POST /api/v1/friends/:id/accept` · `decline` · `cancel` · `remove` · `block` | Friend-request and friendship actions, same guards as web; expenses and balances always stand |
 | `GET/POST /api/v1/groups` · `GET /api/v1/groups/:id` | Group list with nets · create with invites · group detail (member nets, settle plan, recorded payments, pending invitations, expense ledger) |
 | `POST /api/v1/groups/:id/members` · `accept-invite` · `decline-invite` · `leave` | Invite by email or user id · accept/decline invitations (declines are remembered) · leave at any balance, history preserved |
-| `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` | Mobile expense create (all split modes, optionally with receipt `items` and `splitByItems` in the same write; optional `Idempotency-Key` header) · detail · edit · void/restore · items + itemization · receipt upload |
+| `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` | Mobile expense create (all split modes, optionally with receipt `items` and `splitByItems` in the same write; optional `Idempotency-Key` header) · detail · edit · delete/restore (soft delete hidden from normal lists/search; detail carries `deleted` plus legacy `voided`/`state`) · items + itemization · receipt upload |
 | `POST /api/v1/settlements` · `GET /api/v1/settlements/[id]` · `…/confirm · reject · void · confirm-void · reject-void` | Mobile settlements with the same pending-confirmation lifecycle as web (optional `Idempotency-Key` header on create) |
 | `GET /api/v1/settle/:personId` · `…/preview` | Every open balance with one person, each in the currency it settles in, plus the total across all of them · what a payment would record, before recording it |
 | `GET /api/v1/receipts/[id]` | Mobile receipt bytes (bearer auth, participants only, stored location never exposed) |
@@ -236,7 +239,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `GET /api/v1/insights?period=` · `GET /api/v1/search?q=` | Spending insights (this-month · last-month · 6-months; send `X-Time-Zone: <IANA zone>` so "this month" is the device-local month, UTC otherwise; response echoes `timeZone`/`today`) · global search over the viewer's own data |
 | `GET /api/v1/insights/explorer?period=&month=&with=` | Everything the web Insights page shows, from the same code: `period` 7d · 30d · month · 6m · all, `month` YYYY-MM, `with` a value from the returned `spentWithChoices`; also reads `X-Time-Zone` |
 | `PATCH /api/v1/me` · `GET/PUT /api/v1/settings/default-split` · `DELETE /api/v1/settings/default-split/:id` · `POST /api/v1/feedback` | Profile + default currency + paying in another currency · default splits (one per scope, PUT replaces) · in-app feedback (web limits) |
-| `GET /api/v1/activity?limit=&cursor=` | Activity feed (own expenses, settlements, friend-request declines), newest first, cursor-paginated |
+| `GET /api/v1/activity?limit=&cursor=` | Activity feed (own active expenses, expense deletion/restore records, settlements, friend-request declines), newest first, cursor-paginated |
 | `POST /api/v1/auth/change-password` | Change password with the current one; other sessions revoked, trusted devices removed, calling session stays alive |
 | `GET /api/v1/trusted-devices` · `DELETE /api/v1/trusted-devices/:id` | Own trusted devices (optional `X-Device-Token` header flags the current one) · forget one device |
 | `DELETE /api/v1/me` | Delete the signed-in account. Body `{ currentPassword }`; same password re-check, throttle and tombstoning as web Settings (403 `current_password_wrong`, 429 `too_many_attempts`) |
@@ -263,7 +266,7 @@ registry (code, name, symbol, decimals) so clients never assume two decimals, an
 every error uses one
 shape: `{ error: { code, message } }`. Expense, settlement, and receipt endpoints
 mirror the web guard order exactly — participant rules, payer-only receipt and
-itemization, void/restore permissions, and the settlement confirmation lifecycle.
+itemization, delete/restore permissions, and the settlement confirmation lifecycle.
 Signup collects no password (the emailed setup token sets it at verify-email,
 claiming invited placeholders only then), forgot-password always answers
 generically, and a reset revokes every session and trusted device — all identical

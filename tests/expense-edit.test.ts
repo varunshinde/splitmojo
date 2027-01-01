@@ -196,7 +196,7 @@ run("expense editing (DB, mail mocked)", () => {
     await expect(actions.editExpenseForm(form({
       expenseId: expense.id, description: "Nope", amount: "5.00", currency: "USD",
       paidById: a.id, mode: "equal", participantIds: [a.id, b.id],
-    }))).rejects.toThrow("voided");
+    }))).rejects.toThrow("deleted");
   }, 30000);
 
   it("friend expense: exact-amount edit rewrites the splits", async () => {

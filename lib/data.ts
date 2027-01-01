@@ -154,7 +154,9 @@ export async function getMyGroupSummaries(userId: string) {
 export async function getMyRecentActivityRecords(userId: string, take = 100) {
   const [expenses, settlements] = await Promise.all([
     prisma.expense.findMany({
-      where: { OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
+      // #352: deleted expenses leave normal views; the deletion itself
+      // is shown from Activity records instead of the expense row.
+      where: { voidedAt: null, OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
       include: { splits: { include: { user: { select: publicUserSelect } } }, paidBy: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
       orderBy: { createdAt: "desc" },
       take,

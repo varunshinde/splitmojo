@@ -107,7 +107,7 @@ run("N5: expense voiding keeps the audit trail (DB)", () => {
 
   it("voiding an already-voided expense is refused", async () => {
     jar.set("session", tokenA);
-    await expect(actions.deleteExpenseForm(form({ expenseId }))).rejects.toThrow(/already voided/);
+    await expect(actions.deleteExpenseForm(form({ expenseId }))).rejects.toThrow(/already deleted/);
   });
 
   it("#80: Bob, who voided it but did not pay, can restore it himself", async () => {

@@ -313,6 +313,7 @@ export function expenseShape(expense: ExpenseRow) {
     date: expense.date.toISOString(),
     createdAt: expense.createdAt.toISOString(),
     state: expense.voidedAt ? "voided" : "active",
+    deleted: expense.voidedAt !== null,
     voidedAt: expense.voidedAt?.toISOString() ?? null,
     voidedById: expense.voidedById,
     paidBy: person(expense.paidBy),
@@ -559,7 +560,7 @@ export const createGroupExpense = (me: User, groupId: string, body: ExpenseCreat
 export async function patchExpense(me: User, expenseId: string, body: ExpensePatchBody) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "A voided expense cannot be edited — restore it first.");
+  if (expense.voidedAt) fail(409, "expense_voided", "A deleted expense cannot be edited — restore it first.");
 
   const description =
     body.description === undefined
@@ -663,12 +664,13 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
   return apiJson({ expense: await expenseDetail(me.id, expenseId) });
 }
 
-/** Void (the delete endpoint): payer or any participant, history kept,
- *  receipt file removed and quota credited, exactly like web. */
+/** Delete endpoint (#352): payer or any participant; soft delete
+ *  (voidedAt) hidden from normal lists/search, receipt removed,
+ *  activity recorded, payer/deleter can restore. */
 export async function deleteExpense(me: User, expenseId: string) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_already_voided", "Expense is already voided.");
+  if (expense.voidedAt) fail(409, "expense_already_voided", "Expense is already deleted.");
   if (expense.receipt) {
     await storage.remove(expense.receipt.filePath).catch(() => {});
     await prisma.receipt.delete({ where: { id: expense.receipt.id } }).catch(() => {});
@@ -695,21 +697,21 @@ export async function deleteExpense(me: User, expenseId: string) {
       userId: me.id,
       type: "expense_voided",
       subjectId: expense.paidById,
-      message: `Expense "${expense.description}" voided`,
-      data: { description: expense.description },
+      message: `Expense "${expense.description}" deleted`,
+      data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency },
     },
   });
   await notify({ kind: "expense_deleted", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   return apiJson({ expense: await expenseDetail(me.id, expenseId) });
 }
 
-/** Restore is payer-only; the receipt file does not come back. */
+/** Restore: payer or deleter; receipt file does not come back. */
 export async function restoreExpense(me: User, expenseId: string) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (!expense.voidedAt) fail(409, "expense_not_voided", "Expense is not voided.");
-  if (expense.paidById !== me.id) {
-    fail(403, "payer_only", "Only the payer can restore a voided expense.");
+  if (!expense.voidedAt) fail(409, "expense_not_voided", "Expense is not deleted.");
+  if (expense.paidById !== me.id && expense.voidedById !== me.id) {
+    fail(403, "payer_only", "Only the payer or the person who deleted it can restore a deleted expense.");
   }
   await prisma.expense.update({ where: { id: expenseId }, data: { voidedAt: null, voidedById: null } });
   await prisma.activity.create({
@@ -719,7 +721,7 @@ export async function restoreExpense(me: User, expenseId: string) {
       type: "expense_restored",
       subjectId: expense.paidById,
       message: `Expense "${expense.description}" restored`,
-      data: { description: expense.description },
+      data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency },
     },
   });
   await notify({ kind: "expense_restored", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
@@ -729,7 +731,7 @@ export async function restoreExpense(me: User, expenseId: string) {
 export async function addItem(me: User, expenseId: string, body: z.infer<typeof itemCreateSchema>) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is voided.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
   assertAmountWithinCap(body.amountCents, expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Assignments outside the expense are dropped, never charged.
@@ -760,7 +762,7 @@ export async function addItem(me: User, expenseId: string, body: z.infer<typeof 
 export async function deleteItem(me: User, expenseId: string, itemId: string) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is voided.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
   const { count } = await prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId } });
   return apiJson({ deleted: count > 0, expense: await expenseDetail(me.id, expenseId) });
 }
@@ -770,7 +772,7 @@ export async function deleteItem(me: User, expenseId: string, itemId: string) {
 export async function applyItemization(me: User, expenseId: string) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is voided.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
   if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can apply itemization.");
   if (expense.items.length === 0) fail(400, "no_items", "There are no items to apply.");
   const participantIds = [
@@ -1233,7 +1235,7 @@ export async function settlementAction(me: User, settlementId: string, action: S
 export async function uploadReceipt(me: User, expenseId: string, request: Request) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is voided.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
   if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can manage the receipt.");
 
   let form: FormData;

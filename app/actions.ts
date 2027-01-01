@@ -985,13 +985,11 @@ export async function addGroupExpenseForm(formData: FormData) {
   redirect(backPath);
 }
 
-/** Void an expense (N5, re-audit). The old hard delete let any
- *  participant erase a debt — and the payer's receivable — without a
- *  trace. Now the expense is VOIDED: it stays visible as history with
- *  its splits, stops counting toward every balance, the receipt FILE
- *  is removed from storage (N10: previously only the row went), and an
- *  activity entry is always written — group or friend expense alike —
- *  so the payer can see what happened. */
+/** Delete an expense (#352): user-facing delete, soft delete inside.
+ *  The row/splits survive with voidedAt set so payer/deleter can
+ *  restore and balances can be audited, but the expense disappears
+ *  from normal lists/search and stops counting. Receipt FILE is
+ *  removed; an activity entry records the deletion for participants. */
 /** Edit an expense. Permission mirrors voiding: the payer or any
  *  participant in its splits. Group expenses used to be completely
  *  read-only in the UI (no edit path existed at all); this is the single
@@ -1011,7 +1009,7 @@ export async function editExpenseForm(formData: FormData) {
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
-  if (expense.voidedAt) throw new Error("a voided expense cannot be edited — restore it first");
+  if (expense.voidedAt) throw new Error("a deleted expense cannot be edited — restore it first");
   const description = requireString(formData.get("description"), MAX_DESCRIPTION_LEN, "description");
   const category = capString(formData.get("category") || "General", MAX_CATEGORY_LEN, "category") || "General";
   const date = parseDate(formData.get("date"));
@@ -1104,7 +1102,7 @@ export async function deleteExpenseForm(formData: FormData) {
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId); // payer or participant only
   if (!expense) throw new Error("expense not found");
-  if (expense.voidedAt) throw new Error("expense already voided");
+  if (expense.voidedAt) throw new Error("expense already deleted");
   if (expense.receipt) {
     // Remove the stored file itself, then the row, then credit the quota.
     await storage.remove(expense.receipt.filePath).catch(() => {});
@@ -1123,31 +1121,28 @@ export async function deleteExpenseForm(formData: FormData) {
     data: { voidedAt: new Date(), voidedById: me.id, receiptId: null },
   });
   await prisma.activity.create({
-    data: { groupId: expense.groupId, userId: me.id, type: "expense_voided", subjectId: expense.paidById, message: `Expense "${expense.description}" voided`, data: { description: expense.description } },
+    data: { groupId: expense.groupId, userId: me.id, type: "expense_voided", subjectId: expense.paidById, message: `Expense "${expense.description}" deleted`, data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency } },
   });
   await notify({ kind: "expense_deleted", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   revalidatePath("/dashboard");
-  redirect(flashUrl(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard", "notice", "expense_voided"));
+  redirect(flashUrl(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard", "notice", "expense_deleted"));
 }
 
-/** Restore a voided expense (R7/#80): the PAYER or the member who
- *  voided it can undo a void — the
- *  expense counts again. The receipt file does not come back (voiding
- *  removed it from storage); the payer can re-upload it. A restore is
- *  written to activity like the void was. */
+/** Restore a deleted expense: payer or deleter can undo; it counts
+ *  and reappears again. Receipt file does not come back. */
 export async function restoreExpenseForm(formData: FormData) {
   const me = await requireUser();
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
-  if (!expense.voidedAt) throw new Error("expense is not voided");
-  if (expense.paidById !== me.id && expense.voidedById !== me.id) throw new Error("only the payer or the person who voided it can restore a voided expense");
+  if (!expense.voidedAt) throw new Error("expense is not deleted");
+  if (expense.paidById !== me.id && expense.voidedById !== me.id) throw new Error("only the payer or the person who deleted it can restore a deleted expense");
   await prisma.expense.update({
     where: { id: expenseId },
     data: { voidedAt: null, voidedById: null },
   });
   await prisma.activity.create({
-    data: { groupId: expense.groupId, userId: me.id, type: "expense_restored", subjectId: expense.paidById, message: `Expense "${expense.description}" restored`, data: { description: expense.description } },
+    data: { groupId: expense.groupId, userId: me.id, type: "expense_restored", subjectId: expense.paidById, message: `Expense "${expense.description}" restored`, data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency } },
   });
   await notify({ kind: "expense_restored", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   revalidatePath("/dashboard");
@@ -1159,7 +1154,7 @@ export async function addItemForm(formData: FormData) {
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
-  if (expense.voidedAt) throw new Error("expense is voided");
+  if (expense.voidedAt) throw new Error("expense is deleted");
   const amountInCents = parseExactMinor(formData.get("amount"), expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Itemization v2: an item may be shared by a SUBSET of participants
@@ -1187,7 +1182,7 @@ export async function deleteItemForm(formData: FormData) {
   const itemId = String(formData.get("itemId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
-  if (expense.voidedAt) throw new Error("expense is voided");
+  if (expense.voidedAt) throw new Error("expense is deleted");
   await prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId } });
   revalidatePath(`/receipts/${expenseId}`);
   redirect(`/receipts/${expenseId}`);
@@ -1205,7 +1200,7 @@ export async function applyItemizationForm(formData: FormData) {
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
-  if (expense.voidedAt) throw new Error("expense is voided");
+  if (expense.voidedAt) throw new Error("expense is deleted");
   if (expense.paidById !== me.id) throw new Error("only the payer can apply itemization");
   if (expense.items.length === 0) throw new Error("no items to apply");
   const participantIds = [expense.paidById, ...expense.splits.map((s) => s.userId).filter((uid) => uid !== expense.paidById)];
@@ -1264,7 +1259,7 @@ export async function addOcrItemsForm(formData: FormData) {
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
-  if (expense.voidedAt) throw new Error("expense is voided");
+  if (expense.voidedAt) throw new Error("expense is deleted");
   const descs = formData.getAll("itemDesc").map(String);
   const amounts = formData.getAll("itemAmount").map(String);
   const included = new Set(formData.getAll("includeIdx").map(String));
@@ -1298,7 +1293,7 @@ export async function uploadReceipt(expenseId: string, fileName: string, data: B
   // payer's file while the freed bytes were credited to the REPLACER's
   // counter (which could go negative and mint quota). Payer only, and
   // never on a voided expense.
-  if (expense.voidedAt) throw new Error("expense is voided");
+  if (expense.voidedAt) throw new Error("expense is deleted");
   if (expense.paidById !== me.id) throw new Error("only the payer can manage the receipt");
   assertValidUpload(fileName, data, mimeType);
   assertCanUpload(me.receiptStorageUsedBytes, BigInt(data.byteLength), me.receiptStorageQuotaBytes);
