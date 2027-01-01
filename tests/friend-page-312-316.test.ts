@@ -80,9 +80,9 @@ describe("insights no-history comparison (#243)", () => {
     expect(s.hasEarlierHistory).toBe(false);
     expect(s.previousTotalCents).toBe(0);
     expect(s.categories.every((c) => !c.isNew)).toBe(true);
-    expect(insightsPage).toContain("No earlier spending to compare with yet.");
+    expect(insightsPage).toContain("No spending in");
     // Category sublines suppress the same delta-as-total.
-    expect(insightsPage).toContain("previousLabel={summary.hasEarlierHistory ? range.previousLabel : null}");
+    expect(insightsPage).toContain("summary.previousTotalCents > 0");
     expect(s.biggestJump).toBeNull();
   });
 

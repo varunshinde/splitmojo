@@ -73,7 +73,7 @@ function ExpenseRows({
                 style={{ backgroundColor: categoryColor(expense.category) }}
               />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-base font-medium">{expense.description}</span>
+                <span className="block break-words text-base font-medium sm:truncate">{expense.description}</span>
                 <span
                   className="flex min-w-0 text-[13px] text-neutral-500"
                   title={`${expense.category} · ${expense.where}`}
@@ -267,6 +267,9 @@ export function InsightsExplorer({
       ? (categoryByName.get(selectedConstituent)?.cents ?? 0)
       : listEntries.reduce((sum, entry) => sum + entry.cents, 0);
   const maxHeat = Math.max(1, ...heatmap.map((d) => d.cents));
+  // #242: multi-month grids mark month starts inside the cell so a
+  // shaded day can be dated without counting rows.
+  const heatmapSpansMonths = new Set(heatmap.map((d) => d.key.slice(0, 7))).size > 1;
   const biggestDay = biggestDayKey ? heatmap.find((d) => d.key === biggestDayKey) : null;
 
   const centerLabel = selectedPart
@@ -398,7 +401,7 @@ export function InsightsExplorer({
                               part.label
                             )}
                           </span>
-                          <span className="block truncate text-xs tabular-nums text-neutral-500">
+                          <span className="block text-xs leading-snug tabular-nums text-neutral-500">
                             {subline(stats.count, stats.changeCents, stats.isNew)}
                           </span>
                         </span>
@@ -437,7 +440,7 @@ export function InsightsExplorer({
                                 />
                                 <span className="min-w-0">
                                   <span className="block truncate font-medium text-ink">{name}</span>
-                                  <span className="block truncate text-xs tabular-nums text-neutral-500">
+                                  <span className="block text-xs leading-snug tabular-nums text-neutral-500">
                                     {subline(row.count, row.changeCents, row.isNew)}
                                   </span>
                                 </span>
@@ -514,13 +517,18 @@ export function InsightsExplorer({
 
       <div className="grid min-w-0 gap-8 lg:grid-cols-2">
         <section aria-label="Spending rhythm" className={`min-w-0 ${day ? "lg:col-span-2" : ""}`}>
-          <h2 className="mb-1 text-lg font-semibold">Spending rhythm</h2>
+          <h2 className="mb-1 text-lg font-semibold">
+            Spending rhythm{heatmapLabel === "the last 12 weeks" ? " · last 12 weeks" : ""}
+          </h2>
           <p className="mb-3 max-w-[26rem] text-sm text-neutral-500">
-            Your share each day in {heatmapLabel}. Tap a day to see its expenses right here; tap again to clear. The dotted day is
-            today and faded days are still ahead.
+            {periodLabel === "All time" ? "All time totals above cover every expense. This calendar shows the last 12 weeks. " : ""}
+            Your share each day in {heatmapLabel}. Tap a day to see its expenses right here; tap again to clear.
+            {heatmap.some((d) => d.isToday) ? " The dotted day is today." : ""}
+            {heatmap.some((d) => d.isFuture) ? " Faded days are still ahead." : ""}
             {biggestDay && (
               <>
-                {" "}Biggest day: <span className="font-semibold text-ink">{biggestDay.label}</span>,{" "}
+                {" "}Biggest day{heatmapLabel === "the last 12 weeks" ? " in the last 12 weeks" : ""}:{" "}
+                <span className="font-semibold text-ink">{biggestDay.label}</span>,{" "}
                 <span className="whitespace-nowrap font-semibold tabular-nums text-ink">
                   {formatMoney(biggestDay.cents, currency)}
                 </span>
@@ -540,7 +548,7 @@ export function InsightsExplorer({
                 Array.from({ length: new Date(heatmap[0].key + "T12:00:00Z").getUTCDay() }).map((_, i) => (
                   <span key={`pad-${i}`} aria-hidden="true" />
                 ))}
-              {heatmap.map((d) => {
+              {heatmap.map((d, dayIndex) => {
                 const shade =
                   d.cents === 0
                     ? "var(--color-neutral-100)"
@@ -551,6 +559,11 @@ export function InsightsExplorer({
                 } ${day === d.key ? "ring-2 ring-violet-600 ring-offset-2 ring-offset-white" : ""}`;
                 const inner = (
                   <>
+                    {heatmapSpansMonths && (dayIndex === 0 || d.key.endsWith("-01")) && (
+                      <span data-rhythm-month aria-hidden="true" className="text-[9px] font-bold uppercase leading-none tracking-wide">
+                        {MONTH_SHORT[Number(d.key.slice(5, 7)) - 1]}
+                      </span>
+                    )}
                     <span>{Number(d.key.slice(8, 10))}</span>
                     {d.isToday && (
                       <span aria-hidden="true" className="mt-0.5 h-1.5 w-1.5 rounded-full bg-violet-700" />

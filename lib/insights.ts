@@ -437,7 +437,9 @@ export function resolveInsightsRange(
       previousEnd: isCurrent ? Math.min(start, previousStart + elapsedDays * DAY_MS) : start,
       label: monthKeyLabel(key),
       previousLabel: isCurrent
-        ? `${MONTH_NAMES[pm - 1]} 1-${elapsedDays} so far`
+        ? elapsedDays === 1
+          ? `${MONTH_NAMES[pm - 1]} 1 so far`
+          : `${MONTH_NAMES[pm - 1]} 1-${elapsedDays} so far`
         : monthKeyLabel(prevKey),
       dayCount: isCurrent ? elapsedDays : Math.round((nextMonth - start) / DAY_MS),
       isPartial: isCurrent,
@@ -549,6 +551,11 @@ export interface InsightsRangeSummary {
    *  delta against an empty previous window is the whole total and
    *  every category would read as new — comparison theater. */
   hasEarlierHistory: boolean;
+  /** Most recent month with spending strictly before the range,
+   *  from the Spent-with-filtered set (#358): an empty period can
+   *  point at it instead of looking brand new. Null when the
+   *  filtered set has nothing before the range. */
+  lastActiveMonth: { key: string; label: string; cents: number; count: number } | null;
 }
 
 function bucketize(
@@ -769,6 +776,23 @@ export function summarizeInsightsRange(
   const { days: heatmap, label: heatmapLabel } = heatmapDays(range, current, now);
   const biggestDay = heatmap.filter((day) => day.cents > 0).sort((a, b) => b.cents - a.cents)[0] ?? null;
   const sortedEntries = [...current].sort((a, b) => b.date.getTime() - a.date.getTime() || b.cents - a.cents);
+  // #358: last active month before the range, filtered set only.
+  const beforeRange = filtered.filter((entry) => entry.date.getTime() < range.start);
+  const lastActiveMonth = (() => {
+    if (beforeRange.length === 0) return null;
+    const latest = Math.max(...beforeRange.map((entry) => entry.date.getTime()));
+    const d = new Date(latest);
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    const inMonth = beforeRange.filter(
+      (entry) => entry.date.getUTCFullYear() === d.getUTCFullYear() && entry.date.getUTCMonth() === d.getUTCMonth(),
+    );
+    return {
+      key,
+      label: monthKeyLabel(key),
+      cents: inMonth.reduce((sum, entry) => sum + entry.cents, 0),
+      count: inMonth.length,
+    };
+  })();
 
   return {
     range,
@@ -798,6 +822,7 @@ export function summarizeInsightsRange(
     entries: sortedEntries,
     topExpenses: [...current].sort((a, b) => b.cents - a.cents || b.date.getTime() - a.date.getTime()).slice(0, 5),
     hasEarlierHistory,
+    lastActiveMonth,
     convertedFromCurrencies: [
       ...new Set(
         [...current, ...previous]
