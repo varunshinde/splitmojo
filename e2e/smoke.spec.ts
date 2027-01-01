@@ -344,7 +344,7 @@ test("split coin theme: friends mini coins, insights coins, split preview coin",
 
   // Add expense: typing an amount splits the preview coin live.
   await page.goto("/expenses/new");
-  await page.getByLabel("Amount", { exact: true }).fill("30");
+  await page.getByLabel("Final total", { exact: true }).fill("30");
   await expect(page.getByRole("img", { name: /Split preview:/ })).toBeVisible();
   await expect(page.getByText("How it splits")).toBeVisible();
 
