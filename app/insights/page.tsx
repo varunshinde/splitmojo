@@ -120,10 +120,14 @@ export default async function InsightsPage({
   const deltaText =
     summary.deltaCents === null || range.previousLabel === null
       ? null
-      : summary.previousTotalCents === 0 && !summary.hasEarlierHistory
-        ? // #243: no earlier spending at all — the delta would be the
-          // whole total dressed as growth.
-          "No earlier spending to compare with yet."
+      : summary.previousTotalCents === 0
+        ? // #243/#357: an empty comparison window makes the delta
+          // the whole total dressed as growth, whether or not older
+          // history exists outside that window. Say so plainly;
+          // zero against zero needs no comparison line at all.
+          summary.totalCents === 0
+          ? null
+          : `No spending in ${range.previousLabel} to compare with.`
         : summary.deltaCents === 0
         ? `Same as ${range.previousLabel}.`
         : `${formatMoney(Math.abs(summary.deltaCents), currency)} ${summary.deltaCents > 0 ? "more" : "less"} than ${range.previousLabel}.`;
@@ -172,7 +176,7 @@ export default async function InsightsPage({
       <p className="mb-3 text-sm text-neutral-500">
         Bars are your share per {bucketUnit}.
         {range.previousLabel ? ` Dashed outlines are ${range.previousLabel}.` : ""}
-        {" "}The ringed bar is the current {bucketUnit}.
+        {summary.buckets.some((b) => b.isViewed) ? ` The ringed bar is the current ${bucketUnit}.` : ""}
         {summary.buckets.some((b) => b.isFuture) ? " Faded bars are still ahead." : ""}
         {" "}Amounts in {currency}, rounded.
       </p>
@@ -382,16 +386,46 @@ export default async function InsightsPage({
           <Card>
             <p className="text-sm text-neutral-500">
               No shared spending {selection.kind === "month" ? `in ${range.label}` : `in ${range.label.toLowerCase()}`}
-              {withKind === "person" ? ` involving ${withLabel}` : withKind === "group" ? ` in ${withLabel}` : ""}.{" "}
-              {withParam ? (
-                <Link href={lensHref({ selection, withParam: null, category: null, day: null })} className="font-semibold text-brand hover:underline">
+              {withKind === "person" ? ` involving ${withLabel}` : withKind === "group" ? ` in ${withLabel}` : ""}.
+              {summary.lastActiveMonth && (
+                <>
+                  {" "}Last shared spending was {summary.lastActiveMonth.label}:{" "}
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-ink">
+                    {formatMoney(summary.lastActiveMonth.cents, currency)}
+                  </span>{" "}
+                  across {summary.lastActiveMonth.count} expense{summary.lastActiveMonth.count === 1 ? "" : "s"}.
+                </>
+              )}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-x-4">
+              <Link
+                href="/expenses/new"
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+              >
+                Add an expense
+              </Link>
+              {summary.lastActiveMonth && (
+                <Link
+                  href={lensHref({
+                    selection: { kind: "month", month: summary.lastActiveMonth.key },
+                    withParam,
+                    category: null,
+                    day: null,
+                  })}
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+                >
+                  View {summary.lastActiveMonth.label}
+                </Link>
+              )}
+              {withParam && (
+                <Link
+                  href={lensHref({ selection, withParam: null, category: null, day: null })}
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+                >
                   Clear the Spent with filter
                 </Link>
-              ) : (
-                <Link href="/expenses/new" className="font-semibold text-brand hover:underline">Add an expense</Link>
               )}
-              {" "}or pick another period above — your other periods are still here.
-            </p>
+            </div>
           </Card>
           {/* #146: an empty period keeps its trend context, not only an apology. */}
           {overTime}
@@ -400,7 +434,11 @@ export default async function InsightsPage({
         <InsightsExplorer
           currency={currency}
           periodLabel={range.label}
-          previousLabel={summary.hasEarlierHistory ? range.previousLabel : null}
+          previousLabel={
+            summary.hasEarlierHistory && summary.previousTotalCents !== null && summary.previousTotalCents > 0
+              ? range.previousLabel
+              : null
+          }
           totalCents={summary.totalCents}
           categories={summary.categories}
           parts={categoryParts}
