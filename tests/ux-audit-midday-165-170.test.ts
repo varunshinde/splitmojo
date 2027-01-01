@@ -42,7 +42,7 @@ describe("#166/#167 activity rows show status and wrap", () => {
   it("settlement status badges + consequences render", () => {
     expect(src).toContain("Pending confirmation");
     expect(src).toContain("doesn't count until confirmed");
-    expect(src).toContain("voided — doesn't count");
+    expect(src).toContain("expense deleted — doesn't count");
     expect(src).toContain("still counts until the other person agrees");
     expect(src).toContain("Confirm or reject");
   });

@@ -492,7 +492,7 @@ function decodeActivityCursor(raw: string): ActivityCursor | null {
  *  letter sorts after the cursor's has all its rows BEFORE the cursor
  *  (exclude the whole timestamp), one sorting before has them all
  *  after (include it), and the cursor's own source compares ids. */
-function activityCursorWhere(kind: "e" | "s" | "d", cursor: ActivityCursor | null) {
+function activityCursorWhere(kind: "e" | "s" | "d" | "x", cursor: ActivityCursor | null) {
   if (!cursor) return {};
   const at = new Date(cursor.at);
   const cursorKind = cursor.key[0];
@@ -504,9 +504,10 @@ function activityCursorWhere(kind: "e" | "s" | "d", cursor: ActivityCursor | nul
 }
 
 /**
- * GET /api/v1/activity — the web Activity page as JSON. Same three
- * sources, same scoping, same rendered wording: expenses I paid for
- * or share, settlements I am a party to, and friend-request declines
+ * GET /api/v1/activity — the web Activity page as JSON. Same
+ * sources, same scoping, same rendered wording: active expenses I
+ * paid for or share, expense deletion/restore records, settlements
+ * I am a party to, and friend-request declines
  * involving me. Derived from my own records, so a stranger's activity
  * can never appear. Newest first; `?limit=` (default 50, max 100) and
  * an opaque `?cursor=` from the previous response's `nextCursor`
@@ -535,9 +536,10 @@ export async function activityResponse(request: Request): Promise<Response> {
   // Cursor filters ride in AND: the same-kind cursor filter is itself
   // an OR, and spreading it beside the scoping OR would replace the
   // user scope instead of narrowing it.
-  const [expenses, settlements, declineRows] = await Promise.all([
+  const [expenses, settlements, declineRows, expenseEventRows] = await Promise.all([
     prisma.expense.findMany({
       where: {
+        voidedAt: null,
         OR: [{ paidById: me.id }, { splits: { some: { userId: me.id } } }],
         AND: [activityCursorWhere("e", cursor)],
       },
@@ -571,12 +573,28 @@ export async function activityResponse(request: Request): Promise<Response> {
       orderBy,
       take,
     }),
+    prisma.activity.findMany({
+      where: {
+        type: { in: ["expense_voided", "expense_restored"] },
+        OR: [
+          { userId: me.id },
+          { subjectId: me.id },
+          { data: { path: ["participantIds"], array_contains: me.id } },
+          { group: { members: { some: { userId: me.id, status: "MEMBER" } } } },
+        ],
+        AND: [activityCursorWhere("x", cursor)],
+      },
+      include: { group: { select: { id: true, name: true } } },
+      orderBy,
+      take,
+    }).catch(() => []),
   ]);
   const otherIds = [
     ...new Set(
-      declineRows
-        .map((r) => (r.subjectId === me.id ? r.userId : r.subjectId))
-        .filter(Boolean) as string[],
+      [
+        ...declineRows.map((r) => (r.subjectId === me.id ? r.userId : r.subjectId)),
+        ...expenseEventRows.map((r) => r.userId),
+      ].filter(Boolean) as string[],
     ),
   ];
   const otherUsers = otherIds.length
@@ -591,7 +609,7 @@ export async function activityResponse(request: Request): Promise<Response> {
 
   type Item = {
     id: string;
-    type: "expense" | "settlement" | "friend_request_declined";
+    type: "expense" | "settlement" | "friend_request_declined" | "expense_deleted" | "expense_restored";
     actor: { id: string; name: string } | null;
     subject: { id: string; name: string } | null;
     group: { id: string; name: string } | null;
@@ -617,6 +635,7 @@ export async function activityResponse(request: Request): Promise<Response> {
         currency: e.currency,
         date: e.date.toISOString().slice(0, 10),
         voided: e.voidedAt !== null,
+        deleted: e.voidedAt !== null,
         hasReceipt: e.receiptId !== null,
         participants: e.splits.map((s) => personRef(s.user)),
         // Null when I paid but am not in the split.
@@ -646,6 +665,30 @@ export async function activityResponse(request: Request): Promise<Response> {
       _key: `s-${s.id}`,
       _at: s.createdAt.getTime(),
     })),
+    ...expenseEventRows.map((r): Item => {
+      const d = (r.data ?? {}) as Record<string, unknown>;
+      const actor = r.userId === me.id ? meRef : r.userId ? { id: r.userId, name: otherName.get(r.userId) ?? "Former user" } : null;
+      const description = String(d.description ?? "an expense");
+      const restored = r.type === "expense_restored";
+      return {
+        id: r.id,
+        type: restored ? "expense_restored" : "expense_deleted",
+        actor,
+        subject: null,
+        group: r.group ? { id: r.group.id, name: r.group.name } : null,
+        message: `${r.userId === me.id ? "You" : actor?.name ?? "Someone"} ${restored ? "restored" : "deleted"} \u201c${description}\u201d`,
+        data: {
+          expenseId: typeof d.expenseId === "string" ? d.expenseId : null,
+          description,
+          amountCents: typeof d.amountInCents === "number" ? d.amountInCents : null,
+          currency: typeof d.currency === "string" ? d.currency : me.defaultCurrency,
+          deleted: !restored,
+        },
+        createdAt: r.createdAt.toISOString(),
+        _key: `x-${r.id}`,
+        _at: r.createdAt.getTime(),
+      };
+    }),
     ...declineRows.map((r): Item => {
       const iAmRequester = r.subjectId === me.id;
       const otherId = iAmRequester ? r.userId : r.subjectId;

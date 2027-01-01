@@ -263,13 +263,13 @@ run("mobile api v1 social flow (DB, mail mocked)", () => {
     expect(detail.status).toBe(200);
     const body = await detail.json();
     expect(body.netCents).toBe(2500);
-    expect(body.total).toBe(4);
+    expect(body.total).toBe(3); // #352 deleted expense hidden
     const deltas = body.timeline.map((t: { deltaCents: number }) => t.deltaCents);
     expect(deltas.reduce((a: number, b: number) => a + b, 0)).toBe(body.netCents);
     // Newest first; its balance-after is the headline net, and the
-    // voided expense carries zero effect.
+    // deleted expense is hidden from the normal timeline (#352).
     expect(body.timeline[0].balanceAfterCents).toBe(2500);
-    expect(body.timeline.find((t: { description?: string }) => t.description === "Voided").deltaCents).toBe(0);
+    expect(body.timeline.find((t: { description?: string }) => t.description === "Voided")).toBeUndefined();
     // Settlement rows carry who recorded them so the app can offer the
     // right lifecycle actions without a second round trip.
     const settlementRow = body.timeline.find((t: { kind: string }) => t.kind === "settlement");
@@ -283,10 +283,10 @@ run("mobile api v1 social flow (DB, mail mocked)", () => {
     const page2 = await (await friendRoute.GET(
       req(`/api/v1/friends/${users.friend.id}?limit=2&cursor=${page1.nextCursor}`, { token: tokens.me }), params(users.friend.id),
     )).json();
-    expect(page2.timeline).toHaveLength(2);
+    expect(page2.timeline).toHaveLength(1);
     expect(page2.nextCursor).toBeNull();
     const ids = [...page1.timeline, ...page2.timeline].map((t: { id: string }) => t.id);
-    expect(new Set(ids).size).toBe(4);
+    expect(new Set(ids).size).toBe(3);
 
     // No friendship row, and a bare pending request, both 404.
     const stranger = await friendRoute.GET(req(`/api/v1/friends/${users.stranger.id}`, { token: tokens.me }), params(users.stranger.id));

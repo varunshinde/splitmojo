@@ -224,7 +224,7 @@ export async function friendDetail(me: User, friendId: string, url: URL): Promis
     return x.fromUserId === me.id ? amt : -amt;
   };
   const ledger = withRunningBalance([
-    ...expenses.map((e) => ({
+    ...expenses.filter((e) => !e.voidedAt).map((e) => ({
       kind: "expense" as const,
       at: e.date,
       deltaCents: expenseDelta(e),
@@ -240,6 +240,7 @@ export async function friendDetail(me: User, friendId: string, url: URL): Promis
         groupId: e.groupId,
         groupName: e.group?.name ?? null,
         voided: e.voidedAt !== null,
+        deleted: e.voidedAt !== null,
       },
     })),
     ...settlements.map((x) => ({
@@ -452,7 +453,7 @@ export async function groupDetail(me: User, groupId: string, url: URL): Promise<
   const memberRows = group.members.filter((m) => m.status === "MEMBER" || m.status === "INVITED");
   const nameOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.name ?? "Former member";
 
-  const expenses = [...group.expenses].sort(
+  const expenses = group.expenses.filter((e) => !e.voidedAt).sort(
     (a, b) => b.date.getTime() - a.date.getTime() || b.createdAt.getTime() - a.createdAt.getTime(),
   );
   const paged = pageOf(
@@ -467,6 +468,7 @@ export async function groupDetail(me: User, groupId: string, url: URL): Promise<
       paidById: e.paidById,
       paidByName: e.paidBy.name,
       voided: e.voidedAt !== null,
+      deleted: e.voidedAt !== null,
       splits: e.splits.map((s) => ({ userId: s.userId, amountOwedCents: s.amountOwedInCents })),
     })),
     page,

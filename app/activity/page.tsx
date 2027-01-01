@@ -27,16 +27,34 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const show = Number.isFinite(requested)
     ? Math.min(MAX_SHOW, Math.max(PAGE_SIZE, Math.ceil(requested / PAGE_SIZE) * PAGE_SIZE))
     : PAGE_SIZE;
-  const [{ expenses, settlements }, declineRows] = await Promise.all([
+  const [{ expenses, settlements }, declineRows, expenseEventRows] = await Promise.all([
     getMyRecentActivityRecords(me.id, show + 1),
     prisma.activity.findMany({
       where: { type: "friend_request_declined", OR: [{ subjectId: me.id }, { userId: me.id }] },
       orderBy: { createdAt: "desc" },
       take: show + 1,
     }),
+    // #352: deleted expenses leave normal lists; deletion/restore is
+    // recorded here instead, scoped to participants/payer/actor/group.
+    prisma.activity.findMany({
+      where: {
+        type: { in: ["expense_voided", "expense_restored"] },
+        OR: [
+          { userId: me.id },
+          { subjectId: me.id },
+          { data: { path: ["participantIds"], array_contains: me.id } },
+          { group: { members: { some: { userId: me.id, status: "MEMBER" } } } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: show + 1,
+    }).catch(() => []),
   ]);
   // Resolve the other party's current display name for each decline note.
-  const otherIds = [...new Set(declineRows.map((r) => (r.subjectId === me.id ? r.userId : r.subjectId)).filter(Boolean) as string[])];
+  const otherIds = [...new Set([
+    ...declineRows.map((r) => (r.subjectId === me.id ? r.userId : r.subjectId)),
+    ...expenseEventRows.map((r) => r.userId),
+  ].filter(Boolean) as string[])];
   const otherUsers = otherIds.length
     ? await prisma.user.findMany({ where: { id: { in: otherIds } }, select: { id: true, name: true, email: true } })
     : [];
@@ -44,13 +62,28 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   type ExpenseItem = (typeof expenses)[number];
   type SettlementItem = (typeof settlements)[number];
   type DeclineItem = { id: string; createdAt: Date; otherId: string | null; iAmRequester: boolean };
+  type ExpenseEventItem = { id: string; createdAt: Date; type: string; actorId: string | null; description: string; expenseId: string | null; amountInCents: number | null; currency: string };
   type FeedItem =
     | { at: Date; key: string; kind: "expense"; expense: ExpenseItem }
     | { at: Date; key: string; kind: "settlement"; settlement: SettlementItem }
-    | { at: Date; key: string; kind: "decline"; decline: DeclineItem };
+    | { at: Date; key: string; kind: "decline"; decline: DeclineItem }
+    | { at: Date; key: string; kind: "expense-event"; event: ExpenseEventItem };
   const feed: FeedItem[] = [
     ...expenses.map((e): FeedItem => ({ at: e.createdAt, key: `e-${e.id}`, kind: "expense", expense: e })),
     ...settlements.map((s): FeedItem => ({ at: s.createdAt, key: `s-${s.id}`, kind: "settlement", settlement: s })),
+    ...expenseEventRows.map((r): FeedItem => {
+      const d = (r.data ?? {}) as Record<string, unknown>;
+      return {
+        at: r.createdAt, key: `x-${r.id}`, kind: "expense-event",
+        event: {
+          id: r.id, createdAt: r.createdAt, type: r.type, actorId: r.userId,
+          description: String(d.description ?? "an expense"),
+          expenseId: typeof d.expenseId === "string" ? d.expenseId : null,
+          amountInCents: typeof d.amountInCents === "number" ? d.amountInCents : null,
+          currency: typeof d.currency === "string" ? d.currency : me.defaultCurrency,
+        },
+      };
+    }),
     ...declineRows.map((r): FeedItem => ({
       at: r.createdAt,
       key: `d-${r.id}`,
@@ -86,29 +119,41 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   partners away on a phone. */}
               <div className="min-w-0 flex-1">
                 <div className="break-words text-base font-medium">
-                  {item.expense.voidedAt ? (
-                    <>{item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”</>
-                  ) : (
-                    <Link href={`/expenses/${item.expense.id}/edit`} className="rounded hover:text-brand-dark hover:underline" aria-label={`Open expense “${item.expense.description}”, ${formatMoney(item.expense.amountInCents, item.expense.currency)}`}>
-                      {item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”
-                    </Link>
-                  )}
+                  <Link href={`/expenses/${item.expense.id}/edit`} className="rounded hover:text-brand-dark hover:underline" aria-label={`Open expense “${item.expense.description}”, ${formatMoney(item.expense.amountInCents, item.expense.currency)}`}>
+                    {item.expense.paidById === me.id ? "You" : item.expense.paidBy.name} paid for “{item.expense.description}”
+                  </Link>
                   {item.expense.group && <span className="ml-2 inline-block rounded bg-brand-light px-1.5 py-0.5 align-middle text-xs font-medium text-brand-dark">{item.expense.group.name}</span>}
                 </div>
-                <div className="break-words text-[13px] text-neutral-500">{item.expense.date.toISOString().slice(0, 10)}{item.expense.voidedAt ? " · voided — doesn't count" : ` · split with ${item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")} · ${(() => { const mine = item.expense.splits.find((x) => x.userId === me.id); return mine ? `your share ${formatMoney(mine.amountOwedInCents, item.expense.currency)}` : "not split with you"; })()}`}</div>
+                <div className="break-words text-[13px] text-neutral-500">{item.expense.date.toISOString().slice(0, 10)}{` · split with ${item.expense.splits.map((s) => (s.userId === me.id ? "you" : s.user.name)).join(", ")} · ${(() => { const mine = item.expense.splits.find((x) => x.userId === me.id); return mine ? `your share ${formatMoney(mine.amountOwedInCents, item.expense.currency)}` : "not split with you"; })()}`}</div>
               </div>
               {/* Amount stays flush-right in one column (#107); the
                   edit/receipt actions sit under it (#167) instead of
                   on their own line under the subtitle. */}
               <div className="flex shrink-0 flex-col items-end">
-                <span data-activity-amount className={item.expense.voidedAt ? "whitespace-nowrap text-base font-semibold tabular-nums text-neutral-400 line-through" : "whitespace-nowrap text-base font-semibold tabular-nums"}>{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
+                <span data-activity-amount className="whitespace-nowrap text-base font-semibold tabular-nums">{formatMoney(item.expense.amountInCents, item.expense.currency)}</span>
                 <span data-activity-amount-label className="text-[11px] leading-tight text-neutral-400">expense total</span>
-                {(!item.expense.voidedAt || item.expense.receiptId) && (
-                  <div className="-mr-2 flex items-center">
-                    {item.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
-                    {!item.expense.voidedAt && <EditExpenseLink expenseId={item.expense.id} label={`${item.expense.description}, ${formatMoney(item.expense.amountInCents, item.expense.currency)}`} />}
-                  </div>
-                )}
+                <div className="-mr-2 flex items-center">
+                  {item.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
+                  <EditExpenseLink expenseId={item.expense.id} label={`${item.expense.description}, ${formatMoney(item.expense.amountInCents, item.expense.currency)}`} />
+                </div>
+              </div>
+            </div>
+          ) : item.kind === "expense-event" ? (
+            <div key={item.key} id={`activity-${item.key}`} className="flex min-h-[52px] scroll-mt-24 items-center gap-x-3 px-2 py-2.5 md:min-h-12">
+              <Avatar name={item.event.actorId === me.id ? me.name : nameOf.get(item.event.actorId ?? "")?.name ?? "Former user"} seed={item.event.actorId === me.id ? me.email : nameOf.get(item.event.actorId ?? "")?.email} size="balance" />
+              <div className="min-w-0 flex-1">
+                <div className="break-words text-base font-medium">
+                  {item.event.expenseId ? (
+                    <Link href={`/expenses/${item.event.expenseId}/edit`} className="rounded hover:text-brand-dark hover:underline">
+                      {item.event.actorId === me.id ? "You" : nameOf.get(item.event.actorId ?? "")?.name ?? "Someone"} {item.event.type === "expense_restored" ? "restored" : "deleted"} “{item.event.description}”
+                    </Link>
+                  ) : (
+                    <>{item.event.actorId === me.id ? "You" : nameOf.get(item.event.actorId ?? "")?.name ?? "Someone"} {item.event.type === "expense_restored" ? "restored" : "deleted"} “{item.event.description}”</>
+                  )}
+                </div>
+                <div className="break-words text-[13px] text-neutral-500">
+                  <LocalDate iso={item.event.createdAt.toISOString()} /> · {item.event.type === "expense_restored" ? "expense counts again" : "expense deleted — doesn't count"}{item.event.amountInCents !== null ? ` · ${formatMoney(item.event.amountInCents, item.event.currency)}` : ""}
+                </div>
               </div>
             </div>
           ) : item.kind === "decline" ? (

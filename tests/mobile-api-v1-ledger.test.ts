@@ -369,20 +369,15 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     );
     expect(strangerEdit.status).toBe(404);
 
-    // Participant voids; only the payer restores.
+    // Participant deletes; deleter can restore (#352, web parity).
     const voided = await deleteRoute(
       req(`/api/v1/expenses/${expenseId}/delete`, { method: "POST", token: friendToken }),
       ctx(expenseId),
     );
     expect(voided.status).toBe(200);
-    expect((await voided.json()).expense.state).toBe("voided");
-
-    const friendRestore = await restoreRoute(
-      req(`/api/v1/expenses/${expenseId}/restore`, { method: "POST", token: friendToken }),
-      ctx(expenseId),
-    );
-    expect(friendRestore.status).toBe(403);
-    expect((await friendRestore.json()).error.code).toBe("payer_only");
+    const voidedBody = await voided.json();
+    expect(voidedBody.expense.state).toBe("voided"); // legacy state kept
+    expect(voidedBody.expense.deleted).toBe(true);
 
     const editVoided = await patchExpenseRoute(
       req(`/api/v1/expenses/${expenseId}`, { method: "PATCH", token: meToken, body: { description: "Nope" } }),
@@ -390,6 +385,21 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     );
     expect(editVoided.status).toBe(409);
 
+    const friendRestore = await restoreRoute(
+      req(`/api/v1/expenses/${expenseId}/restore`, { method: "POST", token: friendToken }),
+      ctx(expenseId),
+    );
+    expect(friendRestore.status).toBe(200);
+    expect((await friendRestore.json()).expense.deleted).toBe(false);
+
+    // Payer deletes; a participant who is neither payer nor deleter
+    // cannot restore, the payer can.
+    await deleteRoute(req(`/api/v1/expenses/${expenseId}/delete`, { method: "POST", token: meToken }), ctx(expenseId));
+    const blockedRestore = await restoreRoute(
+      req(`/api/v1/expenses/${expenseId}/restore`, { method: "POST", token: friendToken }),
+      ctx(expenseId),
+    );
+    expect(blockedRestore.status).toBe(403);
     const restored = await restoreRoute(
       req(`/api/v1/expenses/${expenseId}/restore`, { method: "POST", token: meToken }),
       ctx(expenseId),

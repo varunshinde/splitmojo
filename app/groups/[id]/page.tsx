@@ -10,7 +10,8 @@ import { groupSettlePlan } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { convertCurrency } from "@/lib/currency";
 import { hasProAccess } from "@/lib/pro";
-import { acceptGroupInviteForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, deleteExpenseForm, grantTripPassForm, leaveGroupForm, rejectSettlementForm, rejectVoidSettlementForm, restoreExpenseForm, voidSettlementForm } from "../../actions";
+import { acceptGroupInviteForm, blockUserForm, confirmSettlementForm, confirmVoidSettlementForm, declineGroupInviteForm, grantTripPassForm, leaveGroupForm, rejectSettlementForm, rejectVoidSettlementForm, voidSettlementForm } from "../../actions";
+import { DeleteExpenseButton } from "@/components/DeleteExpenseButton";
 import { GroupSpending } from "@/components/Charts";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { GroupExpenseForm } from "@/components/GroupExpenseForm";
@@ -204,6 +205,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const inviteFriends = myFriends
     .filter((friend) => !memberIds.has(friend.id))
     .map((friend) => ({ id: friend.id, name: friend.name, email: friend.email, isPlaceholder: friend.isPlaceholder }));
+  const visibleExpenses = group.expenses.filter((e) => !e.voidedAt);
   const tabs = [
     { key: "balances", label: "Balances" },
     { key: "expenses", label: "Expenses" },
@@ -246,18 +248,17 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         <div className="space-y-8">
           <section aria-label="Group expenses">
             <h2 className="mb-1 text-lg font-semibold">Expenses</h2>
-            {group.expenses.length === 0 ? (
+            {visibleExpenses.length === 0 ? (
               <p className="rounded-2xl bg-white px-4 py-4 text-sm text-neutral-500">No expenses yet. Add the first one below.</p>
             ) : (
               <div className="divide-y divide-neutral-100 rounded-2xl bg-white px-4">
-                {group.expenses.map((e) => (
+                {visibleExpenses.map((e) => (
                   <article key={e.id} className="py-3">
                     <div className="flex items-baseline justify-between gap-3">
                       <h3 className="min-w-0 break-words text-base font-medium">
                         {e.description}
-                        {e.voidedAt && <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span>}
                       </h3>
-                      <span className={e.voidedAt ? "shrink-0 text-base font-semibold tabular-nums text-neutral-400 line-through" : "shrink-0 text-base font-semibold tabular-nums"}>
+                      <span className="shrink-0 text-base font-semibold tabular-nums">
                         {formatMoneySymbol(e.amountInCents, e.currency)}
                       </span>
                     </div>
@@ -266,23 +267,12 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     </p>
                     <p className="text-[13px] leading-5 text-neutral-400">
                       Split: {e.splits.map((split) => `${split.userId === me.id ? "You" : nameOf(split.userId)} ${formatMoney(split.amountOwedInCents, e.currency)}`).join(" · ")}
-                      {e.voidedAt ? <> · voided by {e.voidedById ? nameOf(e.voidedById) : "a participant"} on <LocalDate iso={e.voidedAt.toISOString()} /></> : ""}
                     </p>
                     {e.notes && <p className="mt-1 text-sm text-neutral-500">{e.notes}</p>}
                     <div className="mt-1 flex flex-wrap items-center gap-x-4 text-sm">
                       {e.receiptId && <Link className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1" href={`/receipts/${e.id}`}>Receipt / itemize</Link>}
-                      {!e.voidedAt && <EditExpenseLink expenseId={e.id} label={`${e.description}, ${formatMoney(e.amountInCents, e.currency)}`} />}
-                      {!e.voidedAt ? (
-                        <form action={deleteExpenseForm}>
-                          <input type="hidden" name="expenseId" value={e.id} />
-                          <ConfirmButton variant="ghost" className="min-h-11 px-0 font-medium text-red-700 hover:underline md:min-h-0 md:py-1" confirmMessage={`Void "${e.description}" (${formatMoney(e.amountInCents, e.currency)}, paid by ${e.paidById === me.id ? "you" : e.paidBy.name})? It stops counting toward everyone's balances in ${group.name}.${e.receiptId ? " Its receipt file is removed for good and does not come back if restored." : ""} You or the payer can restore it later.`}>Void</ConfirmButton>
-                        </form>
-                      ) : e.paidById === me.id || e.voidedById === me.id ? (
-                        <form action={restoreExpenseForm}>
-                          <input type="hidden" name="expenseId" value={e.id} />
-                          <button type="submit" className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1">Restore</button>
-                        </form>
-                      ) : null}
+                      <EditExpenseLink expenseId={e.id} label={`${e.description}, ${formatMoney(e.amountInCents, e.currency)}`} />
+                      <DeleteExpenseButton expenseId={e.id} description={e.description} amountInCents={e.amountInCents} currency={e.currency} paidByMe={e.paidById === me.id} hasReceipt={!!e.receiptId} />
                     </div>
                   </article>
                 ))}

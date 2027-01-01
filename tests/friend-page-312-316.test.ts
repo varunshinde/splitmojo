@@ -50,7 +50,7 @@ describe("friend page (#312-#316)", () => {
     expect(friend).not.toContain('className="-ml-2 mt-0.5 flex items-center gap-1"');
     // 320px: group chip wraps below a min-width title instead of
     // squeezing it into mid-word breaks (verifier repair).
-    expect(friend).toContain("max-[389px]:min-w-36");
+    expect(friend).toContain("min-w-36 flex-1");
     expect(friend).toContain("max-[389px]:order-4");
   });
 });

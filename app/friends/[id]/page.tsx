@@ -8,6 +8,7 @@ import { netBetween } from "@/lib/balances";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
 import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { acceptFriendForm, cancelFriendRequestForm, confirmSettlementForm, confirmVoidSettlementForm, declineFriendForm, rejectSettlementForm, rejectVoidSettlementForm, voidSettlementForm } from "../../actions";
+import { DeleteExpenseButton } from "@/components/DeleteExpenseButton";
 import { Avatar } from "@/components/Avatar";
 import { EditExpenseLink } from "@/components/EditExpenseLink";
 import { convertCurrency } from "@/lib/currency";
@@ -149,7 +150,8 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
     return x.fromUserId === me.id ? amt : -amt;
   };
   const fullLedger = withRunningBalance([
-    ...expenses.map((e) => ({ kind: "expense" as const, at: e.date, expense: e, deltaCents: expenseDelta(e) })),
+    // #352: deleted expenses leave the ledger; deletion is in Activity.
+    ...expenses.filter((e) => !e.voidedAt).map((e) => ({ kind: "expense" as const, at: e.date, expense: e, deltaCents: expenseDelta(e) })),
     ...settlements.map((x) => ({ kind: "settlement" as const, at: x.createdAt, settlement: x, deltaCents: settlementDelta(x) })),
   ]);
   // Render the latest entries; running balances were computed over the
@@ -507,14 +509,14 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 pencil sits inline at its right end — no orphan action
                 line, no empty lower-right quadrant. */}
             <div className="col-start-2 col-end-4 flex min-w-0 flex-wrap items-start gap-x-2">
-              <span className="min-w-0 flex-1 break-words pt-1 text-[15px] font-medium leading-snug max-[389px]:min-w-36 md:text-base">{h.expense.description}</span>
+              <span className="min-w-36 flex-1 break-words pt-1 text-[15px] font-medium leading-snug md:text-base">{h.expense.description}</span>
               {h.expense.group ? <span className="mt-1 max-w-36 shrink truncate rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark max-[389px]:order-4 md:max-w-none">{h.expense.group.name}</span> : null}
-              {h.expense.voidedAt ? <span className="mt-1 shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-500">Voided</span> : null}
               {h.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-9" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
-              {!h.expense.voidedAt && <EditExpenseLink expenseId={h.expense.id} label={`${h.expense.description}, ${formatMoney(h.expense.amountInCents, h.expense.currency)}`} className="-my-1 -mr-2" />}
+              <EditExpenseLink expenseId={h.expense.id} label={`${h.expense.description}, ${formatMoney(h.expense.amountInCents, h.expense.currency)}`} className="-my-1" />
+              <DeleteExpenseButton expenseId={h.expense.id} description={h.expense.description} amountInCents={h.expense.amountInCents} currency={h.expense.currency} paidByMe={h.expense.paidById === me.id} hasReceipt={!!h.expense.receiptId} />
             </div>
-            <div className="col-start-2 min-w-0 text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidById === friendId ? they : userLabel(h.expense.paidBy as LabelUser, me.id)} paid <span className="whitespace-nowrap">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>{expenseNote(h.expense, h.deltaCents) ? <> · {expenseNote(h.expense, h.deltaCents)}</> : ""}{h.expense.receiptId ? " · receipt attached" : ""}{h.expense.voidedAt ? <> · voided by {h.expense.voidedById === me.id ? "you" : h.expense.voidedById === friend.id ? them : "a participant"} on <LocalDate iso={h.expense.voidedAt.toISOString()} /> — no longer counts</> : ""}</div>
-            <div className="col-start-3 row-start-2">{effectColumn(h.deltaCents, h.balanceAfterCents, isThirdParty(h.expense) && !h.expense.voidedAt ? "group only" : "no effect")}</div>
+            <div className="col-start-2 min-w-0 text-[13px] leading-5 text-neutral-500">{h.expense.date.toISOString().slice(0, 10)} · {h.expense.paidById === me.id ? "You" : h.expense.paidById === friendId ? they : userLabel(h.expense.paidBy as LabelUser, me.id)} paid <span className="whitespace-nowrap">{formatMoney(h.expense.amountInCents, h.expense.currency)}</span>{expenseNote(h.expense, h.deltaCents) ? <> · {expenseNote(h.expense, h.deltaCents)}</> : ""}{h.expense.receiptId ? " · receipt attached" : ""}</div>
+            <div className="col-start-3 row-start-2">{effectColumn(h.deltaCents, h.balanceAfterCents, isThirdParty(h.expense) ? "group only" : "no effect")}</div>
           </article>
         ) : (
           <article key={`s-${h.settlement.id}`} className="relative grid grid-cols-[1.5rem_minmax(0,1fr)_7rem] gap-x-2.5 py-2.5 md:grid-cols-[1.5rem_minmax(0,1fr)_10rem]">

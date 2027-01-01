@@ -70,7 +70,7 @@ export function renderActivity(
     case "expense_added":
       return `${actor} added expense "${String(d.description ?? "")}"`;
     case "expense_voided":
-      return `${actor} voided expense "${String(d.description ?? "")}"`;
+      return `${actor} deleted expense "${String(d.description ?? "")}"`;
     case "expense_restored":
       return `${actor} restored expense "${String(d.description ?? "")}"`;
     case "settlement": {
