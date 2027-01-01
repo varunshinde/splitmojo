@@ -34,9 +34,15 @@ describe("splitPreview", () => {
         (share) => share.amountOwedInCents,
       ),
     ).toEqual([600, 300]);
+    // #360: an explicit 0 weight is allowed; all-zero is impossible.
+    expect(
+      splitPreview({ amountCents: 900, mode: "shares", participantIds: ["a", "b"], values: { a: "1", b: "0" } }).shares.map(
+        (share) => share.amountOwedInCents,
+      ),
+    ).toEqual([900, 0]);
     expect(
       splitPreview({ amountCents: 900, mode: "shares", participantIds: ["a"], values: { a: "0" } }).error,
-    ).toContain("between 1 and 1000");
+    ).toContain("more than zero");
   });
 
   it("requires participants and an amount", () => {

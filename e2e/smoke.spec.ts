@@ -299,14 +299,19 @@ test("scan flow: header menu scan reads a receipt into item rows; exact split sh
   await expect(page.locator('input[name="amount"]')).toHaveValue("11.12");
   // Scanned items land as individual editable rows.
   await expect(page.getByLabel("Item description").first()).toHaveValue(/Latte/i);
-  await expect(page.getByText(/Split by these items/)).toBeVisible();
+  // #360: scanning suggests Items but every mode stays visible, and
+  // the scanned tax lands as a composition line.
+  await expect(page.getByRole("button", { name: "Items", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Shares", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Tax amount")).toHaveValue("0.87");
 
-  // Add B as a participant, turn item splitting off, and check the
-  // Exact split rows still show both names (owner-reported defect).
+  // Add B as a participant, switch Items -> Shares -> Exact, and
+  // check items/charges survive and Exact rows show both names.
   await page.getByRole("button", { name: /Split between/ }).click();
   await page.getByRole("listbox").getByRole("option", { name: new RegExp(state.nameB) }).click();
   await page.getByRole("button", { name: /Done/ }).click();
-  await page.getByLabel("Split by these items").uncheck();
+  await page.getByRole("button", { name: "Shares", exact: true }).click();
+  await expect(page.getByLabel("Tax amount")).toHaveValue("0.87");
   await page.getByRole("button", { name: "Exact", exact: true }).click();
   await expect(page.getByLabel(new RegExp(`Exact amount for ${state.nameB}`))).toBeVisible();
   await expect(page.getByText(state.nameB, { exact: false }).first()).toBeVisible();
@@ -339,7 +344,7 @@ test("split coin theme: friends mini coins, insights coins, split preview coin",
 
   // Add expense: typing an amount splits the preview coin live.
   await page.goto("/expenses/new");
-  await page.getByLabel("Amount", { exact: true }).fill("30");
+  await page.getByLabel("Final total", { exact: true }).fill("30");
   await expect(page.getByRole("img", { name: /Split preview:/ })).toBeVisible();
   await expect(page.getByText("How it splits")).toBeVisible();
 

@@ -212,6 +212,9 @@ export async function getMyExpense(userId: string, expenseId: string) {
     where: { id: expenseId, OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
     include: {
       receipt: true,
+      // #360: every attachment with its role, plus charge lines.
+      receipts: { orderBy: { uploadedAt: "asc" } },
+      charges: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
       // Entry order: cuid ids are time-sortable; without an orderBy the
       // database may return receipt items in any order (#337).
       items: { include: { assignedTo: { select: publicUserSelect } }, orderBy: { id: "asc" } },

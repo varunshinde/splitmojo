@@ -21,12 +21,12 @@ No ads, no daily limits, no premium paywall on the basics.
 
 - **Groups & friends** — roommates, trips, teams, family. Add friends by email and start splitting with them right away — no waiting for them to accept the request (they can accept whenever, and declining never erases expenses already recorded; a pending friend can share and pay, but is never offered as payer from outside the split). Invite people to groups before they even sign up — their share is waiting when they join. Friend requests reach existing users by email and surface on their dashboard — no push-notification infrastructure, just one query at page load.
 - **Feedback built in** — a Feedback link in the nav: tell us about a bug or an idea in up to 1,000 characters; it lands in the admin inbox.
-- **Every expense is editable** — fix a typo, change the amount, re-split it: any participant can edit in one tap via the pencil button on any expense row (dashboard, activity, group, friend), or from the receipt page. Itemized expenses keep their amounts on the receipt page, where the itemization owns them.
+- **Every expense is editable by its payer** — fix a typo, change the amount, re-split it in one tap via the pencil button on any expense row (dashboard, activity, group, friend), or from the receipt page. Items, tax, tip, fees, split mode and final total all edit on that one surface, with a live per-person delta preview before saving — including adding a tip after the expense was saved, even once settlements exist (participants are notified; settled amounts are never rewritten). Other participants see the full breakdown read-only and can fix metadata, but cannot change money. Payer rows also carry an **Add tip** link, so a manual expense needs no receipt photo to add tip later; if a tip is already included, the payer must explicitly choose **Add more tip** or **Replace tip**.
 - **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
-- **Splits that fit the bill** — equal, exact amounts, percentages, or shares (weights — a couple counts as 2, rent by nights stayed), available in every add/edit form, in 50 currencies (USD, EUR, GBP, INR, JPY, AUD, CAD, AED and 42 more — each with its symbol and correct decimal places: yen/won are whole units, Kuwaiti dinar goes to three places) chosen with a searchable picker (code, name, or symbol). People are chosen with one searchable multi-select picker (dropdown on desktop, bottom sheet on phones) with live per-person share previews.
+- **Splits that fit the bill** — Items, Equal, Exact, Percent, or Shares (weights — a couple counts as 2, rent by nights stayed), always visible in every add/edit form including right after a scan (switching modes preserves items, assignments, charges and each mode's inputs). A bill is a composition — items subtotal + tax + fees − discounts + tip = final total — and tax/tip/fees/discounts follow the chosen split basis by default: proportional to what each person ordered in Items mode, to share weights in Shares, equally in Equal, by percentage in Percent, and in exact proportion in Exact (exact amounts stay authoritative), with a per-charge override (equal / by items / by shares / only selected people) when a charge should not follow the basis. Tip presets (15/18/20/25%, custom percent or amount) default to the pre-tax subtotal and update the final total for you. Available in in 50 currencies (USD, EUR, GBP, INR, JPY, AUD, CAD, AED and 42 more — each with its symbol and correct decimal places: yen/won are whole units, Kuwaiti dinar goes to three places) chosen with a searchable picker (code, name, or symbol). People are chosen with one searchable multi-select picker (dropdown on desktop, bottom sheet on phones) with live per-person share previews.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
 - **Settle up you can trust** — one clear screen per person and scope (who pays whom, exact amount, what a partial payment leaves). Group settlement is its own scope: a group can reach "All settled" without touching outside-group balances, the settle screen offers this-group-only vs outside-groups vs everything (with the split across scopes spelled out before recording), and a recorded payment only counts once the other side confirms it. Nobody rewrites the ledger alone. Optionally, save your Venmo, Cash App, PayPal.me, or Zelle handle in Settings: when someone owes you, their settle screen offers a secondary button that opens that app with the amount prefilled (Zelle is copy-the-details, since it has no payment link) — shown only where the provider operates for the viewer's country, never instead of recording and confirming here. SplitMojo never sends the payment.
-- **Receipt scanning built in** — the Scan / Add action pair sits right under the coin on the dashboard, group, and friend pages (scan lands in the form with that group or friend preselected), and Add → Scan receipt works from anywhere — the camera opens straight away; free, on-device OCR reads the total, merchant, date, and line items and prefills the expense with the photo attached (the photo never leaves the browser for scanning). Each line lands as an editable item row — assign it to whoever had it and the split follows the items; tax/tip splits automatically.
+- **Receipt scanning built in** — the Scan / Add action pair sits right under the coin on the dashboard, group, and friend pages (scan lands in the form with that group or friend preselected), and Add → Scan receipt works from anywhere — the camera opens straight away; free, on-device OCR reads the total, merchant, date, and line items and prefills the expense with the photo attached (the photo never leaves the browser for scanning). Each line lands as an editable item row and the footer lands as composition lines (subtotal, tax, fees/service charges, discounts, tip — a suggested-tip table is never read as tip, and auto-gratuity is a fee, not tip). Assign items to whoever had them and tax/tip follow what each person ordered. Scanned before the tip was known? Add the tip by preset, or scan the signed card slip as a second photo: SplitMojo proposes the slip's tip and final total for confirmation (warning on double tip, auto-gratuity already included, a duplicate photo, a lower total, or a very large tip) and keeps both photos, labeled itemized receipt and signed slip.
 - **Insights, not just totals** — a calm dashboard (the Split Coin hero — the logo split teal/orange in proportion to what you're owed vs what you owe, net in the center — a short settle list, plain balance rows) and a dedicated Insights page with one lens (7D / 30D / month stepper / 6M / All, plus a searchable Spent-with filter for a person or group) driving every figure: your-share hero with previous-period delta and daily average, a rich categorical-color category donut (color follows the category, teal/orange keep their owed/owe meaning on balance surfaces; small center shows the period total, or the tapped category with amount and percent while its slice pops and the rest dim) whose slices and legend rows (including an expandable Other) filter the expense list directly beneath it in place, gradient story cards, over-time bars with the previous period as dashed outlines, who covered your share, and a daily spending-rhythm heatmap whose tapped day shows its expenses in a panel beside the heatmap on desktop and directly beneath it on mobile, without scrolling the page. A partial current month compares against the same elapsed days of the previous month, displayed category percents always sum to 100 and the legend, donut centre, and story cards quote the identical percent for a category, expense lists expand in place (Top can swap to the full period list), and when a period includes other-currency expenses the header says they were converted at approximate built-in rates. Every section reconciles to the same filtered total. Expense dates are timezone-free calendar dates that never shift by viewer; "today", "this month", elapsed-day comparisons, and the rhythm heatmap follow the viewer's local calendar (browser IANA time zone, no stored offset), and instant timestamps (settlements, activity, joined/voided) display in the viewer's zone. The coin theme runs through every page — mini coins on the friends list and group members, a pair coin on each friend page, and the add-expense amount splitting into participant slices live; every coin's center pill keeps the exact amount on one line, stepping its type down at large balances so the pill never wraps or swallows the coin. Compact displays (coin pills, member coin labels, mini-coin and balance rows) show disambiguated currency symbols ($, €, £, ₹, JP¥, CA$ — every symbol means exactly one currency); ISO codes stay in pickers, forms, conversion disclosure, confirmations, and screen-reader labels. Group spending sits below the group expense list.
 - **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so insights actually mean something.
 - **Try before you sign up** — the homepage has a fully interactive demo (seeded group, working expenses, balances, settle-up, charts, and receipt splitting). Demo data never leaves the tab.
@@ -164,11 +164,29 @@ are recorded, and the balance still clears exactly in its own currency.
 The friend-page coin legend names confirmed settlements alongside the covered-for
 totals, so its arithmetic always reconciles with the headline balance.
 
-**Receipts & OCR.** Upload a receipt photo (magic-byte validated, quota-capped, visible
-to the payer and participants only). OCR runs **on the device** (Tesseract.js WASM) and
-proposes line items — nothing is saved until you review and confirm them. Itemization
-assigns each line to any subset of participants; applying it rewrites the expense's
-splits, with the un-itemized remainder (tax, tip, extras) split equally.
+**Receipts & OCR.** Upload receipt photos (magic-byte validated, quota-capped, visible
+to the payer and participants only; only the payer manages them). An expense can hold
+several attachments with roles — the itemized receipt and the signed slip side by side;
+replacing one never deletes the other, and deleting the expense removes all of them.
+OCR runs **on the device** (Tesseract.js WASM) and proposes the whole bill composition:
+items, subtotal, tax, fees/service charges (auto-gratuity is a fee), discounts, tip and
+final total — nothing is saved until you review and confirm it. The confirmed final
+total is canonical; any gap between composition and total is an explicit unaccounted
+difference with one-tap resolutions (update the total, add a discount, keep the
+difference), never an exceed-total dead end. Itemization assigns each line to any
+subset of participants; applying it recomposes the splits with tax/tip proportional to
+what each person ordered. Expenses saved before composition existed keep their old
+equal-remainder balances exactly — the remainder becomes one explicit legacy charge,
+and proportional allocation applies only to new expenses and explicit re-splits.
+Adding tip later (Add tip link on payer expense rows, receipt page, or edit
+surface; no photo required) is payer-only and recomposes in one audited,
+idempotent, version-guarded edit with a per-person delta preview and participant
+notification, settlements or not. The custom tip amount field is visible before
+any preset is chosen. If a tip already exists, the form is hidden behind an
+explicit add-more-or-replace choice so tip is never counted twice by accident.
+An unexplained difference offers plain choices — add it to tip, add it to tax,
+update the total, add a discount, or keep the difference — and each charge's
+allocation override stays collapsed under “Who pays this?”.
 
 ---
 
@@ -231,7 +249,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `POST /api/v1/friends/:id/accept` · `decline` · `cancel` · `remove` · `block` | Friend-request and friendship actions, same guards as web; expenses and balances always stand |
 | `GET/POST /api/v1/groups` · `GET /api/v1/groups/:id` | Group list with nets · create with invites · group detail (member nets, settle plan, recorded payments, pending invitations, expense ledger) |
 | `POST /api/v1/groups/:id/members` · `accept-invite` · `decline-invite` · `leave` | Invite by email or user id · accept/decline invitations (declines are remembered) · leave at any balance, history preserved |
-| `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` | Mobile expense create (all split modes, optionally with receipt `items` and `splitByItems` in the same write; optional `Idempotency-Key` header) · detail · edit · delete/restore (soft delete hidden from normal lists/search; detail carries `deleted` plus legacy `voided`/`state`) · items + itemization · receipt upload |
+| `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` · `POST /api/v1/expenses/[id]/add-tip` · `POST /api/v1/expenses/[id]/recompose` | Mobile expense create (all split modes, optionally with receipt `items` and `splitByItems`, or composition `splitMode` + `charges`, in the same write; optional `Idempotency-Key` header) · detail (additive `splitMode`/`charges`/`receipts`/breakdowns) · edit/recompose · add tip after save · delete/restore (soft delete hidden from normal lists/search; detail carries `deleted` plus legacy `voided`/`state`) · items + itemization · receipt upload with role |
 | `POST /api/v1/settlements` · `GET /api/v1/settlements/[id]` · `…/confirm · reject · void · confirm-void · reject-void` | Mobile settlements with the same pending-confirmation lifecycle as web (optional `Idempotency-Key` header on create) |
 | `GET /api/v1/settle/:personId` · `…/preview` | Every open balance with one person, each in the currency it settles in, plus the total across all of them · what a payment would record, before recording it |
 | `GET /api/v1/receipts/[id]` | Mobile receipt bytes (bearer auth, participants only, stored location never exposed) |
@@ -335,6 +353,74 @@ recorded on success, so fixing a validation error and resubmitting
 with the same key is fine. Sending no key keeps the previous
 behavior exactly, and legitimately identical expenses under
 different keys are always allowed. Keys are remembered for 90 days.
+
+**Bill composition (mobile client contract, #360).** Additive and
+backward compatible: legacy clients sending `items` + `splitByItems`
+(or `mode` + `participants`) get exactly the previous behavior,
+including the equal-remainder itemized split and the
+`expense_itemized` refusal for money patches on itemized expenses.
+Composition-aware clients send, on create (`POST /api/v1/expenses`,
+`POST /api/v1/groups/[id]/expenses`):
+
+```json
+{ "description": "Dinner", "amountCents": 12850, "currency": "USD",
+  "splitMode": "items",
+  "participants": [{ "userId": "…" }, { "userId": "…" }],
+  "items": [{ "description": "Steak", "amountCents": 6000,
+              "assignedToUserIds": ["…"] }],
+  "charges": [
+    { "kind": "tax", "amountCents": 850 },
+    { "kind": "tip", "amountCents": 2000, "source": "slip" },
+    { "kind": "fee", "label": "Delivery", "amountCents": 300,
+      "allocation": "equal" },
+    { "kind": "discount", "amountCents": -500,
+      "allocation": "selected", "selectedUserIds": ["…"] } ] }
+```
+
+`splitMode` is `items|equal|exact|percentage|shares`; participant
+`value` carries exact cents, integer percent, or share weight (0
+allowed when explicit). Charge `kind` is
+`tax|tip|fee|discount|unaccounted` with signed `amountCents`
+(discounts negative), `allocation` is
+`inherit|equal|items|shares|selected` (default `inherit`: follow
+the split basis), and `source` is `ocr|manual|slip|inferred|legacy`.
+The server computes all splits; clients send intent, never computed
+shares. Any gap between items+charges and `amountCents` becomes an
+explicit unaccounted charge — warn, don't block. Expense detail
+adds `splitMode`, `splitValues`, `version`, `charges[]`,
+`receipts[]` (`{ id, role, fileSizeBytes, uploadedAt }`, role
+`itemized|signed_slip|other`; `receipt` stays as the primary photo),
+`composition { itemsSubtotalCents, chargesTotalCents, totalCents }`,
+and per-participant `breakdown { itemsCents, taxCents, tipCents,
+feesCents, discountsCents, unaccountedCents }` summing to
+`amountOwedCents`. Receipt upload accepts a multipart `role` field;
+uploading a signed slip adds it beside the itemized receipt, and
+replacing one role leaves the others untouched (payer only).
+`PATCH /api/v1/expenses/:id` with any of `splitMode`/`charges`/
+`items` recomposes instead of refusing. Amount, items, charges, tip
+and split changes are payer-only (`403 payer_only` for other
+participants, who can still patch metadata and read the breakdown);
+item create/delete are payer-only too. Two dedicated endpoints:
+`POST /api/v1/expenses/:id/add-tip` with `{ "tipCents": 1800 }` or
+`{ "tipPercent": 20, "tipBasis": "subtotal" }` (subtotal is the
+default basis) raises the total by the tip and returns
+`{ expense, deltas[], settlementsAlreadyExist, existingTipCents, tipAction }`.
+If a tip already exists, the payer must send
+`"tipAction": "additional"` to add more tip or `"tipAction": "replace"`
+to replace the existing tip with the sent amount; without it the
+request is `409 tip_already_present` and nothing changes (an
+idempotent retry of the original add-tip still replays).
+`POST /api/v1/expenses/:id/recompose` replaces amount, mode,
+participants, items and charges in one payer-only operation and returns
+`{ expense, deltas[] }`. Both accept `baseVersion` (the detail's
+`version`; a stale base is `409 expense_version_conflict`) and an
+idempotency key (header or body; a retry replays with
+`Idempotency-Replayed: true` and never double-tips). Show the
+per-person deltas and the settlements warning before confirming an
+add-tip/recompose that changes balances. Mobile parity note: do not
+enable composition editing in the app until it can display charges,
+breakdowns and both receipt roles; the server never silently
+diverges — legacy clients keep reading correct totals throughout.
 
 **Activity, password, devices, default splits (client contracts).** All four
 require the bearer session token; unauthenticated is `401 unauthorized`.

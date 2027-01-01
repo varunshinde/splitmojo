@@ -150,6 +150,16 @@ export function expenseClaimPayload(input: {
   participants: { userId: string; value: number | null }[];
   items: { description: string; amountInCents: number; assignedToUserIds: string[] }[];
   receiptHash: string | null;
+  // #360 composition identity: charge lines and every receipt photo
+  // (hash + role) are part of the payload, so the same key with a
+  // different tip or a different signed slip is a conflict, and a
+  // retry never re-uploads or double-tips. Omitted entirely when
+  // absent so pre-#360 payload hashes are unchanged.
+  charges?: {
+    kind: string; label: string; amountInCents: number;
+    allocation: string; selectedUserIds: string[]; source: string;
+  }[];
+  receipts?: { hash: string; role: string }[];
 }) {
   return {
     kind: "expense",
@@ -171,6 +181,17 @@ export function expenseClaimPayload(input: {
       }))
       .sort((a, b) => (a.description < b.description ? -1 : a.description > b.description ? 1 : a.amountCents - b.amountCents)),
     receiptHash: input.receiptHash,
+    ...(input.charges && input.charges.length > 0
+      ? {
+          charges: input.charges.map((c) => ({
+            kind: c.kind, label: c.label, amountCents: c.amountInCents,
+            allocation: c.allocation, selectedUserIds: [...c.selectedUserIds].sort(), source: c.source,
+          })),
+        }
+      : {}),
+    ...(input.receipts && input.receipts.length > 0
+      ? { receipts: [...input.receipts].sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : a.hash < b.hash ? -1 : 1)) }
+      : {}),
   };
 }
 

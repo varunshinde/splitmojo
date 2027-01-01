@@ -6,6 +6,15 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { computeSplit, itemizedSplits } from "@/lib/splits";
+import {
+  composeSplit, legacyItemizedBreakdown,
+  type ChargeInput, type CompositionMode, type CompositionResult,
+} from "@/lib/composition";
+import {
+  attachReceipts, chargeRows, parseChargesForm, parseReceiptRole,
+  recomposeExpense, removeAllReceipts, splitRows, VersionConflictError,
+  type ReceiptFileInput,
+} from "@/lib/composition-server";
 import { FormValidationError } from "@/lib/form-errors";
 import { netBetween } from "@/lib/balances";
 import { allocateScopes, type ScopeKey } from "@/lib/scopes";
@@ -595,10 +604,18 @@ interface CreateExpenseInput {
   date?: Date;
   notes: string | null;
   participantIds: string[]; // split participants (may exclude the payer)
-  splitMode?: "equal" | "exact" | "percentage" | "shares";
+  splitMode?: CompositionMode;
   splitValues?: Record<string, number>; // per-user: exact cents | percentage | share weight
-  /** Item-driven splits computed by the caller (scan flow). When set,
-   *  these replace the mode-based split; validated below. */
+  /** Share weights remembered from the Shares tab, for a per-charge
+   *  "by shares" override while another mode is active (#360). */
+  shareWeights?: Record<string, number>;
+  /** #360 charge lines (tax/tip/fees/discounts). When the caller sends
+   *  composition (charges, or mode "items" via the new form), splits
+   *  and breakdowns come from composeSplit. */
+  charges?: ChargeInput[];
+  composition?: boolean;
+  /** Item-driven splits computed by the caller (legacy scan flow).
+   *  When set, these replace the mode-based split; validated below. */
   itemSplits?: { userId: string; amountOwedInCents: number }[];
   /** Reviewed scan items, stored in the same transaction as the
    *  expense (#347) so a duplicate submit can never double them. */
@@ -692,7 +709,28 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
         ? uniqueParticipants.map((userId) => ({ userId, shares: values[userId] ?? 1 }))
         : uniqueParticipants;
   let splits;
-  if (input.itemSplits) {
+  let composed: CompositionResult | null = null;
+  if (input.composition) {
+    // #360: charges follow the split basis; the final total is
+    // canonical and any gap is an explicit unaccounted charge.
+    try {
+      composed = composeSplit({
+        totalInCents: input.amountInCents,
+        mode,
+        participantIds: uniqueParticipants,
+        values,
+        shareWeights: input.shareWeights,
+        items: input.scannedItems ?? [],
+        charges: input.charges ?? [],
+      });
+    } catch (e) {
+      throw new FormValidationError("expense_invalid", e instanceof Error ? e.message : "invalid split");
+    }
+    if (composed.splits.some((share) => share.amountOwedInCents < 0)) {
+      throw new FormValidationError("expense_invalid", "a discount cannot push anyone below zero");
+    }
+    splits = composed.splits;
+  } else if (input.itemSplits) {
     const sum = input.itemSplits.reduce((acc, share) => acc + share.amountOwedInCents, 0);
     const valid = sum === input.amountInCents
       && input.itemSplits.every((share) => uniqueParticipants.includes(share.userId)
@@ -701,7 +739,7 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
     splits = input.itemSplits;
   } else {
     try {
-      splits = computeSplit(input.amountInCents, mode, payload);
+      splits = computeSplit(input.amountInCents, mode as "equal" | "exact" | "percentage" | "shares", payload);
     } catch (e) {
       throw new FormValidationError("expense_invalid", e instanceof Error ? e.message : "invalid split");
     }
@@ -718,7 +756,16 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
           groupId: input.groupId, description: input.description.trim(), amountInCents: input.amountInCents,
           currency: input.currency, paidById: input.paidById, category: input.category,
           ...(input.date ? { date: input.date } : {}), notes: input.notes,
-          splits: { create: splits },
+          splitMode: input.composition ? mode : input.itemSplits ? "items" : mode,
+          splitValues: mode === "exact" || mode === "percentage" || mode === "shares" ? values : undefined,
+          splits: {
+            create: composed
+              ? splitRows("", composed).map(({ expenseId: _drop, ...row }) => row)
+              : splits,
+          },
+          charges: composed
+            ? { create: chargeRows("", composed).map(({ expenseId: _drop, ...row }) => row) }
+            : undefined,
           items: {
             create: (input.scannedItems ?? []).map((item) => ({
               description: item.description,
@@ -795,6 +842,31 @@ function parseScannedItems(
   }
 }
 
+/** Remembered per-mode inputs (#360): switching split modes in the
+ *  form preserves exact/percent/share values, and a per-charge
+ *  "by shares" override needs the share weights even while another
+ *  mode is active. The form sends them as one JSON field. */
+function parseRememberedValues(
+  formData: FormData,
+  participantIds: string[],
+): { exact: Record<string, number>; percentage: Record<string, number>; shares: Record<string, number> } {
+  const empty = { exact: {}, percentage: {}, shares: {} } as {
+    exact: Record<string, number>; percentage: Record<string, number>; shares: Record<string, number>;
+  };
+  const raw = formData.get("splitValuesAll");
+  if (typeof raw !== "string" || !raw) return empty;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+    for (const key of ["exact", "percentage", "shares"] as const) {
+      for (const pid of participantIds) {
+        const value = Number(parsed?.[key]?.[pid]);
+        if (Number.isInteger(value) && value >= 0 && value <= 100_000_000) empty[key][pid] = value;
+      }
+    }
+  } catch { /* malformed remembered values are ignored, active inputs rule */ }
+  return empty;
+}
+
 /** Global "Add expense" form (/expenses/new): group OR friends context.
  *  The form submits explicit participantIds (the split participants); the
  *  "include payer in the split" toggle is just one of those checkboxes. */
@@ -808,24 +880,35 @@ export async function addExpenseForm(formData: FormData) {
     redirect(flashUrl("/expenses/new", "error", "pick_participant"));
   }
   const currency = parseCurrencyForm(formData.get("currency"), "/expenses/new");
-  const splitMode = (String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares");
+  const splitMode = (String(formData.get("mode") ?? "equal") as CompositionMode);
+  // #360: the new form always sends composition=1 with charges and the
+  // remembered inputs for every mode. A legacy submit (useItemSplit
+  // only, no composition marker) keeps the old equal-remainder math
+  // and its items_exceed_total error exactly.
+  const composition = String(formData.get("composition") ?? "") === "1";
+  const remembered = parseRememberedValues(formData, participantIds);
   const splitValues: Record<string, number> = {};
   for (const pid of participantIds) {
     if (splitMode === "exact") {
       try {
         splitValues[pid] = parseExactMinor(formData.get(`exact_${pid}`), currency);
       } catch {
-        redirect(flashUrl("/expenses/new", "error", "expense_invalid"));
+        splitValues[pid] = remembered.exact[pid] ?? 0;
+        if (!composition) redirect(flashUrl("/expenses/new", "error", "expense_invalid"));
       }
     }
-    else if (splitMode === "percentage") splitValues[pid] = parseInt(String(formData.get(`pct_${pid}`) ?? "0"), 10) || 0;
-    else if (splitMode === "shares") splitValues[pid] = parseInt(String(formData.get(`share_${pid}`) ?? "1"), 10) || 1;
+    else if (splitMode === "percentage") splitValues[pid] = parseInt(String(formData.get(`pct_${pid}`) ?? ""), 10) || remembered.percentage[pid] || 0;
+    else if (splitMode === "shares") {
+      const raw = formData.get(`share_${pid}`);
+      splitValues[pid] = raw === null || String(raw) === "" ? (remembered.shares[pid] ?? 1) : parseInt(String(raw), 10) || 0;
+    }
   }
+  const charges = composition ? parseChargesForm(formData.get("charges"), participantIds) : [];
   // Scanned line items (reviewed/edited in the form) with per-item
   // assignments. Assignments are filtered to the split participants;
   // an empty assignment means everyone shares the item.
   const scannedItems = parseScannedItems(formData.get("scannedItems"), participantIds);
-  const useItemSplit = String(formData.get("useItemSplit") ?? "") === "1" && scannedItems.length > 0;
+  const useItemSplit = !composition && String(formData.get("useItemSplit") ?? "") === "1" && scannedItems.length > 0;
   const amountInCents = parseAmountForm(formData.get("amount"), currency, "/expenses/new");
   let itemSplits: { userId: string; amountOwedInCents: number }[] | undefined;
   if (useItemSplit) {
@@ -846,6 +929,24 @@ export async function addExpenseForm(formData: FormData) {
   const receiptData = receiptFile instanceof File && receiptFile.size > 0
     ? Buffer.from(await receiptFile.arrayBuffer())
     : null;
+  // #360: the signed slip rides along as a second photo with its role;
+  // both hashes + roles are part of the idempotency payload identity.
+  const slipFile = formData.get("slipReceipt");
+  const slipData = slipFile instanceof File && slipFile.size > 0
+    ? Buffer.from(await slipFile.arrayBuffer())
+    : null;
+  const receiptFiles: ReceiptFileInput[] = [];
+  if (receiptData && receiptFile instanceof File) {
+    receiptFiles.push({
+      fileName: receiptFile.name, data: receiptData, mimeType: receiptFile.type,
+      role: parseReceiptRole(formData.get("receiptRole") ?? (scannedItems.length > 0 ? "itemized" : "other")),
+    });
+  }
+  if (slipData && slipFile instanceof File) {
+    receiptFiles.push({
+      fileName: slipFile.name, data: slipData, mimeType: slipFile.type, role: "signed_slip",
+    });
+  }
   const claim = claimFromForm(formData, expenseClaimPayload({
     groupId,
     description,
@@ -858,10 +959,15 @@ export async function addExpenseForm(formData: FormData) {
     mode: useItemSplit ? "items" : splitMode,
     participants: participantIds.map((userId) => ({
       userId,
-      value: useItemSplit || splitMode === "equal" ? null : (splitValues[userId] ?? null),
+      value: useItemSplit || splitMode === "equal" || splitMode === "items" ? null : (splitValues[userId] ?? null),
     })),
     items: scannedItems,
     receiptHash: receiptData ? createHash("sha256").update(receiptData).digest("hex") : null,
+    charges: composition ? charges : undefined,
+    receipts: receiptFiles.map((f) => ({
+      hash: createHash("sha256").update(f.data).digest("hex"),
+      role: f.role,
+    })),
   }), "/expenses/new");
   let expense;
   let replayed = false;
@@ -878,6 +984,9 @@ export async function addExpenseForm(formData: FormData) {
       participantIds,
       splitMode,
       splitValues,
+      shareWeights: remembered.shares,
+      charges,
+      composition,
       itemSplits,
       scannedItems,
       claim,
@@ -895,9 +1004,11 @@ export async function addExpenseForm(formData: FormData) {
   // A replayed submit skips this entirely — the winner already
   // attached it (or already reported that it couldn't).
   let notice: FlashCode | null = null;
-  if (!replayed && receiptData && receiptFile instanceof File) {
+  if (!replayed && receiptFiles.length > 0) {
     try {
-      await uploadReceipt(expense.id, receiptFile.name, receiptData, receiptFile.type);
+      const fresh = await prisma.expense.findUnique({ where: { id: expense.id } });
+      if (!fresh) throw new Error("expense not found");
+      await attachReceipts(me, fresh, receiptFiles);
     } catch {
       notice = "receipt_attach_failed";
     }
@@ -924,20 +1035,39 @@ export async function addGroupExpenseForm(formData: FormData) {
   const backPath = `/groups/${groupId}?tab=expenses`;
   const participantIds = [...new Set(formData.getAll("participantIds").map(String))];
   const paidById = String(formData.get("paidById") ?? me.id);
-  const mode = (String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares");
+  const mode = (String(formData.get("mode") ?? "equal") as CompositionMode);
   const currency = parseCurrencyForm(formData.get("currency"), backPath);
   const amountInCents = parseAmountForm(formData.get("amount"), currency, backPath);
+  // #360 group parity: same composition payload as the global form —
+  // items, charges, remembered mode inputs, both receipt photos.
+  const composition = String(formData.get("composition") ?? "") === "1";
+  const remembered = parseRememberedValues(formData, participantIds);
   const splitValues: Record<string, number> = {};
   for (const userId of participantIds) {
     if (mode === "exact") {
       try {
         splitValues[userId] = parseExactMinor(formData.get(`exact_${userId}`), currency);
       } catch {
-        redirect(flashUrl(backPath, "error", "expense_invalid"));
+        splitValues[userId] = remembered.exact[userId] ?? 0;
+        if (!composition) redirect(flashUrl(backPath, "error", "expense_invalid"));
       }
     }
-    else if (mode === "percentage") splitValues[userId] = parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) || 0;
-    else if (mode === "shares") splitValues[userId] = parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1;
+    else if (mode === "percentage") splitValues[userId] = parseInt(String(formData.get(`pct_${userId}`) ?? ""), 10) || remembered.percentage[userId] || 0;
+    else if (mode === "shares") {
+      const raw = formData.get(`share_${userId}`);
+      splitValues[userId] = raw === null || String(raw) === "" ? (remembered.shares[userId] ?? 1) : parseInt(String(raw), 10) || 0;
+    }
+  }
+  const scannedItems = composition ? parseScannedItems(formData.get("scannedItems"), participantIds) : [];
+  const charges = composition ? parseChargesForm(formData.get("charges"), participantIds) : [];
+  const groupReceiptFiles: ReceiptFileInput[] = [];
+  for (const [field, role] of [["receipt", parseReceiptRole(formData.get("receiptRole") ?? "itemized")], ["slipReceipt", "signed_slip"]] as const) {
+    const file = formData.get(field);
+    if (file instanceof File && file.size > 0) {
+      groupReceiptFiles.push({
+        fileName: file.name, data: Buffer.from(await file.arrayBuffer()), mimeType: file.type, role,
+      });
+    }
   }
   const description = String(formData.get("description") ?? "");
   const category = String(formData.get("category") ?? "General") || "General";
@@ -953,16 +1083,24 @@ export async function addGroupExpenseForm(formData: FormData) {
     mode,
     participants: participantIds.map((userId) => ({
       userId,
-      value: mode === "equal" ? null : (splitValues[userId] ?? null),
+      value: mode === "equal" || mode === "items" ? null : (splitValues[userId] ?? null),
     })),
-    items: [],
-    receiptHash: null,
+    items: scannedItems,
+    receiptHash: groupReceiptFiles[0]
+      ? createHash("sha256").update(groupReceiptFiles[0].data).digest("hex")
+      : null,
+    charges: composition ? charges : undefined,
+    receipts: groupReceiptFiles.map((f) => ({
+      hash: createHash("sha256").update(f.data).digest("hex"),
+      role: f.role,
+    })),
   }), backPath);
   if (participantIds.length === 0) {
     redirect(flashUrl(backPath, "error", "expense_invalid"));
   }
+  let created;
   try {
-    await createExpense(me.id, {
+    created = await createExpense(me.id, {
       groupId,
       description,
       amountInCents,
@@ -973,6 +1111,10 @@ export async function addGroupExpenseForm(formData: FormData) {
       participantIds,
       splitMode: mode,
       splitValues,
+      shareWeights: remembered.shares,
+      charges,
+      composition,
+      scannedItems,
       claim,
     });
   } catch (e) {
@@ -980,6 +1122,12 @@ export async function addGroupExpenseForm(formData: FormData) {
       redirect(flashUrl(backPath, "error", e.code));
     }
     throw e;
+  }
+  if (!created.replayed && groupReceiptFiles.length > 0) {
+    try {
+      const fresh = await prisma.expense.findUnique({ where: { id: created.expense.id } });
+      if (fresh) await attachReceipts(me, fresh, groupReceiptFiles);
+    } catch { /* expense stands; photo can be added on the receipt page */ }
   }
   revalidatePath(`/groups/${groupId}`);
   redirect(backPath);
@@ -990,8 +1138,10 @@ export async function addGroupExpenseForm(formData: FormData) {
  *  restore and balances can be audited, but the expense disappears
  *  from normal lists/search and stops counting. Receipt FILE is
  *  removed; an activity entry records the deletion for participants. */
-/** Edit an expense. Permission mirrors voiding: the payer or any
- *  participant in its splits. Group expenses used to be completely
+/** Edit an expense. Composition and money changes are payer-only
+ *  (#360 verifier D1: the payer is the creator-equivalent; other
+ *  participants view the breakdown and may fix metadata only).
+ *  Group expenses used to be completely
  *  read-only in the UI (no edit path existed at all); this is the single
  *  edit path for group and friend expenses alike.
  *
@@ -1014,6 +1164,94 @@ export async function editExpenseForm(formData: FormData) {
   const category = capString(formData.get("category") || "General", MAX_CATEGORY_LEN, "category") || "General";
   const date = parseDate(formData.get("date"));
   const notes = String(formData.get("notes") ?? "").trim() || null;
+  // #360: one edit surface for composition and split mode. The new
+  // form sends composition=1 with items, charges, mode, base version
+  // and an idempotency key. Only the payer may recompose; participants
+  // are view-only for money. Balances change only through the
+  // recompose transaction, and everyone involved is notified.
+  if (String(formData.get("composition") ?? "") === "1") {
+    if (expense.paidById !== me.id) {
+      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_payer_only"));
+    }
+    const currency = parseCurrencyForm(formData.get("currency"), `/expenses/${expenseId}/edit`);
+    const amountInCents = parseAmountForm(formData.get("amount"), currency, `/expenses/${expenseId}/edit`);
+    const paidById = String(formData.get("paidById") ?? expense.paidById);
+    const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((x) => x.userId)]);
+    if (expense.groupId) {
+      const members = await prisma.groupMember.findMany({ where: { groupId: expense.groupId, status: "MEMBER" } });
+      if (!members.some((m) => m.userId === me.id)) throw new Error("you are not a member of this group");
+      for (const m of members) allowed.add(m.userId);
+    } else {
+      const rows = await prisma.friendship.findMany({
+        where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
+        select: { userAId: true, userBId: true },
+      });
+      for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
+    }
+    if (!allowed.has(paidById)) throw new Error("payer must be part of this expense");
+    const participantIds = [...new Set(formData.getAll("participantIds").map(String))].filter((id) => allowed.has(id));
+    if (participantIds.length === 0) {
+      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "pick_participant"));
+    }
+    const mode = String(formData.get("mode") ?? "equal") as CompositionMode;
+    const remembered = parseRememberedValues(formData, participantIds);
+    const values: Record<string, number> = {};
+    for (const pid of participantIds) {
+      if (mode === "exact") {
+        try { values[pid] = parseExactMinor(formData.get(`exact_${pid}`), currency); }
+        catch { values[pid] = remembered.exact[pid] ?? 0; }
+      } else if (mode === "percentage") {
+        values[pid] = parseInt(String(formData.get(`pct_${pid}`) ?? ""), 10) || remembered.percentage[pid] || 0;
+      } else if (mode === "shares") {
+        const raw = formData.get(`share_${pid}`);
+        values[pid] = raw === null || String(raw) === "" ? (remembered.shares[pid] ?? 1) : parseInt(String(raw), 10) || 0;
+      }
+    }
+    const items = parseScannedItems(formData.get("scannedItems"), participantIds);
+    const charges = parseChargesForm(formData.get("charges"), participantIds);
+    const baseVersionRaw = parseInt(String(formData.get("baseVersion") ?? ""), 10);
+    const baseVersion = Number.isInteger(baseVersionRaw) ? baseVersionRaw : null;
+    const claim = claimFromForm(formData, {
+      kind: "expense_edit", expenseId, baseVersion, description, category,
+      date: date.toISOString().slice(0, 10), notes, currency, amountInCents,
+      paidById, mode, participantIds, values, items, charges,
+    }, `/expenses/${expenseId}/edit`);
+    const replay = await replayFromForm(me.id, "expense", claim, `/expenses/${expenseId}/edit`);
+    if (!replay) {
+      try {
+        await recomposeExpense(expense, {
+          totalInCents: amountInCents,
+          mode,
+          participantIds,
+          values,
+          shareWeights: remembered.shares,
+          items,
+          charges,
+          baseVersion,
+          metadata: { description, category, date, notes, currency, paidById },
+          activityType: "expense_edited",
+          activityMessage: `Expense "${description}" edited`,
+          claim,
+          actorId: me.id,
+        });
+      } catch (e) {
+        if (e instanceof VersionConflictError) {
+          redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_version_conflict"));
+        }
+        if (e instanceof Error && /must|required|negative|zero|sum/.test(e.message)) {
+          redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_invalid"));
+        }
+        throw e;
+      }
+      await notify({
+        kind: "expense_changed",
+        to: [...expensePeople(expense), paidById, ...participantIds],
+        actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
+      });
+    }
+    revalidatePath("/dashboard");
+    redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard");
+  }
   const itemCount = await prisma.expenseItem.count({ where: { expenseId } });
   // Whoever was on it before or is on it now hears about the change.
   const involved = expensePeople(expense);
@@ -1067,12 +1305,15 @@ export async function editExpenseForm(formData: FormData) {
       redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_invalid"));
     }
     const oldSplits = new Map(expense.splits.map((s) => [s.userId, s.amountOwedInCents]));
-    changed = changed
-      || amountInCents !== expense.amountInCents
+    const moneyChanged = amountInCents !== expense.amountInCents
       || currency !== expense.currency
       || paidById !== expense.paidById
       || splits.length !== oldSplits.size
       || splits.some((s) => oldSplits.get(s.userId) !== s.amountOwedInCents);
+    if (moneyChanged && expense.paidById !== me.id) {
+      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_payer_only"));
+    }
+    changed = changed || moneyChanged;
     if (changed) {
       await prisma.$transaction([
         prisma.expense.update({
@@ -1103,19 +1344,9 @@ export async function deleteExpenseForm(formData: FormData) {
   const expense = await getMyExpense(me.id, expenseId); // payer or participant only
   if (!expense) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense already deleted");
-  if (expense.receipt) {
-    // Remove the stored file itself, then the row, then credit the quota.
-    await storage.remove(expense.receipt.filePath).catch(() => {});
-    await prisma.receipt.delete({ where: { id: expense.receipt.id } }).catch(() => {});
-    await prisma.user.update({
-      where: { id: expense.paidById },
-      data: { receiptStorageUsedBytes: { decrement: expense.receipt.fileSizeBytes } },
-    }).catch(() => {});
-    await prisma.user.updateMany({
-      where: { id: expense.paidById, receiptStorageUsedBytes: { lt: 0 } },
-      data: { receiptStorageUsedBytes: BigInt(0) },
-    }).catch(() => {});
-  }
+  // #360: every attachment goes (itemized + signed slip), with the
+  // payer's quota credited for all of them.
+  await removeAllReceipts(expense);
   await prisma.expense.update({
     where: { id: expenseId },
     data: { voidedAt: new Date(), voidedById: me.id, receiptId: null },
@@ -1155,6 +1386,7 @@ export async function addItemForm(formData: FormData) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense is deleted");
+  if (expense.paidById !== me.id) throw new Error("only the payer can change receipt items");
   const amountInCents = parseExactMinor(formData.get("amount"), expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Itemization v2: an item may be shared by a SUBSET of participants
@@ -1183,6 +1415,7 @@ export async function deleteItemForm(formData: FormData) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense is deleted");
+  if (expense.paidById !== me.id) throw new Error("only the payer can change receipt items");
   await prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId } });
   revalidatePath(`/receipts/${expenseId}`);
   redirect(`/receipts/${expenseId}`);
@@ -1205,22 +1438,56 @@ export async function applyItemizationForm(formData: FormData) {
   if (expense.items.length === 0) throw new Error("no items to apply");
   const participantIds = [expense.paidById, ...expense.splits.map((s) => s.userId).filter((uid) => uid !== expense.paidById)];
   const items = expense.items.map((it) => ({
+    description: it.description,
     amountInCents: it.amountInCents,
     assignedToUserIds: it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
   }));
-  let shares;
+  // #360: with charge lines present, applying itemization recomposes
+  // proportionally to what each person ordered. A legacy expense with
+  // no charges keeps the old equal-remainder balances exactly (the
+  // remainder becomes its explicit legacy charge). A modest gap is
+  // explicit unaccounted difference; anything that would push a
+  // person below zero is refused and changes nothing.
+  const existingCharges = expense.charges.map((c) => ({
+    kind: c.kind as ChargeInput["kind"], label: c.label, amountInCents: c.amountInCents,
+    allocation: c.allocation as ChargeInput["allocation"], selectedUserIds: c.selectedUserIds,
+    source: c.source as ChargeInput["source"],
+  }));
   try {
-    shares = itemizedSplits(expense.amountInCents, items, participantIds);
-  } catch {
-    redirect(flashUrl(`/receipts/${expenseId}`, "error", "items_exceed_total"));
+    if (existingCharges.length > 0) {
+      await recomposeExpense(expense, {
+        totalInCents: expense.amountInCents, mode: "items", participantIds,
+        items, charges: existingCharges,
+        activityType: "expense_itemized",
+        activityMessage: `Itemized split applied to "${expense.description}"`,
+        actorId: me.id,
+      });
+    } else {
+      const legacy = legacyItemizedBreakdown(expense.amountInCents, items, participantIds);
+      if (legacy.splits.some((share) => share.amountOwedInCents < 0)) {
+        throw new Error("items total exceeds the expense total");
+      }
+      await prisma.$transaction(async (tx) => {
+        await tx.expense.update({
+          where: { id: expenseId },
+          data: { splitMode: "items", version: { increment: 1 } },
+        });
+        await tx.expenseSplit.deleteMany({ where: { expenseId } });
+        await tx.expenseSplit.createMany({ data: splitRows(expenseId, legacy) });
+        if (legacy.charges.length > 0) {
+          await tx.expenseCharge.createMany({ data: chargeRows(expenseId, legacy) });
+        }
+        await tx.activity.create({
+          data: { groupId: expense.groupId, userId: me.id, type: "expense_itemized", subjectId: expense.paidById, message: `Itemized split applied to "${expense.description}"`, data: { description: expense.description } },
+        });
+      });
+    }
+  } catch (e) {
+    if (e instanceof Error && /exceed|negative/.test(e.message)) {
+      redirect(flashUrl(`/receipts/${expenseId}`, "error", "items_exceed_total"));
+    }
+    throw e;
   }
-  await prisma.$transaction([
-    prisma.expenseSplit.deleteMany({ where: { expenseId } }),
-    prisma.expenseSplit.createMany({ data: shares!.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })) }),
-  ]);
-  await prisma.activity.create({
-    data: { groupId: expense.groupId, userId: me.id, type: "expense_itemized", subjectId: expense.paidById, message: `Itemized split applied to "${expense.description}"`, data: { description: expense.description } },
-  });
   await notify({ kind: "expense_changed", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   revalidatePath("/dashboard");
   redirect(flashUrl(`/receipts/${expenseId}`, "notice", "itemization_applied"));
@@ -1236,7 +1503,9 @@ export async function uploadReceiptForm(formData: FormData) {
   }
   const data = Buffer.from(await (file as File).arrayBuffer());
   try {
-    await uploadReceipt(expenseId, (file as File).name, data, (file as File).type);
+    // #360: role says which photo this is; replacing one role leaves
+    // the other attachments untouched.
+    await uploadReceipt(expenseId, (file as File).name, data, (file as File).type, parseReceiptRole(formData.get("role")));
   } catch {
     // A storage-backend rejection (or payer/quota/validation failure) must
     // land back on the receipt page with a readable error, never an
@@ -1260,6 +1529,7 @@ export async function addOcrItemsForm(formData: FormData) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense is deleted");
+  if (expense.paidById !== me.id) throw new Error("only the payer can change receipt items");
   const descs = formData.getAll("itemDesc").map(String);
   const amounts = formData.getAll("itemAmount").map(String);
   const included = new Set(formData.getAll("includeIdx").map(String));
@@ -1274,7 +1544,28 @@ export async function addOcrItemsForm(formData: FormData) {
   if (rows.length === 0) {
     redirect(flashUrl(`/receipts/${expenseId}`, "error", "ocr_no_items"));
   }
-  await prisma.expenseItem.createMany({ data: rows });
+  // #360: the scan's tax/tip/fee/discount lines land as composition
+  // charges too. Real charges already saved win (never duplicate);
+  // a lone legacy equal-remainder charge is replaced, since the scan
+  // now explains that remainder properly. Balances only move when
+  // the itemization is applied.
+  const participantIds = [expense.paidById, ...expense.splits.map((sp) => sp.userId).filter((uid) => uid !== expense.paidById)];
+  const scannedCharges = parseChargesForm(formData.get("charges"), participantIds)
+    .filter((c) => c.kind !== "unaccounted");
+  const onlyLegacy = expense.charges.length > 0 &&
+    expense.charges.every((c) => c.kind === "unaccounted" && c.source === "legacy");
+  await prisma.$transaction(async (tx) => {
+    await tx.expenseItem.createMany({ data: rows });
+    if (scannedCharges.length > 0 && (expense.charges.length === 0 || onlyLegacy)) {
+      if (onlyLegacy) await tx.expenseCharge.deleteMany({ where: { expenseId } });
+      await tx.expenseCharge.createMany({
+        data: scannedCharges.map((c, i) => ({
+          expenseId, kind: c.kind, label: c.label, amountInCents: c.amountInCents,
+          allocation: c.allocation, selectedUserIds: c.selectedUserIds, source: c.source, sortOrder: i,
+        })),
+      });
+    }
+  });
   revalidatePath(`/receipts/${expenseId}`);
   redirect(flashUrl(`/receipts/${expenseId}`, "notice", "ocr_items_added"));
 }
@@ -1284,43 +1575,178 @@ export async function addOcrItemsForm(formData: FormData) {
  *  Type is verified against the file's magic bytes (F7), storage is private,
  *  quota updates are atomic increments, and replacing a receipt deletes the
  *  old file and credits its bytes back. */
-export async function uploadReceipt(expenseId: string, fileName: string, data: Buffer, mimeType?: string) {
+export async function uploadReceipt(
+  expenseId: string,
+  fileName: string,
+  data: Buffer,
+  mimeType?: string,
+  role: "itemized" | "signed_slip" | "other" = "other",
+) {
   const me = await requireUser();
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
-  // R5: the receipt is the PAYER's evidence and the storage quota is the
-  // payer's. Previously any participant could replace it — deleting the
-  // payer's file while the freed bytes were credited to the REPLACER's
-  // counter (which could go negative and mint quota). Payer only, and
-  // never on a voided expense.
-  if (expense.voidedAt) throw new Error("expense is deleted");
-  if (expense.paidById !== me.id) throw new Error("only the payer can manage the receipt");
-  assertValidUpload(fileName, data, mimeType);
-  assertCanUpload(me.receiptStorageUsedBytes, BigInt(data.byteLength), me.receiptStorageQuotaBytes);
-  const saved = await storage.save(fileName, data);
-  const receipt = await prisma.receipt.create({ data: { filePath: saved.filePath, fileSizeBytes: saved.fileSizeBytes } });
-  const old = expense.receipt;
-  await prisma.expense.update({ where: { id: expenseId }, data: { receiptId: receipt.id } });
-  await prisma.user.update({
-    where: { id: me.id },
-    data: { receiptStorageUsedBytes: { increment: saved.fileSizeBytes } },
-  });
-  if (old) {
-    await storage.remove(old.filePath).catch(() => {});
-    await prisma.receipt.delete({ where: { id: old.id } }).catch(() => {});
-    await prisma.user.update({
-      where: { id: me.id },
-      data: { receiptStorageUsedBytes: { decrement: old.fileSizeBytes } },
-    }).catch(() => {});
-    // Clamp at zero: the counter must never go negative (a negative
-    // balance is spendable quota).
-    await prisma.user.updateMany({
-      where: { id: me.id, receiptStorageUsedBytes: { lt: 0 } },
-      data: { receiptStorageUsedBytes: BigInt(0) },
-    }).catch(() => {});
-  }
-  await ocrReceipt(saved.filePath); // stub: returns [] for manual itemization
+  // R5: payer only, never on a voided expense (enforced in
+  // attachReceipts). Replacing this role's photo deletes only that
+  // role's old file and credits its bytes back; the other attachment
+  // (e.g. the signed slip) is untouched.
+  const [receipt] = await attachReceipts(
+    me, expense,
+    [{ fileName, data, mimeType, role }],
+    { replaceRole: role },
+  );
+  await ocrReceipt(receipt?.filePath ?? ""); // stub: returns [] for manual itemization
   return receipt;
+}
+
+/** Add tip after save (#360): the owner scenario's second half. The
+ *  tip becomes (or grows) a tip charge, the final total rises by the
+ *  same amount, splits recompose by the expense's basis, and
+ *  participants are notified — even when settlements already exist
+ *  (the receipt page shows the per-person delta before confirming).
+ *  Idempotency key + base version make a retry incapable of
+ *  double-tipping. Payer only. If a tip already exists, the payer
+ *  must explicitly choose additional tip or replacement; a bare
+ *  submit changes nothing. */
+export async function addTipForm(formData: FormData) {
+  const me = await requireUser();
+  const expenseId = String(formData.get("expenseId") ?? "");
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) throw new Error("expense not found");
+  if (expense.voidedAt) throw new Error("expense is deleted");
+  if (expense.paidById !== me.id) {
+    redirect(flashUrl(`/receipts/${expenseId}`, "error", "expense_payer_only"));
+  }
+  const tipInCents = parseExactMinor(formData.get("tipAmount"), expense.currency);
+  if (tipInCents <= 0) {
+    redirect(flashUrl(`/receipts/${expenseId}`, "error", "amount_invalid"));
+  }
+  const participantIds = expense.splits.map((x) => x.userId);
+  const mode = (expense.splitMode as CompositionMode | null)
+    ?? (expense.items.length > 0 ? "items" : "equal");
+  const items = expense.items.map((it) => ({
+    description: it.description,
+    amountInCents: it.amountInCents,
+    assignedToUserIds: it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
+  }));
+  let charges: ChargeInput[] = expense.charges.map((c) => ({
+    kind: c.kind as ChargeInput["kind"], label: c.label, amountInCents: c.amountInCents,
+    allocation: c.allocation as ChargeInput["allocation"], selectedUserIds: c.selectedUserIds,
+    source: c.source as ChargeInput["source"],
+  }));
+  // A legacy itemized expense has no charge rows yet: materialize its
+  // equal remainder first so adding tip never rewrites history.
+  if (charges.length === 0 && items.length > 0) {
+    const remainder = expense.amountInCents - items.reduce((a, it) => a + it.amountInCents, 0);
+    if (remainder !== 0) {
+      charges.push({
+        kind: "unaccounted", label: "Tax, tip and extras", amountInCents: remainder,
+        allocation: "equal", source: "legacy",
+      });
+    }
+  }
+  const existingTipCents = charges
+    .filter((c) => c.kind === "tip")
+    .reduce((sum, c) => sum + c.amountInCents, 0);
+  const rawTipAction = String(formData.get("tipAction") ?? "");
+  if (existingTipCents > 0 && rawTipAction !== "additional" && rawTipAction !== "replace") {
+    redirect(flashUrl(`/receipts/${expenseId}`, "error", "tip_already_present"));
+  }
+  const tipAction = rawTipAction === "replace" ? "replace" : "additional";
+  const deltaInCents = tipAction === "replace" && existingTipCents > 0
+    ? tipInCents - existingTipCents
+    : tipInCents;
+  const newTotalInCents = expense.amountInCents + deltaInCents;
+  if (deltaInCents === 0 || newTotalInCents <= 0) {
+    redirect(flashUrl(`/receipts/${expenseId}`, "error", "amount_invalid"));
+  }
+  const firstTip = charges.find((c) => c.kind === "tip");
+  charges = [
+    ...charges.filter((c) => c.kind !== "tip"),
+    {
+      kind: "tip", label: "Tip",
+      amountInCents: tipAction === "replace" ? tipInCents : existingTipCents + tipInCents,
+      allocation: firstTip?.allocation ?? "inherit",
+      selectedUserIds: firstTip?.selectedUserIds,
+      source: "manual",
+    },
+  ];
+  // Basis inputs: the remembered split values when present. Legacy
+  // expenses have none, so derive them from current owed amounts
+  // (shares weights = owed, percentages = owed share of 100, exact =
+  // recomposed shares pinned as the new exact amounts).
+  const stored = (expense.splitValues ?? null) as Record<string, number> | null;
+  let values: Record<string, number> = {};
+  if (stored && participantIds.every((id) => Number.isInteger(stored[id]))) {
+    values = Object.fromEntries(participantIds.map((id) => [id, stored[id]]));
+    if (mode === "exact") {
+      // Exact amounts were authoritative for the old total; the new
+      // exact amounts are the recomposed shares (tip follows the
+      // exact proportion), pinned so the breakdown stays truthful.
+      values = Object.fromEntries(
+        composeSplit({
+          totalInCents: newTotalInCents,
+          mode: "shares", participantIds, values, items, charges,
+        }).splits.map((x) => [x.userId, x.amountOwedInCents]),
+      );
+    }
+  } else if (mode === "shares") {
+    values = Object.fromEntries(expense.splits.map((x) => [x.userId, Math.max(x.amountOwedInCents, 0)]));
+    if (participantIds.every((id) => values[id] === 0)) {
+      values = Object.fromEntries(participantIds.map((id) => [id, 1]));
+    }
+  } else if (mode === "percentage") {
+    const owed = expense.splits.map((x) => Math.max(x.amountOwedInCents, 0));
+    const total = owed.reduce((a, v) => a + v, 0) || 1;
+    const pct = owed.map((v) => Math.floor((v * 100) / total));
+    let rest = 100 - pct.reduce((a, v) => a + v, 0);
+    for (let i = 0; rest > 0; i = (i + 1) % pct.length) { pct[i] += 1; rest -= 1; }
+    values = Object.fromEntries(participantIds.map((id, i) => [id, pct[i]]));
+  } else if (mode === "exact") {
+    const owed = Object.fromEntries(expense.splits.map((x) => [x.userId, Math.max(x.amountOwedInCents, 0)]));
+    values = Object.fromEntries(
+      composeSplit({
+        totalInCents: newTotalInCents,
+        mode: "shares", participantIds, values: owed, items, charges,
+      }).splits.map((x) => [x.userId, x.amountOwedInCents]),
+    );
+  }
+  const baseVersionRaw = parseInt(String(formData.get("baseVersion") ?? ""), 10);
+  const baseVersion = Number.isInteger(baseVersionRaw) ? baseVersionRaw : null;
+  const claim = claimFromForm(formData, {
+    kind: "expense_add_tip", expenseId, tipInCents, tipAction, baseVersion,
+  }, `/receipts/${expenseId}`);
+  const replay = await replayFromForm(me.id, "expense", claim, `/receipts/${expenseId}`);
+  if (!replay) {
+    try {
+      await recomposeExpense(expense, {
+        totalInCents: newTotalInCents,
+        mode,
+        participantIds,
+        values,
+        items,
+        charges,
+        baseVersion,
+        activityType: "expense_tip_added",
+        activityMessage: tipAction === "replace" && existingTipCents > 0
+          ? `Tip replaced on "${expense.description}"`
+          : `Tip added to "${expense.description}"`,
+        claim,
+        actorId: me.id,
+      });
+    } catch (e) {
+      if (e instanceof VersionConflictError) {
+        redirect(flashUrl(`/receipts/${expenseId}`, "error", "expense_version_conflict"));
+      }
+      throw e;
+    }
+    await notify({
+      kind: "expense_changed", to: expensePeople(expense),
+      actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
+    });
+  }
+  revalidatePath(`/receipts/${expenseId}`);
+  revalidatePath("/dashboard");
+  redirect(flashUrl(`/receipts/${expenseId}`, "notice", "tip_added"));
 }
 
 // --- Settlements -----------------------------------------------------------

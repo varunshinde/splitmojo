@@ -12,7 +12,7 @@ export function DeleteExpenseButton({
   expenseId: string; description: string; amountInCents: number; currency: string;
   paidByMe: boolean; hasReceipt?: boolean; variant?: "row" | "card";
 }) {
-  const message = `Delete "${description}" (${formatMoney(amountInCents, currency)})? It will disappear from expense lists and search and stop counting toward everyone's balances.${hasReceipt ? " Its receipt file is removed for good and does not come back if restored." : ""} ${paidByMe ? "You" : "You or the payer"} can restore it later from Activity.`;
+  const message = `Delete "${description}" (${formatMoney(amountInCents, currency)})? It will disappear from expense lists and search and stop counting toward everyone's balances.${hasReceipt ? " Its receipt photos are removed for good and do not come back if restored." : ""} ${paidByMe ? "You" : "You or the payer"} can restore it later from Activity.`;
   return (
     <form action={deleteExpenseForm}>
       <input type="hidden" name="expenseId" value={expenseId} />

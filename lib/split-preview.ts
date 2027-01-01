@@ -1,4 +1,7 @@
 import { computeSplit, type SplitShare } from "./splits";
+import {
+  composeSplit, type ChargeInput, type CompositionItem,
+} from "./composition";
 import { currencyDecimals, minorPerMajor } from "./currency";
 import { hasSubMinorUnit } from "./validate";
 
@@ -12,7 +15,7 @@ function grouped(cents: number, currency: string): string {
   return decimals === 0 ? whole : `${whole}.${String(abs % scale).padStart(decimals, "0")}`;
 }
 
-export type SplitMode = "equal" | "exact" | "percentage" | "shares";
+export type SplitMode = "items" | "equal" | "exact" | "percentage" | "shares";
 
 export interface SplitPreview {
   shares: SplitShare[];
@@ -28,18 +31,31 @@ function numericValue(raw: string | undefined): number {
  * Live preview for split forms. This deliberately delegates all money
  * math to computeSplit so the preview can never drift from the server.
  */
+export interface CompositionPreviewInput {
+  items: CompositionItem[];
+  charges: ChargeInput[];
+  /** Remembered inputs for every mode, in server units. */
+  rememberedValues: {
+    exact: Record<string, number>;
+    percentage: Record<string, number>;
+    shares: Record<string, number>;
+  };
+}
+
 export function splitPreview({
   amountCents,
   mode,
   participantIds,
   values,
   currency = "USD",
+  composition,
 }: {
   amountCents: number | null;
   mode: SplitMode;
   participantIds: string[];
   values: Record<string, string>;
   currency?: string;
+  composition?: CompositionPreviewInput;
 }): SplitPreview {
   if (participantIds.length === 0) {
     return { shares: [], error: "Choose at least one person to split with." };
@@ -49,6 +65,46 @@ export function splitPreview({
   }
   if (!Number.isInteger(amountCents) || amountCents <= 0) {
     return { shares: [], error: "Amount must be more than zero." };
+  }
+
+  if (composition) {
+    // Validate the mode inputs with the generic rules first, then use
+    // the exact server composition for the shares. This matters in
+    // Equal mode: splitting only the final total can differ by a cent
+    // from allocating items, tax, tip and any gap separately, which
+    // is what the server saves.
+    if (mode !== "items") {
+      const generic = splitPreview({ amountCents, mode, participantIds, values, currency });
+      if (generic.error) return generic;
+    }
+    try {
+      const remembered = composition.rememberedValues;
+      const result = composeSplit({
+        totalInCents: amountCents,
+        mode,
+        participantIds,
+        values: mode === "exact"
+          ? remembered.exact
+          : mode === "percentage"
+            ? remembered.percentage
+            : remembered.shares,
+        shareWeights: remembered.shares,
+        items: composition.items,
+        charges: composition.charges,
+      });
+      return {
+        shares: result.splits.map((share) => ({
+          userId: share.userId,
+          amountOwedInCents: share.amountOwedInCents,
+        })),
+        error: null,
+      };
+    } catch (error) {
+      return {
+        shares: [],
+        error: error instanceof Error ? error.message : "That split doesn't work — check the amounts and try again.",
+      };
+    }
   }
 
   if (mode === "exact") {
@@ -102,10 +158,35 @@ export function splitPreview({
       userId,
       shares: Math.trunc(numericValue(values[userId] ?? "1")),
     }));
-    if (parts.some((part) => part.shares < 1 || part.shares > 1000)) {
-      return { shares: [], error: "Each share weight must be between 1 and 1000." };
+    // #360: an explicit 0 weight is allowed (that person carries no
+    // tax/tip either); all-zero is the only impossible case.
+    if (parts.some((part) => part.shares < 0 || part.shares > 1000)) {
+      return { shares: [], error: "Each share weight must be between 0 and 1000." };
     }
-    return { shares: computeSplit(amountCents, mode, parts), error: null };
+    if (parts.every((part) => part.shares === 0)) {
+      return { shares: [], error: "At least one share weight must be more than zero." };
+    }
+    const weightSum = parts.reduce((a, part) => a + part.shares, 0);
+    const shares = parts.map((part) => ({
+      userId: part.userId,
+      amountOwedInCents: Math.floor((amountCents * part.shares) / weightSum),
+    }));
+    let remainder = amountCents - shares.reduce((a, x) => a + x.amountOwedInCents, 0);
+    const order = parts
+      .map((part, i) => ({ i, frac: (amountCents * part.shares) / weightSum - shares[i].amountOwedInCents }))
+      .sort((a, b) => b.frac - a.frac || a.i - b.i);
+    for (const { i } of order) {
+      if (remainder <= 0) break;
+      shares[i].amountOwedInCents += 1;
+      remainder -= 1;
+    }
+    return { shares, error: null };
+  }
+
+  if (mode === "items") {
+    // Item-driven shares come from composeSplit in the form; the
+    // generic preview has no items to work from.
+    return { shares: [], error: null };
   }
 
   return { shares: computeSplit(amountCents, mode, participantIds), error: null };

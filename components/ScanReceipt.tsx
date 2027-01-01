@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { parseReceiptText, type ParsedReceipt } from "@/lib/ocr-parse";
+import { parseReceiptText, EMPTY_PARSED_RECEIPT, type ParsedReceipt } from "@/lib/ocr-parse";
 import { downscaleReceiptPhoto, startReceiptOcr, type OcrProgress } from "@/lib/ocr-client";
 import { setPendingScan, type PendingScan } from "@/lib/scan-handoff";
 
@@ -45,7 +45,7 @@ export function CameraIcon({ className = "h-5 w-5" }: { className?: string }) {
   );
 }
 
-const EMPTY_PARSED: ParsedReceipt = { items: [], totalInCents: null, merchant: null, date: null };
+const EMPTY_PARSED: ParsedReceipt = EMPTY_PARSED_RECEIPT;
 
 export interface ScanTriggerOptions {
   /** When set (already on the new-expense form), receives the scan

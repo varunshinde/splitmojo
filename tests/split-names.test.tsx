@@ -66,22 +66,22 @@ describe("scanned item rows", () => {
         participants={people}
         totalCents={1200}
         currency="USD"
-        useItemSplit
-        onUseItemSplitChange={() => {}}
       />,
     );
     expect(html).toContain("Latte");
     expect(html).toContain("Croissant");
     expect(html).toContain("Maya Kapoor");
     expect(html).toContain("Everyone");
-    expect(html).toContain("Split by these items");
+    // #360: no items on/off toggle — Items is a split mode.
+    expect(html).not.toContain("Split by these items");
     // Items 10.25 of 12.00 total: remainder note present.
-    expect(html).toContain("tax/tip");
+    expect(html).toContain("tax, tip and fees");
   });
 
-  it("scanItemsError blocks over-total and empty item splits", () => {
+  it("scanItemsError allows over-total (composition choice) and blocks empty item splits", () => {
     const over = [newScanItemDraft("Feast", 5000)];
-    expect(scanItemsError({ items: over, totalCents: 4000, participantCount: 2 })).toMatch(/more than the total/);
+    // #360: items over the total offer resolutions, not a dead end.
+    expect(scanItemsError({ items: over, totalCents: 4000, participantCount: 2 })).toBeNull();
     expect(scanItemsError({ items: [], totalCents: 4000, participantCount: 2 })).toMatch(/at least one item/);
     expect(scanItemsError({ items: over, totalCents: 6000, participantCount: 2 })).toBeNull();
   });

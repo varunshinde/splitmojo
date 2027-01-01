@@ -271,6 +271,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     {e.notes && <p className="mt-1 text-sm text-neutral-500">{e.notes}</p>}
                     <div className="mt-1 flex flex-wrap items-center gap-x-4 text-sm">
                       {e.receiptId && <Link className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1" href={`/receipts/${e.id}`}>Receipt / itemize</Link>}
+                      {e.paidById === me.id && <Link className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1" href={`/receipts/${e.id}#add-tip`}>Add tip</Link>}
                       <EditExpenseLink expenseId={e.id} label={`${e.description}, ${formatMoney(e.amountInCents, e.currency)}`} />
                       <DeleteExpenseButton expenseId={e.id} description={e.description} amountInCents={e.amountInCents} currency={e.currency} paidByMe={e.paidById === me.id} hasReceipt={!!e.receiptId} />
                     </div>

@@ -12,7 +12,7 @@ describe("group page blind actions ask first (#80, #81)", () => {
     expect(group).toContain("DeleteExpenseButton");
     const btn = read("components/DeleteExpenseButton.tsx");
     expect(btn).toContain('Delete "${description}"');
-    expect(btn).toContain("receipt file is removed for good");
+    expect(btn).toContain("receipt photos are removed for good");
   });
   it("Leave confirms with the current balance and no blocking", () => {
     expect(group).toContain("Leave ${group.name}?");

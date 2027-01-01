@@ -19,7 +19,11 @@ import { SplitCoinPreview, type SplitCoinShare } from "./SplitCoinPreview";
 import { CurrencySelect } from "./CurrencySelect";
 import { splitPreview } from "@/lib/split-preview";
 import { localToday } from "@/lib/local-date";
-import { itemizedSplits } from "@/lib/splits";
+import { composeSplit, proposeSlipMerge, type SlipMergeProposal } from "@/lib/composition";
+import {
+  CompositionSection, SlipMergeSheet, chargeDraftCents, chargeDraftsFromOcr,
+  hashFile, newChargeDraft, validChargeDrafts, type ChargeDraft,
+} from "./BillComposition";
 
 /** Receipt thumbnail drawn to a canvas straight from the File — no
  *  object-URL <img src>, so no DOM-text-to-HTML surface at all. */
@@ -85,20 +89,105 @@ export function AddExpenseForm({
   const [pickedCurrency, setPickedCurrency] = useState(false);
   const [date, setDate] = useState(() => localToday());
   const [scan, setScan] = useState<PendingScan | null>(null);
+  const [scanRole, setScanRole] = useState<"itemized" | "signed_slip" | "other">("itemized");
+  const [slipScan, setSlipScan] = useState<PendingScan | null>(null);
+  const [pendingSlip, setPendingSlip] = useState<{ scan: PendingScan; proposal: SlipMergeProposal } | null>(null);
+  const [scanHash, setScanHash] = useState<string | null>(null);
+  const [slipHash, setSlipHash] = useState<string | null>(null);
   const [scanItems, setScanItems] = useState<ScanItemDraft[]>([]);
-  const [useItemSplit, setUseItemSplit] = useState(false);
+  const [charges, setCharges] = useState<ChargeDraft[]>([]);
+  const [showItems, setShowItems] = useState(true);
   const [saving, startSaving] = useTransition();
 
+  const itemsSubtotalCents = validScanItems(scanItems, currency)
+    .reduce((sum, item) => sum + scanItemCents(item, currency), 0);
+  const tipChargeCents = charges
+    .filter((c) => c.kind === "tip")
+    .reduce((sum, c) => sum + chargeDraftCents(c, currency), 0);
+  const serviceChargeCents = charges
+    .filter((c) => c.kind === "fee" && /service|gratuity/i.test(c.label))
+    .reduce((sum, c) => sum + chargeDraftCents(c, currency), 0);
+
   function applyScan(next: PendingScan) {
+    // A second scan that looks like the signed slip (or any scan via
+    // "Add signed slip") proposes a merge — never silently merges.
+    if (scan && scanRole !== "signed_slip" && (next.parsed.isSignedSlip || next.parsed.items.length === 0)) {
+      void proposeSlip(next);
+      return;
+    }
+    if (scan && scanRole === "signed_slip" && next.parsed.items.length > 0) {
+      // Slip first, itemized second: keep the slip (and its tip/total),
+      // adopt the items and any tax/fees the slip could not show.
+      setSlipScan(scan);
+      setSlipHash(scanHash);
+      setScan(next);
+      setScanRole("itemized");
+      void hashFile(next.file).then(setScanHash);
+      if (next.parsed.merchant && !description) setDescription(next.parsed.merchant);
+      setScanItems(next.parsed.items.map((item) => newScanItemDraft(item.description, item.amountInCents, currency)));
+      const incoming = chargeDraftsFromOcr(next.parsed.charges, currency)
+        .filter((c) => c.kind !== "tip" && !charges.some((existing) => existing.kind === c.kind && existing.label === c.label));
+      setCharges([...charges, ...incoming]);
+      setMode("items");
+      return;
+    }
     setScan(next);
+    setScanRole(next.parsed.isSignedSlip ? "signed_slip" : next.parsed.items.length > 0 ? "itemized" : "other");
+    void hashFile(next.file).then(setScanHash);
     if (next.parsed.merchant) setDescription(next.parsed.merchant);
     if (next.parsed.totalInCents !== null) setAmount(minorToInputText(scanMinorFromOcr(next.parsed.totalInCents, currency), currency));
     if (next.parsed.date) setDate(next.parsed.date);
-    // Scanned line items become individual editable rows, assigned to
-    // everyone by default; item splitting starts on so assignments
-    // actually drive who owes what (toggle in the items section).
+    // Scanned line items become editable rows and charges become
+    // composition lines. Scanning suggests Items mode; it never hides
+    // the other modes, and switching preserves everything.
     setScanItems(next.parsed.items.map((item) => newScanItemDraft(item.description, item.amountInCents, currency)));
-    setUseItemSplit(next.parsed.items.length > 0);
+    setCharges(chargeDraftsFromOcr(next.parsed.charges, currency));
+    if (next.parsed.items.length > 0) setMode("items");
+    else if (next.parsed.isSignedSlip) setMode("equal");
+  }
+
+  async function proposeSlip(next: PendingScan) {
+    const hash = await hashFile(next.file);
+    const convert = (cents: number | null | undefined) =>
+      cents === null || cents === undefined ? null : scanMinorFromOcr(cents, currency);
+    const merchantMismatch = Boolean(
+      scan?.parsed.merchant && next.parsed.merchant &&
+      scan.parsed.merchant.trim().toLowerCase() !== next.parsed.merchant.trim().toLowerCase(),
+    );
+    setPendingSlip({
+      scan: next,
+      proposal: proposeSlipMerge({
+        currentTotalInCents: tryParseAmountCents(amount, currency) ?? 0,
+        currentTipInCents: tipChargeCents,
+        serviceChargeInCents: serviceChargeCents,
+        itemsSubtotalInCents: itemsSubtotalCents,
+        slipTipInCents: convert(next.parsed.tipInCents),
+        slipTotalInCents: convert(next.parsed.totalInCents),
+        duplicateHash: hash === scanHash || hash === slipHash,
+        merchantMismatch,
+      }),
+    });
+    setSlipHash(hash);
+  }
+
+  function confirmSlip(useTip: boolean) {
+    if (!pendingSlip) return;
+    const { scan: slip, proposal } = pendingSlip;
+    setSlipScan(slip);
+    setPendingSlip(null);
+    if (useTip && proposal.tipInCents !== null) {
+      const rest = charges.filter((c) => c.kind !== "tip");
+      setCharges([
+        ...rest,
+        { ...newChargeDraft("tip", "Tip", 0, currency, "slip"), amount: minorToInputText(proposal.tipInCents, currency) },
+      ]);
+    }
+    if (proposal.totalInCents !== null) {
+      setAmount(minorToInputText(proposal.totalInCents, currency));
+    } else if (useTip && proposal.tipInCents !== null) {
+      const current = tryParseAmountCents(amount, currency) ?? 0;
+      setAmount(minorToInputText(current - tipChargeCents + proposal.tipInCents, currency));
+    }
   }
 
   // Pick up a scan started from the tab bar / header / action cluster.
@@ -110,6 +199,7 @@ export function AddExpenseForm({
 
   function removeScan() {
     setScan(null);
+    setScanHash(null);
     // Reviewed item rows stay — removing the photo shouldn't discard
     // edits the user already made to them.
   }
@@ -118,22 +208,38 @@ export function AddExpenseForm({
   // travels with the form (it is uploaded only now, on save — never
   // before). Without a scan, the plain server-action submit runs.
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    if (!scan && scanItems.length === 0) return;
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    if (scan) formData.set("receipt", scan.file);
+    if (scan) {
+      formData.set("receipt", scan.file);
+      formData.set("receiptRole", scanRole);
+    }
+    if (slipScan) formData.set("slipReceipt", slipScan.file);
     const itemsToSave = validScanItems(scanItems, currency).map((item) => ({
       description: item.description.trim(),
       amountInCents: scanItemCents(item, currency),
       assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
     }));
-    if (itemsToSave.length > 0) {
-      formData.set("scannedItems", JSON.stringify(itemsToSave));
-      if (useItemSplit) formData.set("useItemSplit", "1");
-    }
+    formData.set("scannedItems", JSON.stringify(itemsToSave));
+    formData.set("charges", JSON.stringify(validChargeDrafts(charges, currency)));
+    formData.set("composition", "1");
+    formData.set("splitValuesAll", JSON.stringify(rememberedValues()));
     startSaving(async () => {
       await addExpenseForm(formData);
     });
+  }
+
+  /** Every mode's remembered inputs, in server units (exact cents). */
+  function rememberedValues() {
+    const exact: Record<string, number> = {};
+    const percentage: Record<string, number> = {};
+    const shares: Record<string, number> = {};
+    for (const id of participantIds) {
+      exact[id] = tryParseAmountCents(exactValues[id] ?? "", currency) ?? 0;
+      percentage[id] = Math.trunc(Number(percentageValues[id]) || 0);
+      shares[id] = shareValues[id] === undefined ? 1 : Math.trunc(Number(shareValues[id]) || 0);
+    }
+    return { exact, percentage, shares };
   }
 
   const group = groups.find((g) => g.id === groupId);
@@ -166,8 +272,7 @@ export function AddExpenseForm({
   const amountError = amountParseError(amount, currency);
   const values = mode === "exact" ? exactValues : mode === "percentage" ? percentageValues : shareValues;
   const setValues = mode === "exact" ? setExactValues : mode === "percentage" ? setPercentageValues : setShareValues;
-  const itemSplitActive = useItemSplit && scanItems.length > 0;
-  const validationError = amountError ?? (itemSplitActive
+  const validationError = amountError ?? (mode === "items"
     ? scanItemsError({ items: scanItems, totalCents: amountCents, participantCount: participantIds.length, currency })
     : splitValidationError({ amountCents, mode, participantIds, values, currency }));
   const contextError = context === "group" && !group ? "Choose a group first." : null;
@@ -197,29 +302,32 @@ export function AddExpenseForm({
   // #342: the line under Save never duplicates a field error. Amount
   // errors sit under Amount, split errors under the split rows; this
   // line carries only context, future-date, and missing-field reasons.
-  const itemError = itemSplitActive ? validationError : null;
+  const itemError = mode === "items" ? validationError : null;
   const saveHint = contextError ?? (futureDate ? "Date can't be in the future." : missingHint ?? itemError);
 
-  // Segmented-coin preview shares: itemized split when active, else the
-  // same splitPreview the participant rows use, so coin and rows agree.
+  // Segmented-coin preview shares: the same composeSplit the server
+  // runs, so coin, rows and saved splits always agree.
   const coinShares: SplitCoinShare[] = (() => {
     const nameOf = (id: string) => (id === me.id ? "You" : pickerPeople.find((p) => p.id === id)?.name ?? "Someone");
     let shares: { userId: string; amountOwedInCents: number }[] = [];
-    if (itemSplitActive && amountCents !== null && amountCents > 0 && participantIds.length > 0) {
+    if (amountCents !== null && amountCents > 0 && participantIds.length > 0) {
       try {
-        shares = itemizedSplits(
-          amountCents,
-          validScanItems(scanItems, currency).map((item) => ({
+        const remembered = rememberedValues();
+        shares = composeSplit({
+          totalInCents: amountCents,
+          mode,
+          participantIds,
+          values: mode === "exact" ? remembered.exact : mode === "percentage" ? remembered.percentage : remembered.shares,
+          shareWeights: remembered.shares,
+          items: validScanItems(scanItems, currency).map((item) => ({
             amountInCents: scanItemCents(item, currency),
             assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
           })),
-          participantIds,
-        );
+          charges: validChargeDrafts(charges, currency),
+        }).splits;
       } catch {
-        shares = [];
+        shares = mode === "items" ? [] : splitPreview({ amountCents, mode, participantIds, values, currency }).shares;
       }
-    } else {
-      shares = splitPreview({ amountCents, mode, participantIds, values, currency }).shares;
     }
     const byId = new Map(shares.map((share) => [share.userId, share.amountOwedInCents]));
     return participantIds.map((id) => ({
@@ -248,12 +356,17 @@ export function AddExpenseForm({
   return (
     <form action={addExpenseForm} onSubmit={handleSubmit} className="space-y-5 pb-28 md:pb-0">
       <input type="hidden" name="context" value={context} />
+      <input type="hidden" name="composition" value="1" />
+      <input type="hidden" name="charges" value={JSON.stringify(validChargeDrafts(charges, currency))} />
       <IdempotencyKeyField />
       {scan ? (
         <div className="flex items-center gap-3 rounded-2xl bg-brand-light/50 p-3">
           <ReceiptThumb file={scan.file} />
           <div className="min-w-0 flex-1 text-sm">
-            <p className="font-semibold text-ink">Receipt attached</p>
+            <p className="font-semibold text-ink">
+              {scanRole === "signed_slip" ? "Signed slip attached" : "Receipt attached"}
+              {slipScan ? " + signed slip" : ""}
+            </p>
             <p className="text-neutral-600">
               {scan.ocrFailed
                 ? "We couldn't read that photo — enter the details below. The photo still saves with the expense."
@@ -279,6 +392,44 @@ export function AddExpenseForm({
           Scan receipt
           <span className="hidden text-sm font-normal text-neutral-500 sm:inline">— snap the bill, we fill this in</span>
         </ScanReceiptButton>
+      )}
+
+      {pendingSlip && (
+        <SlipMergeSheet
+          proposal={pendingSlip.proposal}
+          currentTotalCents={amountCents}
+          currency={currency}
+          onUseBoth={() => confirmSlip(true)}
+          onUseTotalOnly={() => confirmSlip(false)}
+          onCancel={() => setPendingSlip(null)}
+        />
+      )}
+      {scan && !slipScan && scanRole !== "signed_slip" && (
+        <ScanReceiptButton
+          onScanned={(next) => void proposeSlip(next)}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-brand-dark transition duration-150 hover:bg-brand-light active:scale-[0.98] md:min-h-9"
+        >
+          <CameraIcon className="h-5 w-5" />
+          Add signed slip
+        </ScanReceiptButton>
+      )}
+      {scan && scanRole === "signed_slip" && !slipScan && (
+        <ScanReceiptButton
+          onScanned={applyScan}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-brand-dark transition duration-150 hover:bg-brand-light active:scale-[0.98] md:min-h-9"
+        >
+          <CameraIcon className="h-5 w-5" />
+          Add itemized receipt
+        </ScanReceiptButton>
+      )}
+      {slipScan && (
+        <div className="flex items-center gap-3 rounded-2xl bg-neutral-50 p-3">
+          <ReceiptThumb file={slipScan.file} />
+          <p className="min-w-0 flex-1 text-sm font-semibold text-ink">Signed slip attached</p>
+          <button type="button" onClick={() => { setSlipScan(null); setSlipHash(null); }} className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-semibold text-neutral-500 transition duration-150 hover:bg-white hover:text-red-700 active:scale-95 md:min-h-0">
+            Remove
+          </button>
+        </div>
       )}
 
       <div>
@@ -324,7 +475,7 @@ export function AddExpenseForm({
         {/* #344: Currency gets the larger share so "USD - US Dollar"
             reads in full; Amount is a short right-aligned number. */}
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
-          <div><Label htmlFor="amount">Amount</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step={amountStep(currency)} min={amountStep(currency)} required placeholder={minorToInputText(0, currency)} value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" aria-invalid={!!amountError || undefined} aria-describedby={amountError ? "amount-error" : undefined} /></div>
+          <div><Label htmlFor="amount">Final total</Label><Input id="amount" name="amount" type="number" inputMode="decimal" step={amountStep(currency)} min={amountStep(currency)} required placeholder={minorToInputText(0, currency)} value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" aria-invalid={!!amountError || undefined} aria-describedby={amountError ? "amount-error" : undefined} /></div>
           <div><Label htmlFor="currency">Currency</Label><CurrencySelect id="currency" name="currency" value={currency} onChange={(code) => { setCurrency(code); setPickedCurrency(true); }} align="right" /></div>
         </div>
         {amountError && <p id="amount-error" aria-live="polite" className="mt-1.5 text-sm font-medium text-owe">{amountError}</p>}
@@ -350,28 +501,55 @@ export function AddExpenseForm({
       </div>
       <div><Label htmlFor="category">Category</Label><CategorySelect id="category" /></div>
 
-      {scan && scanItems.length === 0 ? (
+      <SplitModePicker mode={mode} onChange={setMode} />
+      {mode === "items" && scanItems.length > 0 && (
+        <p className="-mt-3 text-xs text-neutral-500">Split by items — switch anytime; items stay saved.</p>
+      )}
+
+      {scanItems.length === 0 ? (
         <button
           type="button"
-          onClick={() => { setScanItems([newScanItemDraft()]); setUseItemSplit(true); }}
+          onClick={() => { setScanItems([newScanItemDraft()]); setMode("items"); setShowItems(true); }}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-brand-dark transition duration-150 hover:bg-brand-light active:scale-[0.98] md:min-h-9"
         >
           Add items manually
         </button>
-      ) : scanItems.length > 0 && (
+      ) : mode !== "items" && !showItems ? (
+        <button
+          type="button"
+          onClick={() => setShowItems(true)}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-neutral-600 transition duration-150 hover:bg-neutral-100 active:scale-[0.98] md:min-h-9"
+        >
+          {validScanItems(scanItems, currency).length} items saved · view
+        </button>
+      ) : (
         <ScannedItems
           items={scanItems}
-          onItemsChange={(next) => { setScanItems(next); if (next.length === 0) setUseItemSplit(false); }}
+          onItemsChange={setScanItems}
           participants={pickerPeople.filter((person) => participantIds.includes(person.id))}
           totalCents={amountCents}
           currency={currency || "USD"}
-          useItemSplit={useItemSplit}
-          onUseItemSplitChange={setUseItemSplit}
+          charges={validChargeDrafts(charges, currency)}
+          showPreview={mode === "items"}
         />
       )}
 
-      {!itemSplitActive && <SplitModePicker mode={mode} onChange={setMode} />}
-      {!itemSplitActive && (
+      <CompositionSection
+        charges={charges}
+        onChargesChange={setCharges}
+        itemsSubtotalCents={itemsSubtotalCents}
+        totalCents={amountCents}
+        onTotalDelta={(delta) => {
+          const current = tryParseAmountCents(amount, currency) ?? 0;
+          setAmount(minorToInputText(Math.max(current + delta, 0), currency));
+        }}
+        onSetTotal={(total) => setAmount(minorToInputText(total, currency))}
+        currency={currency || "USD"}
+        mode={mode}
+        participants={pickerPeople.filter((person) => participantIds.includes(person.id))}
+      />
+
+      {mode !== "items" && (
       <SplitParticipantRows
         people={pickerPeople}
         selectedIds={participantIds}
@@ -382,6 +560,14 @@ export function AddExpenseForm({
         onValuesChange={setValues}
         payerId={effectivePayer}
         meId={me.id}
+        composition={{
+          items: validScanItems(scanItems, currency).map((item) => ({
+            amountInCents: scanItemCents(item, currency),
+            assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
+          })),
+          charges: validChargeDrafts(charges, currency),
+          rememberedValues: rememberedValues(),
+        }}
       />
       )}
 

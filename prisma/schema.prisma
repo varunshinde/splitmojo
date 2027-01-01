@@ -263,11 +263,28 @@ model Expense {
   voidedAt      DateTime?
   voidedById    String?
   receiptId     String?        @unique
+  // #360: how the final total was split (items|equal|exact|percentage|
+  // shares). Null = legacy expense created before composition existed;
+  // its balances are never rewritten by migration.
+  splitMode     String?
+  // #360: remembered mode inputs ({ userId: value } — exact minor
+  // units, percentages, or share weights) so edit/add-tip can restore
+  // the basis instead of guessing from owed amounts. Null on legacy.
+  splitValues   Json?
+  // #360: optimistic-concurrency version for recompose / add-tip edits.
+  // Every composition edit increments it; a stale base version is a
+  // readable conflict instead of a silent overwrite.
+  version       Int            @default(1)
   group         Group?         @relation(fields: [groupId], references: [id], onDelete: Cascade)
   paidBy        User           @relation("PaidBy", fields: [paidById], references: [id])
-  receipt       Receipt?       @relation(fields: [receiptId], references: [id])
+  // Legacy single-receipt pointer, kept for compatibility: it points at
+  // the primary (itemized/other) receipt while `receipts` holds every
+  // attachment with its role.
+  receipt       Receipt?       @relation("LegacyReceipt", fields: [receiptId], references: [id])
+  receipts      Receipt[]      @relation("ExpenseReceipts")
   splits        ExpenseSplit[]
   items         ExpenseItem[]
+  charges       ExpenseCharge[]
 
   @@index([groupId])
   @@index([paidById])
@@ -277,10 +294,40 @@ model ExpenseSplit {
   expenseId         String
   userId            String
   amountOwedInCents Int
+  // #360 breakdown: how the owed amount is composed. The columns sum
+  // to amountOwedInCents (discounts signed negative). Legacy rows
+  // carry the whole amount as unaccounted until an explicit re-split.
+  itemsInCents       Int @default(0)
+  taxInCents         Int @default(0)
+  tipInCents         Int @default(0)
+  feesInCents        Int @default(0)
+  discountsInCents   Int @default(0)
+  unaccountedInCents Int @default(0)
   expense           Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
   user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([expenseId, userId])
+}
+
+// #360: one bill-composition charge line (tax, tip, a named fee or
+// discount, or the explicit unaccounted gap). Amounts are signed
+// minor units (discounts negative). Allocation "inherit" follows the
+// expense's split basis; the override values are equal|items|shares|
+// selected (selectedUserIds then names who carries the charge).
+model ExpenseCharge {
+  id              String   @id @default(cuid())
+  expenseId       String
+  kind            String // tax | tip | fee | discount | unaccounted
+  label           String
+  amountInCents   Int
+  allocation      String   @default("inherit")
+  selectedUserIds String[] @default([])
+  source          String   @default("manual") // ocr | manual | slip | inferred | legacy
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  expense         Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+
+  @@index([expenseId, sortOrder])
 }
 
 model ExpenseItem {
@@ -305,7 +352,18 @@ model Receipt {
   filePath      String
   fileSizeBytes BigInt   @default(0)
   uploadedAt    DateTime @default(now())
-  expense       Expense?
+  // #360: many receipts per expense (itemized bill + signed slip).
+  // expenseId is the owning expense; role is itemized|signed_slip|
+  // other; contentHash (SHA-256 of the file) powers duplicate-slip
+  // detection and idempotency payload identity.
+  expenseId     String?
+  role          String   @default("other")
+  contentHash   String?
+  expense       Expense? @relation("ExpenseReceipts", fields: [expenseId], references: [id], onDelete: Cascade)
+  legacyExpense Expense? @relation("LegacyReceipt")
+
+  @@index([expenseId])
+  @@index([contentHash])
 }
 
 enum SettlementStatus {

@@ -16,6 +16,14 @@ import {
   unsharedGroupNet,
 } from "./settle-ledger";
 import { computeSplit, itemizedSplits } from "./splits";
+import {
+  composeSplit, legacyItemizedBreakdown, normalizeCharges, tipFromPercent,
+  type ChargeInput, type CompositionMode,
+} from "./composition";
+import {
+  attachReceipts, chargeRows, parseReceiptRole, recomposeExpense,
+  removeAllReceipts, settlementsExistFor, splitRows, VersionConflictError,
+} from "./composition-server";
 import { storage } from "./storage";
 import { currencyDecimals, MAX_MINOR_UNITS, maxMinorFor } from "./currency";
 import type { NotificationKind } from "./notification-rules";
@@ -107,6 +115,17 @@ const person = (u: PersonLike) => ({
 const idSchema = z.string().min(1).max(128);
 const amountCentsSchema = z.number().int().positive().max(MAX_MINOR_UNITS);
 const splitModeSchema = z.enum(["equal", "exact", "percentage", "shares"]);
+// #360: composition-aware clients send splitMode (including "items")
+// and/or charges. Legacy clients keep mode + items + splitByItems.
+const compositionModeSchema = z.enum(["items", "equal", "exact", "percentage", "shares"]);
+export const chargeSchema = z.object({
+  kind: z.enum(["tax", "tip", "fee", "discount", "unaccounted"]),
+  label: z.string().max(MAX_DESCRIPTION_LEN).optional(),
+  amountCents: z.number().int().min(-MAX_MINOR_UNITS).max(MAX_MINOR_UNITS),
+  allocation: z.enum(["inherit", "equal", "items", "shares", "selected"]).optional(),
+  selectedUserIds: z.array(idSchema).max(200).optional(),
+  source: z.enum(["ocr", "manual", "slip", "inferred", "legacy"]).optional(),
+});
 
 // One participant entry. `value` carries the mode-specific number:
 // exact cents, an integer percentage, or a share weight. Equal mode
@@ -141,6 +160,10 @@ export const expenseCreateSchema = z.object({
   // and `mode` is ignored, whoever paid.
   items: z.array(itemCreateSchema).max(MAX_ITEMS_PER_CREATE).optional(),
   splitByItems: z.boolean().optional(),
+  // #360 additive composition fields.
+  splitMode: compositionModeSchema.optional(),
+  charges: z.array(chargeSchema).max(40).optional(),
+  shareWeights: z.record(idSchema, z.number().int().min(0).max(1000)).optional(),
   // #347: optional idempotency key (the Idempotency-Key header is the
   // preferred spelling; this body field is accepted too). Reusing a
   // key with the same payload replays the original create.
@@ -157,6 +180,38 @@ export const expensePatchSchema = z.object({
   paidById: idSchema.optional(),
   mode: splitModeSchema.optional(),
   participants: z.array(participantSchema).min(1).max(200).optional(),
+  // #360 additive: sending any of these recomposes the expense
+  // (including itemized ones) instead of the legacy refusal.
+  splitMode: compositionModeSchema.optional(),
+  charges: z.array(chargeSchema).max(40).optional(),
+  items: z.array(itemCreateSchema).max(MAX_ITEMS_PER_CREATE).optional(),
+  shareWeights: z.record(idSchema, z.number().int().min(0).max(1000)).optional(),
+  baseVersion: z.number().int().positive().optional(),
+  idempotencyKey: z.string().min(1).max(128).optional(),
+});
+
+export const addTipSchema = z.object({
+  // Exactly one of tipCents / tipPercent (+ optional basis).
+  tipCents: z.number().int().positive().max(MAX_MINOR_UNITS).optional(),
+  tipPercent: z.number().min(0).max(200).optional(),
+  tipBasis: z.enum(["subtotal", "total"]).optional(),
+  // Required when a tip already exists: deliberately add more tip,
+  // or replace the existing tip with this amount. Without it the
+  // request is refused so a retry/client bug cannot double-tip.
+  tipAction: z.enum(["additional", "replace"]).optional(),
+  baseVersion: z.number().int().positive().optional(),
+  idempotencyKey: z.string().min(1).max(128).optional(),
+});
+
+export const recomposeSchema = z.object({
+  amountCents: amountCentsSchema,
+  splitMode: compositionModeSchema,
+  participants: z.array(participantSchema).min(1).max(200),
+  items: z.array(itemCreateSchema).max(MAX_ITEMS_PER_CREATE).optional(),
+  charges: z.array(chargeSchema).max(40).optional(),
+  shareWeights: z.record(idSchema, z.number().int().min(0).max(1000)).optional(),
+  baseVersion: z.number().int().positive().optional(),
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 export const settlementCreateSchema = z.object({
@@ -317,10 +372,38 @@ export function expenseShape(expense: ExpenseRow) {
     voidedAt: expense.voidedAt?.toISOString() ?? null,
     voidedById: expense.voidedById,
     paidBy: person(expense.paidBy),
+    // #360 additive composition fields. Legacy clients ignore them;
+    // amountCents and participants[].amountOwedCents are unchanged.
+    splitMode: expense.splitMode ?? (expense.items.length > 0 ? "items" : null),
+    splitValues: expense.splitValues ?? null,
+    version: expense.version,
     participants: expense.splits.map((s) => ({
       ...person(s.user),
       amountOwedCents: s.amountOwedInCents,
+      breakdown: {
+        itemsCents: s.itemsInCents,
+        taxCents: s.taxInCents,
+        tipCents: s.tipInCents,
+        feesCents: s.feesInCents,
+        discountsCents: s.discountsInCents,
+        unaccountedCents: s.unaccountedInCents,
+      },
     })),
+    charges: (expense.charges ?? []).map((c) => ({
+      id: c.id,
+      kind: c.kind,
+      label: c.label,
+      amountCents: c.amountInCents,
+      allocation: c.allocation,
+      selectedUserIds: c.selectedUserIds,
+      source: c.source,
+      sortOrder: c.sortOrder,
+    })),
+    composition: {
+      itemsSubtotalCents: expense.items.reduce((a, it) => a + it.amountInCents, 0),
+      chargesTotalCents: (expense.charges ?? []).reduce((a, c) => a + c.amountInCents, 0),
+      totalCents: expense.amountInCents,
+    },
     items: expense.items.map((it) => ({
       id: it.id,
       description: it.description,
@@ -339,8 +422,16 @@ export function expenseShape(expense: ExpenseRow) {
           id: expense.receipt.id,
           fileSizeBytes: Number(expense.receipt.fileSizeBytes),
           uploadedAt: expense.receipt.uploadedAt.toISOString(),
+          role: expense.receipt.role,
         }
       : null,
+    // #360: every attachment (itemized + signed slip) with its role.
+    receipts: (expense.receipts ?? []).map((r) => ({
+      id: r.id,
+      fileSizeBytes: Number(r.fileSizeBytes),
+      uploadedAt: r.uploadedAt.toISOString(),
+      role: r.role,
+    })),
   };
 }
 
@@ -360,6 +451,8 @@ async function expenseDetailById(expenseId: string | undefined) {
         where: { id: expenseId },
         include: {
           receipt: true,
+          receipts: { orderBy: { uploadedAt: "asc" } },
+          charges: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
           items: { include: { assignedTo: true }, orderBy: { id: "asc" } },
           paidBy: true,
           splits: { include: { user: true } },
@@ -386,6 +479,8 @@ export async function getExpense(me: User, expenseId: string) {
     },
     include: {
       receipt: true,
+      receipts: { orderBy: { uploadedAt: "asc" } },
+      charges: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
       // Entry order, matching getMyExpense (#337).
       items: { include: { assignedTo: true }, orderBy: { id: "asc" } },
       paidBy: true,
@@ -420,14 +515,45 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
     };
   });
   if (body.splitByItems && items.length === 0) fail(400, "no_items", "There are no items to split by.");
-  const splits = body.splitByItems
-    ? itemShares(body.amountCents, items, participantIds)
-    : computeShares(body.amountCents, body.mode ?? "equal", participants);
+  // #360: composition-aware create (splitMode and/or charges). Legacy
+  // splitByItems without them keeps the equal-remainder math exactly.
+  const compositionMode: CompositionMode | null =
+    body.splitMode ?? (body.charges && body.charges.length > 0 ? (body.mode ?? "equal") : null);
+  const charges = compositionMode
+    ? normalizeCharges(
+        (body.charges ?? []).map((c) => ({ ...c, amountInCents: c.amountCents })),
+        participantIds,
+      )
+    : [];
+  let composed = null as ReturnType<typeof composeSplit> | null;
+  if (compositionMode) {
+    try {
+      composed = composeSplit({
+        totalInCents: body.amountCents,
+        mode: compositionMode,
+        participantIds,
+        values: Object.fromEntries(participants.map((x) => [x.userId, x.value ?? (compositionMode === "shares" ? 1 : 0)])),
+        shareWeights: body.shareWeights,
+        items,
+        charges,
+      });
+    } catch (e) {
+      fail(400, "expense_invalid", e instanceof Error ? e.message : "Invalid split.");
+    }
+    if (composed!.splits.some((x) => x.amountOwedInCents < 0)) {
+      fail(400, "expense_invalid", "A discount cannot push anyone below zero.");
+    }
+  }
+  const splits = composed
+    ? composed.splits
+    : body.splitByItems
+      ? itemShares(body.amountCents, items, participantIds)
+      : computeShares(body.amountCents, body.mode ?? "equal", participants);
   // #347: replay before scope/block checks — a retry of a create
   // that already landed returns the original even if friendships or
   // memberships moved since. The defaulted date stays out of the
   // payload (body.date as sent), so a retry tomorrow still matches.
-  const mode = body.splitByItems ? "items" : (body.mode ?? "equal");
+  const mode = compositionMode ?? (body.splitByItems ? "items" : (body.mode ?? "equal"));
   const claim = claimFromApi(headerKey, body.idempotencyKey, expenseClaimPayload({
     groupId,
     description,
@@ -448,6 +574,7 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
     })),
     items,
     receiptHash: null,
+    charges: compositionMode ? charges : undefined,
   }));
   const replayIds = await replayFromApi(me.id, "expense", claim);
   if (replayIds) {
@@ -513,8 +640,20 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
           category,
           date,
           notes,
-          splits: { create: splits },
+          splitMode: mode,
+          splitValues:
+            mode === "exact" || mode === "percentage" || mode === "shares"
+              ? Object.fromEntries(participants.map((x) => [x.userId, x.value ?? (mode === "shares" ? 1 : 0)]))
+              : undefined,
+          splits: {
+            create: composed
+              ? splitRows("", composed).map(({ expenseId: _drop, ...row }) => row)
+              : splits,
+          },
           items: { create: items },
+          charges: composed
+            ? { create: chargeRows("", composed).map(({ expenseId: _drop, ...row }) => row) }
+            : undefined,
         },
       });
       if (claim) {
@@ -578,6 +717,98 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
         ? cleanText(() => capString(body.notes, MAX_NOTES_LEN, "notes"))
         : null;
 
+  // #360: composition-aware patch recomposes (items/charges/mode/
+  // participants/amount) with base-version + idempotency guards.
+  // Legacy money patches on itemized expenses keep the refusal below.
+  const compositionPatch =
+    body.splitMode !== undefined || body.charges !== undefined || body.items !== undefined;
+  if (compositionPatch) {
+    if (expense.paidById !== me.id) {
+      fail(403, "payer_only", "Only the payer can change this expense's amount, items, charges, tip, or split. Participants can view the breakdown.");
+    }
+    const participantRows = dedupeParticipants(
+      body.participants ?? expense.splits.map((x) => ({ userId: x.userId })),
+    );
+    const participantIds = participantRows.map((x) => x.userId);
+    const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((x) => x.userId)]);
+    if (expense.groupId) {
+      const members = await prisma.groupMember.findMany({ where: { groupId: expense.groupId, status: "MEMBER" } });
+      if (!members.some((m) => m.userId === me.id)) fail(403, "not_a_group_member", "You are not a member of this group.");
+      for (const m of members) allowed.add(m.userId);
+    } else {
+      const rows = await prisma.friendship.findMany({
+        where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
+        select: { userAId: true, userBId: true },
+      });
+      for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
+    }
+    const paidById = body.paidById ?? expense.paidById;
+    if (!allowed.has(paidById)) fail(400, "participant_out_of_scope", "The payer must be part of this expense.");
+    for (const id of participantIds) {
+      if (!allowed.has(id)) fail(400, "participant_out_of_scope", "Every participant must be part of this expense or eligible to join it.");
+    }
+    const amountCents = body.amountCents ?? expense.amountInCents;
+    const currency = cleanText(() => parseCurrency(body.currency ?? expense.currency));
+    assertAmountWithinCap(amountCents, currency);
+    const mode: CompositionMode = body.splitMode
+      ?? (expense.splitMode as CompositionMode | null)
+      ?? (expense.items.length > 0 ? "items" : "equal");
+    const items = (body.items ?? expense.items.map((it) => ({
+      description: it.description,
+      amountCents: it.amountInCents,
+      assignedToUserIds: it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
+    }))).map((item) => ({
+      description: cleanText(() => requireString(item.description, MAX_DESCRIPTION_LEN, "item description")),
+      amountInCents: item.amountCents,
+      assignedToUserIds: [...new Set(item.assignedToUserIds ?? [])].filter((id) => participantIds.includes(id)),
+    }));
+    const charges = body.charges
+      ? normalizeCharges(body.charges.map((c) => ({ ...c, amountInCents: c.amountCents })), participantIds)
+      : expense.charges.map((c) => ({
+          kind: c.kind as ChargeInput["kind"], label: c.label, amountInCents: c.amountInCents,
+          allocation: c.allocation as ChargeInput["allocation"], selectedUserIds: c.selectedUserIds,
+          source: c.source as ChargeInput["source"],
+        }));
+    const stored = (expense.splitValues ?? null) as Record<string, number> | null;
+    const values = Object.fromEntries(participantRows.map((x) => [
+      x.userId,
+      x.value ?? stored?.[x.userId] ?? (mode === "shares" ? 1 : 0),
+    ]));
+    const claim = claimFromApi(null, body.idempotencyKey, {
+      kind: "expense_edit", expenseId, baseVersion: body.baseVersion ?? null,
+      amountCents, currency, paidById, mode, participantIds, values, items, charges,
+      description, category, notes,
+    });
+    const replayIds = await replayFromApi(me.id, "expense", claim);
+    if (!replayIds) {
+      try {
+        await recomposeExpense(expense, {
+          totalInCents: amountCents, mode, participantIds, values,
+          shareWeights: body.shareWeights, items, charges,
+          baseVersion: body.baseVersion ?? null,
+          metadata: { description, category, date, notes, currency, paidById },
+          activityType: "expense_edited",
+          activityMessage: `Expense "${description}" edited`,
+          claim, actorId: me.id,
+        });
+      } catch (e) {
+        if (e instanceof VersionConflictError) {
+          fail(409, "expense_version_conflict", "This expense changed since you opened it. Reload and try again.");
+        }
+        if (e instanceof Error && /must|required|negative|zero|sum/.test(e.message)) {
+          fail(400, "expense_invalid", e.message);
+        }
+        throw e;
+      }
+      await notify({
+        kind: "expense_changed",
+        to: [...expensePeople(expense), paidById, ...participantIds],
+        actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
+      });
+    }
+    return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+  }
+
   const itemCount = await prisma.expenseItem.count({ where: { expenseId } });
   // Whoever was on it before or is on it now hears about the change.
   const involved = expensePeople(expense);
@@ -587,6 +818,9 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
     body.paidById !== undefined ||
     body.mode !== undefined ||
     body.participants !== undefined;
+  if (touchesMoney && expense.paidById !== me.id) {
+    fail(403, "payer_only", "Only the payer can change this expense's amount, items, charges, tip, or split. Participants can view the breakdown.");
+  }
 
   if (itemCount > 0) {
     // Itemized expense: amounts and splits belong to the itemization.
@@ -638,11 +872,19 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
     await prisma.$transaction([
       prisma.expense.update({
         where: { id: expenseId },
-        data: { description, category, date, notes, amountInCents: amountCents, currency, paidById },
+        data: {
+          description, category, date, notes, amountInCents: amountCents, currency, paidById,
+          splitMode: body.mode ?? "equal",
+          splitValues: Object.fromEntries(participants.map((x) => [x.userId, x.value ?? 0])),
+          version: { increment: 1 },
+        },
       }),
       prisma.expenseSplit.deleteMany({ where: { expenseId } }),
       prisma.expenseSplit.createMany({
-        data: splits.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
+        data: splits.map((s) => ({
+          expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents,
+          unaccountedInCents: s.amountOwedInCents,
+        })),
       }),
     ]);
     involved.push(paidById, ...splits.map((s) => s.userId));
@@ -671,22 +913,8 @@ export async function deleteExpense(me: User, expenseId: string) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
   if (expense.voidedAt) fail(409, "expense_already_voided", "Expense is already deleted.");
-  if (expense.receipt) {
-    await storage.remove(expense.receipt.filePath).catch(() => {});
-    await prisma.receipt.delete({ where: { id: expense.receipt.id } }).catch(() => {});
-    await prisma.user
-      .update({
-        where: { id: expense.paidById },
-        data: { receiptStorageUsedBytes: { decrement: expense.receipt.fileSizeBytes } },
-      })
-      .catch(() => {});
-    await prisma.user
-      .updateMany({
-        where: { id: expense.paidById, receiptStorageUsedBytes: { lt: 0 } },
-        data: { receiptStorageUsedBytes: BigInt(0) },
-      })
-      .catch(() => {});
-  }
+  // #360: every attachment goes, quota credited for all.
+  await removeAllReceipts(expense);
   await prisma.expense.update({
     where: { id: expenseId },
     data: { voidedAt: new Date(), voidedById: me.id, receiptId: null },
@@ -732,6 +960,7 @@ export async function addItem(me: User, expenseId: string, body: z.infer<typeof 
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
   if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
+  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can change receipt items.");
   assertAmountWithinCap(body.amountCents, expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Assignments outside the expense are dropped, never charged.
@@ -763,6 +992,7 @@ export async function deleteItem(me: User, expenseId: string, itemId: string) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
   if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
+  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can change receipt items.");
   const { count } = await prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId } });
   return apiJson({ deleted: count > 0, expense: await expenseDetail(me.id, expenseId) });
 }
@@ -780,27 +1010,60 @@ export async function applyItemization(me: User, expenseId: string) {
     ...expense.splits.map((s) => s.userId).filter((id) => id !== expense.paidById),
   ];
   const items = expense.items.map((it) => ({
+    description: it.description,
     amountInCents: it.amountInCents,
     assignedToUserIds:
       it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
   }));
-  const shares = itemShares(expense.amountInCents, items, participantIds);
-  await prisma.$transaction([
-    prisma.expenseSplit.deleteMany({ where: { expenseId } }),
-    prisma.expenseSplit.createMany({
-      data: shares.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
-    }),
-  ]);
-  await prisma.activity.create({
-    data: {
-      groupId: expense.groupId,
-      userId: me.id,
-      type: "expense_itemized",
-      subjectId: expense.paidById,
-      message: `Itemized split applied to "${expense.description}"`,
-      data: { description: expense.description },
-    },
-  });
+  // #360: charges present -> proportional recompose; legacy -> the
+  // equal remainder materializes as its explicit charge, balances
+  // unchanged cent-for-cent.
+  if (expense.charges.length > 0) {
+    try {
+      await recomposeExpense(expense, {
+      totalInCents: expense.amountInCents, mode: "items", participantIds, items,
+      charges: expense.charges.map((c) => ({
+        kind: c.kind as ChargeInput["kind"], label: c.label, amountInCents: c.amountInCents,
+        allocation: c.allocation as ChargeInput["allocation"], selectedUserIds: c.selectedUserIds,
+        source: c.source as ChargeInput["source"],
+      })),
+      activityType: "expense_itemized",
+      activityMessage: `Itemized split applied to "${expense.description}"`,
+        actorId: me.id,
+      });
+    } catch (error) {
+      if (error instanceof Error && /negative|exceeds/.test(error.message)) {
+        fail(400, "items_exceed_total", "Items total exceeds the expense total.");
+      }
+      throw error;
+    }
+  } else {
+    const legacy = legacyItemizedBreakdown(expense.amountInCents, items, participantIds);
+    if (legacy.splits.some((share) => share.amountOwedInCents < 0)) {
+      fail(400, "items_exceed_total", "Items total exceeds the expense total.");
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.expense.update({
+        where: { id: expenseId },
+        data: { splitMode: "items", version: { increment: 1 } },
+      });
+      await tx.expenseSplit.deleteMany({ where: { expenseId } });
+      await tx.expenseSplit.createMany({ data: splitRows(expenseId, legacy) });
+      if (legacy.charges.length > 0) {
+        await tx.expenseCharge.createMany({ data: chargeRows(expenseId, legacy) });
+      }
+      await tx.activity.create({
+        data: {
+          groupId: expense.groupId,
+          userId: me.id,
+          type: "expense_itemized",
+          subjectId: expense.paidById,
+          message: `Itemized split applied to "${expense.description}"`,
+          data: { description: expense.description },
+        },
+      });
+    });
+  }
   await notify({ kind: "expense_changed", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   return apiJson({ expense: await expenseDetail(me.id, expenseId) });
 }
@@ -1249,61 +1512,41 @@ export async function uploadReceipt(me: User, expenseId: string, request: Reques
     fail(400, "receipt_missing", "Send the receipt as multipart form data in the \"receipt\" field.");
   }
   const data = Buffer.from(await (file as File).arrayBuffer());
+  // #360: optional role (itemized|signed_slip|other). Uploading a
+  // signed slip adds it beside the itemized receipt; replacing one
+  // role never deletes the other. No role = legacy behavior of
+  // replacing the primary photo's role.
+  const roleRaw = form.get("role");
+  const role = roleRaw === null
+    ? parseReceiptRole(expense.receipt?.role ?? "other")
+    : parseReceiptRole(roleRaw);
+  let created;
   try {
-    assertValidUpload((file as File).name, data, (file as File).type);
+    created = await attachReceipts(
+      me, expense,
+      [{ fileName: (file as File).name, data, mimeType: (file as File).type, role }],
+      { replaceRole: role },
+    );
   } catch (e) {
-    fail(400, "receipt_invalid", e instanceof Error ? e.message : "Invalid receipt file.");
-  }
-  try {
-    assertCanUpload(me.receiptStorageUsedBytes, BigInt(data.byteLength), me.receiptStorageQuotaBytes);
-  } catch {
-    fail(413, "receipt_quota_exceeded", "Receipt storage quota exceeded.");
-  }
-
-  let saved: { filePath: string; fileSizeBytes: bigint };
-  try {
-    saved = await storage.save((file as File).name, data);
-  } catch {
+    const message = e instanceof Error ? e.message : "";
+    if (/quota/i.test(message)) fail(413, "receipt_quota_exceeded", "Receipt storage quota exceeded.");
+    if (/only the payer/.test(message)) fail(403, "payer_only", "Only the payer can manage the receipt.");
+    if (/deleted/.test(message)) fail(409, "expense_voided", "Expense is deleted.");
+    // Validation failures from assertValidUpload carry readable text.
+    if (/file|image|pdf|type|size|empty/i.test(message)) fail(400, "receipt_invalid", message);
     return fail(502, "receipt_upload_failed", "Receipt upload failed. The expense was not changed.");
   }
-  let receipt;
-  try {
-    receipt = await prisma.receipt.create({
-      data: { filePath: saved.filePath, fileSizeBytes: saved.fileSizeBytes },
-    });
-    await prisma.expense.update({ where: { id: expenseId }, data: { receiptId: receipt.id } });
-  } catch {
-    await storage.remove(saved.filePath).catch(() => {});
-    return fail(502, "receipt_upload_failed", "Receipt upload failed. The expense was not changed.");
-  }
-  await prisma.user.update({
-    where: { id: me.id },
-    data: { receiptStorageUsedBytes: { increment: saved.fileSizeBytes } },
-  });
-  const old = expense.receipt;
-  if (old) {
-    await storage.remove(old.filePath).catch(() => {});
-    await prisma.receipt.delete({ where: { id: old.id } }).catch(() => {});
-    await prisma.user
-      .update({
-        where: { id: me.id },
-        data: { receiptStorageUsedBytes: { decrement: old.fileSizeBytes } },
-      })
-      .catch(() => {});
-    await prisma.user
-      .updateMany({
-        where: { id: me.id, receiptStorageUsedBytes: { lt: 0 } },
-        data: { receiptStorageUsedBytes: BigInt(0) },
-      })
-      .catch(() => {});
-  }
+  const receipt = created[0] ?? expense.receipts.find((r) => r.role === role) ?? expense.receipt;
   return apiJson(
     {
-      receipt: {
-        id: receipt.id,
-        fileSizeBytes: Number(receipt.fileSizeBytes),
-        uploadedAt: receipt.uploadedAt.toISOString(),
-      },
+      receipt: receipt
+        ? {
+            id: receipt.id,
+            fileSizeBytes: Number(receipt.fileSizeBytes),
+            uploadedAt: receipt.uploadedAt.toISOString(),
+            role: receipt.role,
+          }
+        : null,
       expense: await expenseDetail(me.id, expenseId),
     },
     201,
@@ -1314,10 +1557,11 @@ export async function uploadReceipt(me: User, expenseId: string, request: Reques
  *  stored location is never exposed, bytes stream through here. */
 export async function downloadReceipt(me: User, receiptId: string) {
   const receipt = await prisma.receipt
-    .findUnique({ where: { id: receiptId }, include: { expense: true } })
+    .findUnique({ where: { id: receiptId }, include: { expense: true, legacyExpense: true } })
     .catch(() => null);
-  if (!receipt || !receipt.expense) fail(404, "receipt_not_found", "Receipt not found.");
-  const mine = await getMyExpense(me.id, receipt.expense.id).catch(() => null);
+  const ownerExpenseId = receipt?.expense?.id ?? receipt?.legacyExpense?.id ?? null;
+  if (!receipt || !ownerExpenseId) fail(404, "receipt_not_found", "Receipt not found.");
+  const mine = await getMyExpense(me.id, ownerExpenseId).catch(() => null);
   if (!mine) fail(404, "receipt_not_found", "Receipt not found.");
   const file = await storage.read(receipt.filePath);
   if (!file) fail(404, "receipt_unavailable", "Receipt file is unavailable.");
@@ -1328,5 +1572,272 @@ export async function downloadReceipt(me: User, receiptId: string) {
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
+  });
+}
+
+// --- #360 add tip / recompose ----------------------------------------------
+
+/** Shared basis derivation for add-tip: remembered split values when
+ *  present, owed-amount derivation for legacy expenses. */
+function addTipValues(
+  expense: ExpenseRow,
+  mode: CompositionMode,
+  participantIds: string[],
+  items: { description: string; amountInCents: number; assignedToUserIds: string[] }[],
+  charges: ChargeInput[],
+  newTotalInCents: number,
+): Record<string, number> {
+  const stored = (expense.splitValues ?? null) as Record<string, number> | null;
+  if (stored && participantIds.every((id) => Number.isInteger(stored[id]))) {
+    const values = Object.fromEntries(participantIds.map((id) => [id, stored[id]]));
+    if (mode !== "exact") return values;
+    return Object.fromEntries(
+      composeSplit({ totalInCents: newTotalInCents, mode: "shares", participantIds, values, items, charges })
+        .splits.map((x) => [x.userId, x.amountOwedInCents]),
+    );
+  }
+  if (mode === "shares") {
+    const values = Object.fromEntries(expense.splits.map((x) => [x.userId, Math.max(x.amountOwedInCents, 0)]));
+    return participantIds.every((id) => values[id] === 0)
+      ? Object.fromEntries(participantIds.map((id) => [id, 1]))
+      : values;
+  }
+  if (mode === "percentage") {
+    const owed = expense.splits.map((x) => Math.max(x.amountOwedInCents, 0));
+    const total = owed.reduce((a, v) => a + v, 0) || 1;
+    const pct = owed.map((v) => Math.floor((v * 100) / total));
+    let rest = 100 - pct.reduce((a, v) => a + v, 0);
+    for (let i = 0; rest > 0 && pct.length > 0; i = (i + 1) % pct.length) { pct[i] += 1; rest -= 1; }
+    return Object.fromEntries(participantIds.map((id, i) => [id, pct[i]]));
+  }
+  if (mode === "exact") {
+    const owed = Object.fromEntries(expense.splits.map((x) => [x.userId, Math.max(x.amountOwedInCents, 0)]));
+    return Object.fromEntries(
+      composeSplit({ totalInCents: newTotalInCents, mode: "shares", participantIds, values: owed, items, charges })
+        .splits.map((x) => [x.userId, x.amountOwedInCents]),
+    );
+  }
+  return {};
+}
+
+/** POST /expenses/:id/add-tip — tip after save, settlements or not.
+ *  Returns the expense plus per-person deltas and whether settlements
+ *  already exist in scope, so clients can show the preview warning.
+ *  Payer only. If a tip already exists, tipAction must explicitly
+ *  say "additional" or "replace". Idempotency key + base version:
+ *  a retry cannot double-tip. */
+export async function addTip(me: User, expenseId: string, body: z.infer<typeof addTipSchema>, headerKey?: string | null) {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
+  if (expense.paidById !== me.id) {
+    fail(403, "payer_only", "Only the payer can add or replace tip. Participants can view the breakdown.");
+  }
+  const itemsSubtotal = expense.items.reduce((a, it) => a + it.amountInCents, 0);
+  const tipInCents = body.tipCents
+    ?? (body.tipPercent !== undefined
+      ? tipFromPercent(body.tipBasis === "total" ? expense.amountInCents : (itemsSubtotal || expense.amountInCents), body.tipPercent)
+      : 0);
+  if (!tipInCents || tipInCents <= 0) {
+    fail(400, "invalid_request", "Send tipCents, or tipPercent with an optional tipBasis (subtotal is the default).");
+  }
+  const existingTipCents = expense.charges
+    .filter((c) => c.kind === "tip")
+    .reduce((sum, c) => sum + c.amountInCents, 0);
+  const tipAction = body.tipAction ?? "additional";
+  const deltaInCents = tipAction === "replace" && existingTipCents > 0
+    ? tipInCents - existingTipCents
+    : tipInCents;
+  const newTotalInCents = expense.amountInCents + deltaInCents;
+  if (deltaInCents === 0 || newTotalInCents <= 0) {
+    fail(400, "invalid_request", "That tip would not change the expense. Send a different tip amount.");
+  }
+  assertAmountWithinCap(newTotalInCents, expense.currency);
+  // Replay before the existing-tip guard: a legitimate retry of the
+  // first add-tip now sees the tip it created, and must replay the
+  // original result instead of being refused as a double tip.
+  const claim = claimFromApi(headerKey, body.idempotencyKey, {
+    kind: "expense_add_tip", expenseId, tipInCents, tipAction, baseVersion: body.baseVersion ?? null,
+  });
+  const replayIds = await replayFromApi(me.id, "expense", claim);
+  const settlementsAlreadyExist = await settlementsExistFor(expense);
+  if (replayIds) {
+    return apiJson(
+      {
+        expense: await expenseDetail(me.id, expenseId), deltas: [],
+        settlementsAlreadyExist, existingTipCents, tipAction, replayed: true,
+      },
+      200,
+      { "Idempotency-Replayed": "true" },
+    );
+  }
+  if (existingTipCents > 0 && body.tipAction === undefined) {
+    fail(
+      409,
+      "tip_already_present",
+      `This expense already has a tip of ${existingTipCents} minor units. Send tipAction "additional" to add more tip, or "replace" to replace it. Nothing was changed.`,
+    );
+  }
+  const participantIds = expense.splits.map((x) => x.userId);
+  const mode: CompositionMode = (expense.splitMode as CompositionMode | null)
+    ?? (expense.items.length > 0 ? "items" : "equal");
+  const items = expense.items.map((it) => ({
+    description: it.description,
+    amountInCents: it.amountInCents,
+    assignedToUserIds: it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
+  }));
+  let charges: ChargeInput[] = expense.charges.map((c) => ({
+    kind: c.kind as ChargeInput["kind"], label: c.label, amountInCents: c.amountInCents,
+    allocation: c.allocation as ChargeInput["allocation"], selectedUserIds: c.selectedUserIds,
+    source: c.source as ChargeInput["source"],
+  }));
+  if (charges.length === 0 && items.length > 0) {
+    const remainder = expense.amountInCents - itemsSubtotal;
+    if (remainder !== 0) {
+      charges.push({
+        kind: "unaccounted", label: "Tax, tip and extras", amountInCents: remainder,
+        allocation: "equal", source: "legacy",
+      });
+    }
+  }
+  const firstTip = charges.find((c) => c.kind === "tip");
+  charges = [
+    ...charges.filter((c) => c.kind !== "tip"),
+    {
+      kind: "tip", label: "Tip",
+      amountInCents: tipAction === "replace" ? tipInCents : existingTipCents + tipInCents,
+      allocation: firstTip?.allocation ?? "inherit",
+      selectedUserIds: firstTip?.selectedUserIds,
+      source: "manual",
+    },
+  ];
+  const values = addTipValues(expense, mode, participantIds, items, charges, newTotalInCents);
+  let deltas;
+  try {
+    ({ deltas } = await recomposeExpense(expense, {
+      totalInCents: newTotalInCents, mode, participantIds, values, items, charges,
+      baseVersion: body.baseVersion ?? null,
+      activityType: "expense_tip_added",
+      activityMessage: tipAction === "replace" && existingTipCents > 0
+        ? `Tip replaced on "${expense.description}"`
+        : `Tip added to "${expense.description}"`,
+      claim, actorId: me.id,
+    }));
+  } catch (e) {
+    if (e instanceof VersionConflictError) {
+      fail(409, "expense_version_conflict", "This expense changed since you opened it. Reload and try again.");
+    }
+    if (isUniqueViolation(e) && claim) {
+      await replayRaceFromApi(me.id, "expense", claim, e);
+      return apiJson(
+        {
+          expense: await expenseDetail(me.id, expenseId), deltas: [],
+          settlementsAlreadyExist, existingTipCents, tipAction, replayed: true,
+        },
+        200,
+        { "Idempotency-Replayed": "true" },
+      );
+    }
+    throw e;
+  }
+  await notify({
+    kind: "expense_changed", to: expensePeople(expense),
+    actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
+  });
+  return apiJson({
+    expense: await expenseDetail(me.id, expenseId),
+    deltas: deltas.map((d) => ({
+      userId: d.userId, beforeCents: d.beforeInCents,
+      afterCents: d.afterInCents, deltaCents: d.deltaInCents,
+    })),
+    settlementsAlreadyExist,
+    existingTipCents,
+    tipAction,
+  });
+}
+
+/** POST /expenses/:id/recompose — replace items/charges/mode/total
+ *  in one guarded, idempotent operation. Payer only; participants
+ *  view the breakdown. New participants must already be on the
+ *  expense or eligible to join it (same rule as patch). */
+export async function recompose(me: User, expenseId: string, body: z.infer<typeof recomposeSchema>, headerKey?: string | null) {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
+  if (expense.paidById !== me.id) {
+    fail(403, "payer_only", "Only the payer can change this expense's amount, items, charges, tip, or split. Participants can view the breakdown.");
+  }
+  assertAmountWithinCap(body.amountCents, expense.currency);
+  const participantRows = dedupeParticipants(body.participants);
+  const participantIds = participantRows.map((x) => x.userId);
+  const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((x) => x.userId)]);
+  if (expense.groupId) {
+    const members = await prisma.groupMember.findMany({ where: { groupId: expense.groupId, status: "MEMBER" } });
+    if (!members.some((m) => m.userId === me.id)) fail(403, "not_a_group_member", "You are not a member of this group.");
+    for (const m of members) allowed.add(m.userId);
+  } else {
+    const rows = await prisma.friendship.findMany({
+      where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
+      select: { userAId: true, userBId: true },
+    });
+    for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
+  }
+  for (const id of participantIds) {
+    if (!allowed.has(id)) fail(400, "participant_out_of_scope", "Every participant must be part of this expense or eligible to join it.");
+  }
+  const items = (body.items ?? []).map((item) => ({
+    description: cleanText(() => requireString(item.description, MAX_DESCRIPTION_LEN, "item description")),
+    amountInCents: item.amountCents,
+    assignedToUserIds: [...new Set(item.assignedToUserIds ?? [])].filter((id) => participantIds.includes(id)),
+  }));
+  const charges = normalizeCharges(
+    (body.charges ?? []).map((c) => ({ ...c, amountInCents: c.amountCents })),
+    participantIds,
+  );
+  const values = Object.fromEntries(participantRows.map((x) => [
+    x.userId, x.value ?? (body.splitMode === "shares" ? 1 : 0),
+  ]));
+  const claim = claimFromApi(headerKey, body.idempotencyKey, {
+    kind: "expense_recompose", expenseId, baseVersion: body.baseVersion ?? null,
+    amountCents: body.amountCents, splitMode: body.splitMode, participantIds, values, items, charges,
+  });
+  const replayIds = await replayFromApi(me.id, "expense", claim);
+  if (replayIds) {
+    return apiJson(
+      { expense: await expenseDetail(me.id, expenseId), deltas: [], replayed: true },
+      200,
+      { "Idempotency-Replayed": "true" },
+    );
+  }
+  let deltas;
+  try {
+    ({ deltas } = await recomposeExpense(expense, {
+      totalInCents: body.amountCents, mode: body.splitMode, participantIds, values,
+      shareWeights: body.shareWeights, items, charges,
+      baseVersion: body.baseVersion ?? null,
+      activityType: "expense_edited",
+      activityMessage: `Expense "${expense.description}" edited`,
+      claim, actorId: me.id,
+    }));
+  } catch (e) {
+    if (e instanceof VersionConflictError) {
+      fail(409, "expense_version_conflict", "This expense changed since you opened it. Reload and try again.");
+    }
+    if (e instanceof Error && /must|required|negative|zero|sum/.test(e.message)) {
+      fail(400, "expense_invalid", e.message);
+    }
+    throw e;
+  }
+  await notify({
+    kind: "expense_changed",
+    to: [...expensePeople(expense), ...participantIds],
+    actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
+  });
+  return apiJson({
+    expense: await expenseDetail(me.id, expenseId),
+    deltas: deltas.map((d) => ({
+      userId: d.userId, beforeCents: d.beforeInCents,
+      afterCents: d.afterInCents, deltaCents: d.deltaInCents,
+    })),
   });
 }

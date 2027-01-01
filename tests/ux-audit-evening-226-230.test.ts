@@ -36,10 +36,12 @@ describe("add expense (#226-#230)", () => {
     expect(page).toContain("Choose who this expense is for below.");
   });
   it("#228 zero-item scan collapses Items to a manual-add action", () => {
-    expect(form).toContain("scan && scanItems.length === 0");
+    // #360: manual items are always available and Items is one of the
+    // always-visible modes; there is no item-split toggle to collapse.
+    expect(form).toContain("scanItems.length === 0");
     expect(form).toContain("Add items manually");
-    expect(form).toContain("if (next.length === 0) setUseItemSplit(false)");
-    expect(items).toContain("No items yet — add one above, or save with the split below.");
+    expect(form).not.toContain("setUseItemSplit");
+    expect(items).toContain("No items yet — add them above, scan a receipt, or pick another split mode.");
   });
   it("#229 picker note is a shrink-proof pill, email truncates alone, 44px controls", () => {
     expect(picker).toContain("shrink-0 rounded-full bg-neutral-100 px-2 py-0.5");

@@ -4,18 +4,18 @@ import { clsx } from "clsx";
 import { Avatar } from "./Avatar";
 import { Input, Label } from "./ui/ui";
 import { formatMoney } from "@/lib/format";
-import { itemizedSplits } from "@/lib/splits";
+import { composeSplit, type ChargeInput } from "@/lib/composition";
 import { amountStep, minorPerMajor, minorToInputText } from "@/lib/currency";
 import { tryParseAmountCents } from "@/lib/validate";
 import type { PickerPerson } from "./ParticipantPicker";
 
-/* Scanned line items, individually editable in the expense form.
-   Each item can be assigned to a subset of the selected participants
-   (no one ticked = everyone shares it, matching the receipt page's
-   itemization model). With "Split by these items" on, the items drive
-   the split and the un-itemized remainder (tax/tip) splits equally —
-   the same math the receipt page applies after the fact, now up front
-   where the user can see and fix it before saving. */
+/* Scanned (or manually entered) line items, individually editable in
+   the expense form. Each item can be assigned to a subset of the
+   selected participants (no one ticked = everyone shares it). Items
+   are one split mode among five (#360): they stay attached as
+   evidence in every mode, and in Items mode tax/tip follow what each
+   person ordered. Items over the total are no longer a dead end —
+   the composition section offers the resolutions. */
 
 export interface ScanItemDraft {
   key: string;
@@ -60,8 +60,8 @@ export function ScannedItems({
   participants,
   totalCents,
   currency,
-  useItemSplit,
-  onUseItemSplitChange,
+  charges = [],
+  showPreview = true,
 }: {
   items: ScanItemDraft[];
   onItemsChange: (items: ScanItemDraft[]) => void;
@@ -69,26 +69,28 @@ export function ScannedItems({
   participants: PickerPerson[];
   totalCents: number | null;
   currency: string;
-  useItemSplit: boolean;
-  onUseItemSplitChange: (value: boolean) => void;
+  /** Charge lines, so the preview matches the composed split. */
+  charges?: ChargeInput[];
+  showPreview?: boolean;
 }) {
   const participantIds = participants.map((p) => p.id);
   const valid = validScanItems(items, currency);
   const itemsSum = valid.reduce((sum, item) => sum + scanItemCents(item, currency), 0);
-  const overTotal = totalCents !== null && itemsSum > totalCents;
   const remainder = totalCents !== null ? totalCents - itemsSum : null;
 
-  let preview: { userId: string; amountOwedInCents: number }[] | null = null;
-  if (useItemSplit && totalCents !== null && totalCents > 0 && valid.length > 0 && !overTotal && participantIds.length > 0) {
+  let preview: { userId: string; amountOwedInCents: number; breakdown?: { itemsInCents: number } }[] | null = null;
+  if (showPreview && totalCents !== null && totalCents > 0 && valid.length > 0 && participantIds.length > 0) {
     try {
-      preview = itemizedSplits(
-        totalCents,
-        valid.map((item) => ({
+      preview = composeSplit({
+        totalInCents: totalCents,
+        mode: "items",
+        participantIds,
+        items: valid.map((item) => ({
           amountInCents: scanItemCents(item, currency),
           assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
         })),
-        participantIds,
-      );
+        charges,
+      }).splits;
     } catch {
       preview = null;
     }
@@ -110,19 +112,11 @@ export function ScannedItems({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label>Items from the receipt</Label>
-        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-ink md:min-h-0">
-          <input
-            type="checkbox"
-            checked={useItemSplit}
-            onChange={(e) => onUseItemSplitChange(e.target.checked)}
-            className="h-5 w-5 accent-[#1cc29f]"
-          />
-          Split by these items
-        </label>
+        <Label>Items</Label>
       </div>
       <p className="mb-2 text-xs text-neutral-500">
         Fix anything the scan misread. Tick who had each item — nobody ticked means everyone shares it.
+        Items stay saved whichever split mode you pick.
       </p>
       <div className="space-y-2">
         {items.map((item) => {
@@ -205,25 +199,28 @@ export function ScannedItems({
         </svg>
         Add item
       </button>
-      <p aria-live="polite" className={clsx("mt-1 text-sm", overTotal ? "font-medium text-owe" : "text-neutral-500")}>
+      <p aria-live="polite" className="mt-1 text-sm text-neutral-500">
         {valid.length === 0
-          ? useItemSplit
-            ? "No items yet — add them above, or turn off item splitting."
-            : "No items yet — add one above, or save with the split below."
+          ? "No items yet — add them above, scan a receipt, or pick another split mode."
           : totalCents === null
-            ? `Items add up to ${formatMoney(itemsSum, currency)}. Enter the expense total above to reconcile.`
-            : overTotal
-              ? `Items add up to ${formatMoney(itemsSum, currency)} — more than the ${formatMoney(totalCents, currency)} total. Fix an amount or raise the total.`
+            ? `Items add up to ${formatMoney(itemsSum, currency)}. Enter the final total above to reconcile.`
+            : remainder !== null && remainder < 0
+              ? `Items add up to ${formatMoney(itemsSum, currency)} — ${formatMoney(-remainder, currency)} more than the ${formatMoney(totalCents, currency)} total. The tax/tip section below offers fixes; nothing is blocked.`
               : remainder !== null && remainder > 0
-                ? `Items ${formatMoney(itemsSum, currency)} of ${formatMoney(totalCents, currency)} — the remaining ${formatMoney(remainder, currency)} (tax/tip) splits equally.`
+                ? `Items ${formatMoney(itemsSum, currency)} of ${formatMoney(totalCents, currency)} — tax, tip and fees below explain the rest.`
                 : `Items add up to the full ${formatMoney(totalCents, currency)} total.`}
       </p>
-      {useItemSplit && preview && (
+      {showPreview && preview && (
         <div className="mt-2 divide-y divide-neutral-100 rounded-xl border border-neutral-200 bg-white px-3">
           {preview.map((share) => (
             <div key={share.userId} className="flex min-h-11 items-center gap-3 py-2">
               <Avatar name={nameOf(share.userId)} seed={participants.find((p) => p.id === share.userId)?.email} size="sm" />
-              <span className="min-w-0 flex-1 truncate font-medium text-ink">{nameOf(share.userId)}</span>
+              <span className="min-w-0 flex-1 truncate font-medium text-ink">
+                {nameOf(share.userId)}
+                {share.breakdown && share.breakdown.itemsInCents === 0 && (
+                  <span className="ml-1.5 text-xs font-normal text-neutral-400">No items — $0 tax/tip</span>
+                )}
+              </span>
               <span className="shrink-0 text-sm text-neutral-500">owes</span>
               <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-ink">{formatMoney(share.amountOwedInCents, currency)}</span>
             </div>
@@ -234,8 +231,9 @@ export function ScannedItems({
   );
 }
 
-/** Validation message when item splitting is on but can't produce a
- *  split yet; null when it can (or when item splitting is off). */
+/** Validation message when Items mode can't produce a split yet.
+ *  Items over the total are NOT an error (#360): the composition
+ *  section offers update-total / discount / keep-difference. */
 export function scanItemsError({
   items,
   totalCents,
@@ -248,11 +246,9 @@ export function scanItemsError({
   currency?: string;
 }): string | null {
   const valid = validScanItems(items, currency);
-  if (valid.length === 0) return "Add at least one item, or turn off “Split by these items”.";
+  if (valid.length === 0) return "Add at least one item, or choose another split mode.";
   if (participantCount === 0) return "Choose who is splitting this expense above.";
-  if (totalCents === null) return "Enter the expense total above.";
+  if (totalCents === null) return "Enter the final total above.";
   if (totalCents <= 0) return "Amount must be more than zero.";
-  const sum = valid.reduce((s, item) => s + scanItemCents(item, currency), 0);
-  if (sum > totalCents) return "Items add up to more than the total — fix an amount or raise the total.";
   return null;
 }

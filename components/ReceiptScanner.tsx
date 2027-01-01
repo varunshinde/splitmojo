@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { parseReceiptText, type OcrSuggestion } from "@/lib/ocr-parse";
+import { parseReceiptText, type OcrCharge, type OcrSuggestion } from "@/lib/ocr-parse";
 import { formatMoney } from "@/lib/format";
 import { addOcrItemsForm } from "@/app/actions";
 import { startReceiptOcr } from "@/lib/ocr-client";
@@ -17,7 +17,7 @@ import { scanMinorFromOcr } from "./ScannedItems";
 type ScanState =
   | { phase: "idle" }
   | { phase: "working"; label: string; pct: number }
-  | { phase: "review"; items: OcrSuggestion[]; totalInCents: number | null }
+  | { phase: "review"; items: OcrSuggestion[]; charges: OcrCharge[]; totalInCents: number | null }
   | { phase: "empty" }
   | { phase: "error"; message: string };
 
@@ -41,7 +41,7 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
       if (parsed.items.length === 0) {
         setState({ phase: "empty" });
       } else {
-        setState({ phase: "review", items: parsed.items, totalInCents: parsed.totalInCents });
+        setState({ phase: "review", items: parsed.items, charges: parsed.charges ?? [], totalInCents: parsed.totalInCents });
       }
     } catch {
       setState({ phase: "error", message: "The scan didn't work this time. A straight-on, well-lit photo works best — or add the items manually below." });
@@ -53,6 +53,7 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
     return (
       <form action={addOcrItemsForm} className="mt-3 space-y-2">
         <input type="hidden" name="expenseId" value={expenseId} />
+        <input type="hidden" name="charges" value={JSON.stringify(state.charges.map((c) => ({ ...c, amountInCents: scanMinorFromOcr(c.amountInCents, currency) })))} />
         <div className="text-sm font-medium">Review the scanned items — fix anything the scan misread:</div>
         {state.items.map((item, i) => (
           <div key={i} className="flex items-center gap-2">
@@ -61,9 +62,15 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
             <input name="itemAmount" type="number" step={amountStep(currency)} min="0" defaultValue={minorToInputText(scanMinorFromOcr(item.amountInCents, currency), currency)} className="w-24 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm outline-none focus:border-brand" />
           </div>
         ))}
+        {state.charges.length > 0 && (
+          <p className="text-xs text-neutral-500">
+            Also found: {state.charges.map((c) => `${c.label} ${formatMoney(scanMinorFromOcr(c.amountInCents, currency), currency)}`).join(" · ")}
+            {" "}— saved as bill composition lines, allocated by what each person ordered when you apply the itemization.
+          </p>
+        )}
         <p className="text-xs text-neutral-500">
           Items found: {formatMoney(itemsSum, currency)}
-          {state.totalInCents !== null && <> · the bill&apos;s printed total reads {formatMoney(scanMinorFromOcr(state.totalInCents, currency), currency)} — the difference is usually tax and tip, which the itemization splits equally.</>}
+          {state.totalInCents !== null && <> · the bill&apos;s printed total reads {formatMoney(scanMinorFromOcr(state.totalInCents, currency), currency)}.</>}
         </p>
         <div className="flex gap-2">
           <button type="submit" className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-onbrand hover:bg-brand-dark">Add selected items</button>
@@ -81,7 +88,7 @@ export function ReceiptScanner({ expenseId, receiptId, currency }: { expenseId: 
         disabled={state.phase === "working"}
         className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-onbrand hover:bg-brand-dark disabled:cursor-wait disabled:opacity-60"
       >
-        {state.phase === "working" ? `${state.label}… ${state.pct}%` : "Scan receipt for items"}
+        {state.phase === "working" ? `${state.label}… ${state.pct}%` : "Scan receipt for items and charges"}
       </button>
       <span className="ml-2 text-xs text-neutral-400">Free, on-device OCR — the photo never leaves your browser for scanning.</span>
       {state.phase === "empty" && <p className="mt-2 text-sm text-neutral-500">No line items found in that photo. A straighter, well-lit shot usually works — or add the items manually below.</p>}

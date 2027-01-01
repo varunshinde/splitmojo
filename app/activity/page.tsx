@@ -134,6 +134,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                 <span data-activity-amount-label className="text-[11px] leading-tight text-neutral-400">expense total</span>
                 <div className="-mr-2 flex items-center">
                   {item.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
+                  {item.expense.paidById === me.id && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}#add-tip`}>Add tip</Link>}
                   <EditExpenseLink expenseId={item.expense.id} label={`${item.expense.description}, ${formatMoney(item.expense.amountInCents, item.expense.currency)}`} />
                 </div>
               </div>

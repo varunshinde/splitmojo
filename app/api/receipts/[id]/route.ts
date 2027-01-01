@@ -14,10 +14,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!me) return NextResponse.json({ error: "not signed in" }, { status: 401 });
   const { id } = await params;
   const receipt = await prisma.receipt
-    .findUnique({ where: { id }, include: { expense: true } })
+    .findUnique({ where: { id }, include: { expense: true, legacyExpense: true } })
     .catch(() => null);
-  if (!receipt || !receipt.expense) return NextResponse.json({ error: "not found" }, { status: 404 });
-  const mine = await getMyExpense(me.id, receipt.expense.id).catch(() => null);
+  // #360: any attachment (itemized or signed slip) resolves through
+  // its owning expense; the legacy pointer is the fallback.
+  const ownerExpenseId = receipt?.expense?.id ?? receipt?.legacyExpense?.id ?? null;
+  if (!receipt || !ownerExpenseId) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const mine = await getMyExpense(me.id, ownerExpenseId).catch(() => null);
   if (!mine) return NextResponse.json({ error: "not found" }, { status: 404 });
   const file = await storage.read(receipt.filePath);
   if (!file) return NextResponse.json({ error: "file unavailable" }, { status: 404 });
