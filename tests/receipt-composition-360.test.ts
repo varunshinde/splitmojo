@@ -60,6 +60,7 @@ import {
   proposeSlipMerge, tipFromPercent,
 } from "../lib/composition";
 import { itemizedSplits } from "../lib/splits";
+import { splitPreview } from "../lib/split-preview";
 import { parseReceiptText } from "../lib/ocr-parse";
 
 const DINNER_ITEMS = [
@@ -208,6 +209,28 @@ describe("composition math (#360 design examples)", () => {
     expect(tipFromPercent(8600, 18)).toBe(1548);
   });
 
+  it("Equal preview uses server composition rounding, not total-only rounding", () => {
+    const input = {
+      amountCents: 100, mode: "equal" as const,
+      participantIds: ["a", "b", "c"], values: {}, currency: "USD",
+    };
+    // Total-only Equal gives the extra cent to A. The server allocates
+    // the $0.50 items and $0.50 tax separately, so A and B each get a
+    // rounding cent and C is one cent lower.
+    expect(splitPreview(input).shares.map((x) => x.amountOwedInCents)).toEqual([34, 33, 33]);
+    const composition = {
+      items: [{ amountInCents: 50, assignedToUserIds: [] }],
+      charges: [{ kind: "tax" as const, amountInCents: 50 }],
+      rememberedValues: { exact: {}, percentage: {}, shares: {} },
+    };
+    expect(splitPreview({ ...input, composition }).shares.map((x) => x.amountOwedInCents))
+      .toEqual([34, 34, 32]);
+    expect(composeSplit({
+      totalInCents: 100, mode: "equal", participantIds: input.participantIds,
+      items: composition.items, charges: composition.charges,
+    }).splits.map((x) => x.amountOwedInCents)).toEqual([34, 34, 32]);
+  });
+
   it("legacy itemized breakdown reproduces equal-remainder balances cent-for-cent", () => {
     const items = [
       { amountInCents: 600, assignedToUserIds: ["b"] },
@@ -318,6 +341,42 @@ describe("mode switching preserves state (source)", () => {
       expect(source).toContain("<CompositionSection");
       expect(source).not.toContain("useItemSplit");
       expect(source).not.toContain("Split by these items");
+    }
+  });
+  it("tip UI is payer-gated, explicit on existing tip, and discoverable without a photo", () => {
+    const addTip = read("../components/AddTipCard.tsx");
+    expect(addTip).toContain("already has a");
+    expect(addTip).toContain("Add more tip");
+    expect(addTip).toContain("Replace tip");
+    expect(addTip).toContain("Custom tip amount");
+    expect(addTip).toContain('name="tipAction"');
+
+    const composition = read("../components/BillComposition.tsx");
+    // Custom tip amount renders before any preset is chosen.
+    expect(composition).toContain("tipDraft ?? emptyTipDraft");
+    expect(composition).toContain('fixedLabel: "Custom tip amount"');
+    expect(composition).toContain("already has a");
+    expect(composition).toContain("to tip");
+    expect(composition).toContain("to tax");
+    expect(composition).toContain("Keep difference");
+    expect(composition).toContain("Who pays this?");
+
+    const receipt = read("../app/receipts/[id]/page.tsx");
+    expect(receipt).toContain('id="add-tip"');
+    expect(receipt).toContain("isPayer ? (");
+    expect(receipt).toContain("can add or change tip");
+    expect(receipt).toContain("no receipt photo needed");
+
+    const edit = read("../app/expenses/[id]/edit/page.tsx");
+    expect(edit).toContain("Add tip — no receipt photo needed");
+    expect(edit).toContain("Expense details");
+    expect(edit).toContain("can change the amount, items, charges, tip, or split");
+
+    for (const page of ["../app/activity/page.tsx", "../app/friends/[id]/page.tsx", "../app/groups/[id]/page.tsx"]) {
+      expect(read(page)).toContain("#add-tip");
+    }
+    for (const form of ["../components/AddExpenseForm.tsx", "../components/GroupExpenseForm.tsx", "../components/EditExpenseForm.tsx"]) {
+      expect(read(form)).toContain("composition={{");
     }
   });
   it("migration is additive with legacy backfill", () => {
@@ -555,14 +614,57 @@ run("composition flows (DB)", () => {
 
     // Stale base version with a fresh key is a readable conflict.
     await expect(ledger.addTip(userA, expense.id, {
-      tipCents: 500, baseVersion: expense.version, idempotencyKey: `comp360-${suffix}-tip2`,
+      tipCents: 500, tipAction: "additional",
+      baseVersion: expense.version, idempotencyKey: `comp360-${suffix}-tip2`,
     })).rejects.toMatchObject({ status: 409, code: "expense_version_conflict" });
 
-    // A participant may add tip; a stranger cannot see the expense.
-    const byParticipant = await ledger.addTip(userB, expense.id, { tipCents: 100 });
-    expect((await byParticipant.json()).expense.amountCents).toBe(12100);
+    // A tip already exists: a bare second add-tip is refused and
+    // changes nothing, even for the payer.
+    await expect(ledger.addTip(userA, expense.id, { tipCents: 100 }))
+      .rejects.toMatchObject({ status: 409, code: "tip_already_present" });
+    expect((await prisma.expense.findUnique({ where: { id: expense.id } })).amountInCents).toBe(12000);
+
+    // Participants are view-only for tip; a stranger cannot see it.
+    await expect(ledger.addTip(userB, expense.id, { tipCents: 100, tipAction: "additional" }))
+      .rejects.toMatchObject({ status: 403, code: "payer_only" });
     await expect(ledger.addTip(userC, expense.id, { tipCents: 100 }))
       .rejects.toMatchObject({ status: 404 });
+
+    // The payer may deliberately add more, then deliberately replace.
+    const additional = await ledger.addTip(userA, expense.id, {
+      tipCents: 100, tipAction: "additional",
+    });
+    const additionalBody = await additional.json();
+    expect(additionalBody.expense.amountCents).toBe(12100);
+    expect(additionalBody.expense.charges.find((c: { kind: string }) => c.kind === "tip").amountCents).toBe(2100);
+    const replacedTip = await ledger.addTip(userA, expense.id, {
+      tipCents: 1800, tipAction: "replace",
+    });
+    const replacedBody = await replacedTip.json();
+    expect(replacedBody.expense.amountCents).toBe(11800);
+    expect(replacedBody.expense.charges.filter((c: { kind: string }) => c.kind === "tip"))
+      .toEqual([expect.objectContaining({ amountCents: 1800 })]);
+
+    // Web form mirrors the API: participant refused, payer bare
+    // submit refused, explicit replacement succeeds.
+    await asUser(userB);
+    await expect(actions.addTipForm(form({
+      expenseId: expense.id, tipAmount: "1.00", tipAction: "additional",
+    }))).rejects.toThrow(/expense_payer_only/);
+    await asUser(userA);
+    await expect(actions.addTipForm(form({
+      expenseId: expense.id, tipAmount: "1.00",
+    }))).rejects.toThrow(/tip_already_present/);
+    expect((await prisma.expense.findUnique({ where: { id: expense.id } })).amountInCents).toBe(11800);
+    await expect(actions.addTipForm(form({
+      expenseId: expense.id, tipAmount: "20.00", tipAction: "replace",
+      idempotencyKey: `comp360-${suffix}-web-replace-tip`,
+    }))).rejects.toThrow(/tip_added/);
+    const webReplaced = await prisma.expense.findUnique({
+      where: { id: expense.id }, include: { charges: true },
+    });
+    expect(webReplaced.amountInCents).toBe(12000);
+    expect(webReplaced.charges.find((c: { kind: string }) => c.kind === "tip").amountInCents).toBe(2000);
   }, 30000);
 
   it("edit recompose + two-receipt upload roles + payer-only receipt guard", async () => {
@@ -573,9 +675,10 @@ run("composition flows (DB)", () => {
     });
     const expense = (await created.json()).expense;
 
-    // Participant recomposes to items + tip through the edit form.
-    await asUser(userB);
-    await expect(actions.editExpenseForm(form({
+    // Participants cannot recompose through web edit, API recompose,
+    // API composition patch, legacy money patch, or item creation.
+    // Metadata-only API patch remains available.
+    const editFields = {
       expenseId: expense.id, description: `Comp edit ${suffix}`, category: "General",
       date: "2027-01-01", notes: "", currency: "USD", amount: "66.00",
       paidById: userA.id, participantIds: [userA.id, userB.id],
@@ -587,6 +690,36 @@ run("composition flows (DB)", () => {
       charges: JSON.stringify([
         { kind: "tip", label: "Tip", amountInCents: 600, allocation: "inherit", selectedUserIds: [], source: "manual" },
       ]),
+    };
+    await asUser(userB);
+    await expect(actions.editExpenseForm(form({
+      ...editFields, idempotencyKey: `comp360-${suffix}-edit-participant`,
+    }))).rejects.toThrow(/expense_payer_only/);
+    await expect(ledger.recompose(userB, expense.id, {
+      amountCents: 6600, splitMode: "items",
+      participants: [{ userId: userA.id }, { userId: userB.id }],
+      items: [
+        { description: "Steak", amountCents: 4000, assignedToUserIds: [userA.id] },
+        { description: "Salad", amountCents: 2000, assignedToUserIds: [userB.id] },
+      ],
+      charges: [{ kind: "tip", amountCents: 600 }],
+    })).rejects.toMatchObject({ status: 403, code: "payer_only" });
+    await expect(ledger.patchExpense(userB, expense.id, {
+      splitMode: "equal", charges: [{ kind: "tip", amountCents: 600 }],
+    })).rejects.toMatchObject({ status: 403, code: "payer_only" });
+    await expect(ledger.patchExpense(userB, expense.id, { amountCents: 6600 }))
+      .rejects.toMatchObject({ status: 403, code: "payer_only" });
+    await expect(ledger.addItem(userB, expense.id, {
+      description: "Sneaky", amountCents: 100, assignedToUserIds: [userB.id],
+    })).rejects.toMatchObject({ status: 403, code: "payer_only" });
+    const metadata = await ledger.patchExpense(userB, expense.id, { notes: "Participant note" });
+    expect((await metadata.json()).expense.notes).toBe("Participant note");
+    expect((await prisma.expense.findUnique({ where: { id: expense.id } })).amountInCents).toBe(5000);
+
+    // The payer recomposes to items + tip through the edit form.
+    await asUser(userA);
+    await expect(actions.editExpenseForm(form({
+      ...editFields, notes: "Participant note",
       idempotencyKey: `comp360-${suffix}-edit`,
     }))).rejects.toThrow(/NEXT_REDIRECT \/dashboard/);
     const edited = await prisma.expense.findUnique({

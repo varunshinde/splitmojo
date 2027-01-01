@@ -56,6 +56,9 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
   }
   const settlementsExist = await settlementsExistFor(expense);
   const isPayer = expense.paidById === me.id;
+  const existingTipCents = expense.charges
+    .filter((charge) => charge.kind === "tip")
+    .reduce((sum, charge) => sum + charge.amountInCents, 0);
   return (
     <div className="space-y-4">
       <h1 className="break-words text-2xl font-bold">Receipt — {expense.description}</h1>
@@ -63,7 +66,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       {flashText(sp.error, "error") && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
       <p className="text-sm text-neutral-500">
         {formatMoney(expense.amountInCents, expense.currency)} · paid by {nameOf(expense.paidById)} · {expense.date.toISOString().slice(0, 10)}
-        {!expense.voidedAt && <> · <Link className="font-medium text-brand hover:underline" href={`/expenses/${expense.id}/edit`}>Edit expense</Link></>}
+        {!expense.voidedAt && <> · <Link className="font-medium text-brand hover:underline" href={`/expenses/${expense.id}/edit`}>{isPayer ? "Edit expense" : "View expense"}</Link></>}
       </p>
       {expense.voidedAt && (
         <div className="rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
@@ -125,7 +128,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         {!expense.voidedAt && !isPayer && (
           <p className="mt-2 text-xs text-neutral-400">Only {nameOf(expense.paidById)}, who paid, can manage the receipt file.</p>
         )}
-        {!expense.voidedAt && expense.receipt && (
+        {!expense.voidedAt && isPayer && expense.receipt && (
           <ReceiptScanner expenseId={expense.id} receiptId={expense.receipt.id} currency={expense.currency} />
         )}
       </Card>
@@ -169,19 +172,29 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
               </div>
             ))}
           </div>
-          <p className="mt-2 text-sm">
-            <Link className="font-medium text-brand hover:underline" href={`/expenses/${expense.id}/edit`}>
-              Edit items, charges, mode or total
-            </Link>
-          </p>
+          {isPayer ? (
+            <p className="mt-2 text-sm">
+              <Link className="font-medium text-brand hover:underline" href={`/expenses/${expense.id}/edit`}>
+                Edit items, charges, mode or total
+              </Link>
+            </p>
+          ) : (
+            <p className="mt-2 text-xs text-neutral-400">
+              Only {nameOf(expense.paidById)}, who paid, can change the amount, items, charges, tip, or split.
+            </p>
+          )}
         </Card>
       )}
 
       {!expense.voidedAt && (
-        <Card>
-          <h2 className="mb-1 font-semibold">Add tip</h2>
+        <Card id="add-tip">
+          <h2 className="mb-1 font-semibold">{existingTipCents > 0 ? "Tip" : "Add tip"}</h2>
+          {isPayer ? (
+            <>
           <p className="mb-3 text-sm text-neutral-500">
-            Saved before the tip was known? Add it here — the total and shares update together, with a preview first.
+            {existingTipCents > 0
+              ? "A tip is already included. Add more only if you mean to, or replace it."
+              : "Saved before the tip was known? Add it here — no receipt photo needed. The total and shares update together, with a preview first."}
           </p>
           <AddTipCard
             expenseId={expense.id}
@@ -197,7 +210,18 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
             version={expense.version}
             settlementsExist={settlementsExist}
             meId={me.id}
+            existingTipCents={existingTipCents}
+            charges={chargeInputs}
           />
+            </>
+          ) : (
+            <p className="text-sm text-neutral-500">
+              {existingTipCents > 0
+                ? <>Tip included: <b className="text-ink">{formatMoney(existingTipCents, expense.currency)}</b>. </>
+                : "No tip has been added yet. "}
+              Only {nameOf(expense.paidById)}, who paid, can add or change tip.
+            </p>
+          )}
         </Card>
       )}
 
@@ -228,7 +252,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
                       <span className="block text-xs text-neutral-500">{assignees.length === 0 ? "Shared by everyone" : `Shared by ${assignees.map(nameOf).join(", ")}`}</span>
                     </span>
                     <b>{formatMoney(it.amountInCents, expense.currency)}</b>
-                    {!expense.voidedAt && (
+                    {!expense.voidedAt && isPayer && (
                       <form action={deleteItemForm}>
                         <input type="hidden" name="expenseId" value={id} />
                         <input type="hidden" name="itemId" value={it.id} />
@@ -251,7 +275,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         )}
       </Card>
 
-      {!expense.voidedAt && (
+      {!expense.voidedAt && isPayer && (
         <Card>
           <h2 className="mb-2 font-semibold">Add item</h2>
           <form action={addItemForm} className="space-y-3">

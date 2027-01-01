@@ -1138,8 +1138,10 @@ export async function addGroupExpenseForm(formData: FormData) {
  *  restore and balances can be audited, but the expense disappears
  *  from normal lists/search and stops counting. Receipt FILE is
  *  removed; an activity entry records the deletion for participants. */
-/** Edit an expense. Permission mirrors voiding: the payer or any
- *  participant in its splits. Group expenses used to be completely
+/** Edit an expense. Composition and money changes are payer-only
+ *  (#360 verifier D1: the payer is the creator-equivalent; other
+ *  participants view the breakdown and may fix metadata only).
+ *  Group expenses used to be completely
  *  read-only in the UI (no edit path existed at all); this is the single
  *  edit path for group and friend expenses alike.
  *
@@ -1164,10 +1166,13 @@ export async function editExpenseForm(formData: FormData) {
   const notes = String(formData.get("notes") ?? "").trim() || null;
   // #360: one edit surface for composition and split mode. The new
   // form sends composition=1 with items, charges, mode, base version
-  // and an idempotency key; payer or any participant may edit (the
-  // same permission as the legacy edit), balances change only through
-  // the recompose transaction, and everyone involved is notified.
+  // and an idempotency key. Only the payer may recompose; participants
+  // are view-only for money. Balances change only through the
+  // recompose transaction, and everyone involved is notified.
   if (String(formData.get("composition") ?? "") === "1") {
+    if (expense.paidById !== me.id) {
+      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_payer_only"));
+    }
     const currency = parseCurrencyForm(formData.get("currency"), `/expenses/${expenseId}/edit`);
     const amountInCents = parseAmountForm(formData.get("amount"), currency, `/expenses/${expenseId}/edit`);
     const paidById = String(formData.get("paidById") ?? expense.paidById);
@@ -1300,12 +1305,15 @@ export async function editExpenseForm(formData: FormData) {
       redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_invalid"));
     }
     const oldSplits = new Map(expense.splits.map((s) => [s.userId, s.amountOwedInCents]));
-    changed = changed
-      || amountInCents !== expense.amountInCents
+    const moneyChanged = amountInCents !== expense.amountInCents
       || currency !== expense.currency
       || paidById !== expense.paidById
       || splits.length !== oldSplits.size
       || splits.some((s) => oldSplits.get(s.userId) !== s.amountOwedInCents);
+    if (moneyChanged && expense.paidById !== me.id) {
+      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_payer_only"));
+    }
+    changed = changed || moneyChanged;
     if (changed) {
       await prisma.$transaction([
         prisma.expense.update({
@@ -1378,6 +1386,7 @@ export async function addItemForm(formData: FormData) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense is deleted");
+  if (expense.paidById !== me.id) throw new Error("only the payer can change receipt items");
   const amountInCents = parseExactMinor(formData.get("amount"), expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Itemization v2: an item may be shared by a SUBSET of participants
@@ -1406,6 +1415,7 @@ export async function deleteItemForm(formData: FormData) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense is deleted");
+  if (expense.paidById !== me.id) throw new Error("only the payer can change receipt items");
   await prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId } });
   revalidatePath(`/receipts/${expenseId}`);
   redirect(`/receipts/${expenseId}`);
@@ -1519,6 +1529,7 @@ export async function addOcrItemsForm(formData: FormData) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense is deleted");
+  if (expense.paidById !== me.id) throw new Error("only the payer can change receipt items");
   const descs = formData.getAll("itemDesc").map(String);
   const amounts = formData.getAll("itemAmount").map(String);
   const included = new Set(formData.getAll("includeIdx").map(String));
@@ -1593,13 +1604,18 @@ export async function uploadReceipt(
  *  participants are notified — even when settlements already exist
  *  (the receipt page shows the per-person delta before confirming).
  *  Idempotency key + base version make a retry incapable of
- *  double-tipping. Payer or participant, like editing. */
+ *  double-tipping. Payer only. If a tip already exists, the payer
+ *  must explicitly choose additional tip or replacement; a bare
+ *  submit changes nothing. */
 export async function addTipForm(formData: FormData) {
   const me = await requireUser();
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense is deleted");
+  if (expense.paidById !== me.id) {
+    redirect(flashUrl(`/receipts/${expenseId}`, "error", "expense_payer_only"));
+  }
   const tipInCents = parseExactMinor(formData.get("tipAmount"), expense.currency);
   if (tipInCents <= 0) {
     redirect(flashUrl(`/receipts/${expenseId}`, "error", "amount_invalid"));
@@ -1612,7 +1628,7 @@ export async function addTipForm(formData: FormData) {
     amountInCents: it.amountInCents,
     assignedToUserIds: it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
   }));
-  const charges: ChargeInput[] = expense.charges.map((c) => ({
+  let charges: ChargeInput[] = expense.charges.map((c) => ({
     kind: c.kind as ChargeInput["kind"], label: c.label, amountInCents: c.amountInCents,
     allocation: c.allocation as ChargeInput["allocation"], selectedUserIds: c.selectedUserIds,
     source: c.source as ChargeInput["source"],
@@ -1628,13 +1644,32 @@ export async function addTipForm(formData: FormData) {
       });
     }
   }
-  const existingTip = charges.find((c) => c.kind === "tip");
-  if (existingTip) {
-    existingTip.amountInCents += tipInCents;
-    existingTip.source = "manual";
-  } else {
-    charges.push({ kind: "tip", label: "Tip", amountInCents: tipInCents, allocation: "inherit", source: "manual" });
+  const existingTipCents = charges
+    .filter((c) => c.kind === "tip")
+    .reduce((sum, c) => sum + c.amountInCents, 0);
+  const rawTipAction = String(formData.get("tipAction") ?? "");
+  if (existingTipCents > 0 && rawTipAction !== "additional" && rawTipAction !== "replace") {
+    redirect(flashUrl(`/receipts/${expenseId}`, "error", "tip_already_present"));
   }
+  const tipAction = rawTipAction === "replace" ? "replace" : "additional";
+  const deltaInCents = tipAction === "replace" && existingTipCents > 0
+    ? tipInCents - existingTipCents
+    : tipInCents;
+  const newTotalInCents = expense.amountInCents + deltaInCents;
+  if (deltaInCents === 0 || newTotalInCents <= 0) {
+    redirect(flashUrl(`/receipts/${expenseId}`, "error", "amount_invalid"));
+  }
+  const firstTip = charges.find((c) => c.kind === "tip");
+  charges = [
+    ...charges.filter((c) => c.kind !== "tip"),
+    {
+      kind: "tip", label: "Tip",
+      amountInCents: tipAction === "replace" ? tipInCents : existingTipCents + tipInCents,
+      allocation: firstTip?.allocation ?? "inherit",
+      selectedUserIds: firstTip?.selectedUserIds,
+      source: "manual",
+    },
+  ];
   // Basis inputs: the remembered split values when present. Legacy
   // expenses have none, so derive them from current owed amounts
   // (shares weights = owed, percentages = owed share of 100, exact =
@@ -1649,7 +1684,7 @@ export async function addTipForm(formData: FormData) {
       // exact proportion), pinned so the breakdown stays truthful.
       values = Object.fromEntries(
         composeSplit({
-          totalInCents: expense.amountInCents + tipInCents,
+          totalInCents: newTotalInCents,
           mode: "shares", participantIds, values, items, charges,
         }).splits.map((x) => [x.userId, x.amountOwedInCents]),
       );
@@ -1670,7 +1705,7 @@ export async function addTipForm(formData: FormData) {
     const owed = Object.fromEntries(expense.splits.map((x) => [x.userId, Math.max(x.amountOwedInCents, 0)]));
     values = Object.fromEntries(
       composeSplit({
-        totalInCents: expense.amountInCents + tipInCents,
+        totalInCents: newTotalInCents,
         mode: "shares", participantIds, values: owed, items, charges,
       }).splits.map((x) => [x.userId, x.amountOwedInCents]),
     );
@@ -1678,13 +1713,13 @@ export async function addTipForm(formData: FormData) {
   const baseVersionRaw = parseInt(String(formData.get("baseVersion") ?? ""), 10);
   const baseVersion = Number.isInteger(baseVersionRaw) ? baseVersionRaw : null;
   const claim = claimFromForm(formData, {
-    kind: "expense_add_tip", expenseId, tipInCents, baseVersion,
+    kind: "expense_add_tip", expenseId, tipInCents, tipAction, baseVersion,
   }, `/receipts/${expenseId}`);
   const replay = await replayFromForm(me.id, "expense", claim, `/receipts/${expenseId}`);
   if (!replay) {
     try {
       await recomposeExpense(expense, {
-        totalInCents: expense.amountInCents + tipInCents,
+        totalInCents: newTotalInCents,
         mode,
         participantIds,
         values,
@@ -1692,7 +1727,9 @@ export async function addTipForm(formData: FormData) {
         charges,
         baseVersion,
         activityType: "expense_tip_added",
-        activityMessage: `Tip added to "${expense.description}"`,
+        activityMessage: tipAction === "replace" && existingTipCents > 0
+          ? `Tip replaced on "${expense.description}"`
+          : `Tip added to "${expense.description}"`,
         claim,
         actorId: me.id,
       });

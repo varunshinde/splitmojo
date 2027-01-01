@@ -126,9 +126,13 @@ run("Itemization v2 (DB)", () => {
     expect(item.assignedToUserId).toBe(bob.id);
   }, 30000);
 
-  it("deleteItemForm: a participant can remove an item", async () => {
+  it("deleteItemForm: only the payer can remove an item", async () => {
     const item = await prisma.expenseItem.findFirst({ where: { expenseId, description: "Paloma" } });
     as(tokenB);
+    await expect(actions.deleteItemForm(form({ expenseId, itemId: item.id })))
+      .rejects.toThrow(/only the payer/);
+    expect(await prisma.expenseItem.findUnique({ where: { id: item.id } })).toBeTruthy();
+    as(tokenA);
     await swallow(actions.deleteItemForm(form({ expenseId, itemId: item.id })));
     expect(await prisma.expenseItem.findUnique({ where: { id: item.id } })).toBeNull();
   }, 30000);

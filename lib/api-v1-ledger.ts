@@ -195,6 +195,10 @@ export const addTipSchema = z.object({
   tipCents: z.number().int().positive().max(MAX_MINOR_UNITS).optional(),
   tipPercent: z.number().min(0).max(200).optional(),
   tipBasis: z.enum(["subtotal", "total"]).optional(),
+  // Required when a tip already exists: deliberately add more tip,
+  // or replace the existing tip with this amount. Without it the
+  // request is refused so a retry/client bug cannot double-tip.
+  tipAction: z.enum(["additional", "replace"]).optional(),
   baseVersion: z.number().int().positive().optional(),
   idempotencyKey: z.string().min(1).max(128).optional(),
 });
@@ -719,6 +723,9 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
   const compositionPatch =
     body.splitMode !== undefined || body.charges !== undefined || body.items !== undefined;
   if (compositionPatch) {
+    if (expense.paidById !== me.id) {
+      fail(403, "payer_only", "Only the payer can change this expense's amount, items, charges, tip, or split. Participants can view the breakdown.");
+    }
     const participantRows = dedupeParticipants(
       body.participants ?? expense.splits.map((x) => ({ userId: x.userId })),
     );
@@ -811,6 +818,9 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
     body.paidById !== undefined ||
     body.mode !== undefined ||
     body.participants !== undefined;
+  if (touchesMoney && expense.paidById !== me.id) {
+    fail(403, "payer_only", "Only the payer can change this expense's amount, items, charges, tip, or split. Participants can view the breakdown.");
+  }
 
   if (itemCount > 0) {
     // Itemized expense: amounts and splits belong to the itemization.
@@ -950,6 +960,7 @@ export async function addItem(me: User, expenseId: string, body: z.infer<typeof 
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
   if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
+  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can change receipt items.");
   assertAmountWithinCap(body.amountCents, expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Assignments outside the expense are dropped, never charged.
@@ -981,6 +992,7 @@ export async function deleteItem(me: User, expenseId: string, itemId: string) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
   if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
+  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can change receipt items.");
   const { count } = await prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId } });
   return apiJson({ deleted: count > 0, expense: await expenseDetail(me.id, expenseId) });
 }
@@ -1611,11 +1623,16 @@ function addTipValues(
 /** POST /expenses/:id/add-tip — tip after save, settlements or not.
  *  Returns the expense plus per-person deltas and whether settlements
  *  already exist in scope, so clients can show the preview warning.
- *  Idempotency key + base version: a retry cannot double-tip. */
+ *  Payer only. If a tip already exists, tipAction must explicitly
+ *  say "additional" or "replace". Idempotency key + base version:
+ *  a retry cannot double-tip. */
 export async function addTip(me: User, expenseId: string, body: z.infer<typeof addTipSchema>, headerKey?: string | null) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
   if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
+  if (expense.paidById !== me.id) {
+    fail(403, "payer_only", "Only the payer can add or replace tip. Participants can view the breakdown.");
+  }
   const itemsSubtotal = expense.items.reduce((a, it) => a + it.amountInCents, 0);
   const tipInCents = body.tipCents
     ?? (body.tipPercent !== undefined
@@ -1624,7 +1641,43 @@ export async function addTip(me: User, expenseId: string, body: z.infer<typeof a
   if (!tipInCents || tipInCents <= 0) {
     fail(400, "invalid_request", "Send tipCents, or tipPercent with an optional tipBasis (subtotal is the default).");
   }
-  assertAmountWithinCap(expense.amountInCents + tipInCents, expense.currency);
+  const existingTipCents = expense.charges
+    .filter((c) => c.kind === "tip")
+    .reduce((sum, c) => sum + c.amountInCents, 0);
+  const tipAction = body.tipAction ?? "additional";
+  const deltaInCents = tipAction === "replace" && existingTipCents > 0
+    ? tipInCents - existingTipCents
+    : tipInCents;
+  const newTotalInCents = expense.amountInCents + deltaInCents;
+  if (deltaInCents === 0 || newTotalInCents <= 0) {
+    fail(400, "invalid_request", "That tip would not change the expense. Send a different tip amount.");
+  }
+  assertAmountWithinCap(newTotalInCents, expense.currency);
+  // Replay before the existing-tip guard: a legitimate retry of the
+  // first add-tip now sees the tip it created, and must replay the
+  // original result instead of being refused as a double tip.
+  const claim = claimFromApi(headerKey, body.idempotencyKey, {
+    kind: "expense_add_tip", expenseId, tipInCents, tipAction, baseVersion: body.baseVersion ?? null,
+  });
+  const replayIds = await replayFromApi(me.id, "expense", claim);
+  const settlementsAlreadyExist = await settlementsExistFor(expense);
+  if (replayIds) {
+    return apiJson(
+      {
+        expense: await expenseDetail(me.id, expenseId), deltas: [],
+        settlementsAlreadyExist, existingTipCents, tipAction, replayed: true,
+      },
+      200,
+      { "Idempotency-Replayed": "true" },
+    );
+  }
+  if (existingTipCents > 0 && body.tipAction === undefined) {
+    fail(
+      409,
+      "tip_already_present",
+      `This expense already has a tip of ${existingTipCents} minor units. Send tipAction "additional" to add more tip, or "replace" to replace it. Nothing was changed.`,
+    );
+  }
   const participantIds = expense.splits.map((x) => x.userId);
   const mode: CompositionMode = (expense.splitMode as CompositionMode | null)
     ?? (expense.items.length > 0 ? "items" : "equal");
@@ -1633,7 +1686,7 @@ export async function addTip(me: User, expenseId: string, body: z.infer<typeof a
     amountInCents: it.amountInCents,
     assignedToUserIds: it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
   }));
-  const charges: ChargeInput[] = expense.charges.map((c) => ({
+  let charges: ChargeInput[] = expense.charges.map((c) => ({
     kind: c.kind as ChargeInput["kind"], label: c.label, amountInCents: c.amountInCents,
     allocation: c.allocation as ChargeInput["allocation"], selectedUserIds: c.selectedUserIds,
     source: c.source as ChargeInput["source"],
@@ -1647,34 +1700,27 @@ export async function addTip(me: User, expenseId: string, body: z.infer<typeof a
       });
     }
   }
-  const existingTip = charges.find((c) => c.kind === "tip");
-  if (existingTip) {
-    existingTip.amountInCents += tipInCents;
-    existingTip.source = "manual";
-  } else {
-    charges.push({ kind: "tip", label: "Tip", amountInCents: tipInCents, allocation: "inherit", source: "manual" });
-  }
-  const newTotalInCents = expense.amountInCents + tipInCents;
+  const firstTip = charges.find((c) => c.kind === "tip");
+  charges = [
+    ...charges.filter((c) => c.kind !== "tip"),
+    {
+      kind: "tip", label: "Tip",
+      amountInCents: tipAction === "replace" ? tipInCents : existingTipCents + tipInCents,
+      allocation: firstTip?.allocation ?? "inherit",
+      selectedUserIds: firstTip?.selectedUserIds,
+      source: "manual",
+    },
+  ];
   const values = addTipValues(expense, mode, participantIds, items, charges, newTotalInCents);
-  const claim = claimFromApi(headerKey, body.idempotencyKey, {
-    kind: "expense_add_tip", expenseId, tipInCents, baseVersion: body.baseVersion ?? null,
-  });
-  const replayIds = await replayFromApi(me.id, "expense", claim);
-  const settlementsAlreadyExist = await settlementsExistFor(expense);
-  if (replayIds) {
-    return apiJson(
-      { expense: await expenseDetail(me.id, expenseId), deltas: [], settlementsAlreadyExist, replayed: true },
-      200,
-      { "Idempotency-Replayed": "true" },
-    );
-  }
   let deltas;
   try {
     ({ deltas } = await recomposeExpense(expense, {
       totalInCents: newTotalInCents, mode, participantIds, values, items, charges,
       baseVersion: body.baseVersion ?? null,
       activityType: "expense_tip_added",
-      activityMessage: `Tip added to "${expense.description}"`,
+      activityMessage: tipAction === "replace" && existingTipCents > 0
+        ? `Tip replaced on "${expense.description}"`
+        : `Tip added to "${expense.description}"`,
       claim, actorId: me.id,
     }));
   } catch (e) {
@@ -1684,7 +1730,10 @@ export async function addTip(me: User, expenseId: string, body: z.infer<typeof a
     if (isUniqueViolation(e) && claim) {
       await replayRaceFromApi(me.id, "expense", claim, e);
       return apiJson(
-        { expense: await expenseDetail(me.id, expenseId), deltas: [], settlementsAlreadyExist, replayed: true },
+        {
+          expense: await expenseDetail(me.id, expenseId), deltas: [],
+          settlementsAlreadyExist, existingTipCents, tipAction, replayed: true,
+        },
         200,
         { "Idempotency-Replayed": "true" },
       );
@@ -1702,16 +1751,22 @@ export async function addTip(me: User, expenseId: string, body: z.infer<typeof a
       afterCents: d.afterInCents, deltaCents: d.deltaInCents,
     })),
     settlementsAlreadyExist,
+    existingTipCents,
+    tipAction,
   });
 }
 
 /** POST /expenses/:id/recompose — replace items/charges/mode/total
- *  in one guarded, idempotent operation. Participants must already
- *  be on the expense or eligible to join it (same rule as patch). */
+ *  in one guarded, idempotent operation. Payer only; participants
+ *  view the breakdown. New participants must already be on the
+ *  expense or eligible to join it (same rule as patch). */
 export async function recompose(me: User, expenseId: string, body: z.infer<typeof recomposeSchema>, headerKey?: string | null) {
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
   if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
+  if (expense.paidById !== me.id) {
+    fail(403, "payer_only", "Only the payer can change this expense's amount, items, charges, tip, or split. Participants can view the breakdown.");
+  }
   assertAmountWithinCap(body.amountCents, expense.currency);
   const participantRows = dedupeParticipants(body.participants);
   const participantIds = participantRows.map((x) => x.userId);

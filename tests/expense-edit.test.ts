@@ -3,8 +3,8 @@ import fs from "fs";
 
 // Expense editing (the group page used to render expenses completely
 // read-only — no edit path existed anywhere for them):
-//  - a participant can edit a group expense; splits are recomputed and an
-//    expense_edited activity row is written
+//  - only the payer can change amount/splits; a participant is
+//    view-only for money and the payer edit writes activity
 //  - a non-participant gets "expense not found"
 //  - a voided expense cannot be edited
 //  - an itemized expense edits metadata only — amount/splits are owned by
@@ -109,7 +109,7 @@ run("expense editing (DB, mail mocked)", () => {
     await prisma.$disconnect();
   }, 60000);
 
-  it("group expense: a participant edits amount + description; splits recompute; activity written", async () => {
+  it("group expense: participant cannot change amount; payer edits and splits recompute", async () => {
     const a = await makeUser("ga");
     const b = await makeUser("gb");
     const group = await prisma.group.create({ data: { name: `Edit Group ${suffix}` } });
@@ -126,7 +126,16 @@ run("expense editing (DB, mail mocked)", () => {
     const expense = await prisma.expense.findFirst({ where: { groupId: group.id } });
     expect(expense.amountInCents).toBe(6000);
 
-    await signInAs(b.id); // the OTHER participant edits
+    await signInAs(b.id); // the OTHER participant tries to change money
+    const refused = await redirectOf(actions.editExpenseForm(form({
+      expenseId: expense.id, description: "Dinner + tip", amount: "90.00", currency: "USD",
+      category: "Food", date: "2026-12-01", notes: "", paidById: a.id, mode: "equal",
+      participantIds: [a.id, b.id],
+    })));
+    expect(refused).toContain("expense_payer_only");
+    expect((await prisma.expense.findUnique({ where: { id: expense.id } })).amountInCents).toBe(6000);
+
+    await signInAs(a.id); // payer edits amount + description
     const target = await redirectOf(actions.editExpenseForm(form({
       expenseId: expense.id, description: "Dinner + tip", amount: "90.00", currency: "USD",
       category: "Food", date: "2026-12-01", notes: "", paidById: a.id, mode: "equal",

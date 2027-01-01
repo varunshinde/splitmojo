@@ -130,6 +130,7 @@ export function CompositionSection({
   currency,
   mode,
   participants,
+  existingTipCents = 0,
 }: {
   charges: ChargeDraft[];
   onChargesChange: (charges: ChargeDraft[]) => void;
@@ -141,6 +142,9 @@ export function CompositionSection({
   currency: string;
   mode: CompositionMode;
   participants: PickerPerson[];
+  /** Tip already saved on this expense (edit surface). Changing the
+   *  tip amount replaces it; it is never added a second time. */
+  existingTipCents?: number;
 }) {
   const [tipBasis, setTipBasis] = useState<"subtotal" | "total">("subtotal");
   const [customPercent, setCustomPercent] = useState("");
@@ -165,6 +169,8 @@ export function CompositionSection({
   ) {
     committedTip.current = tipCents;
   }
+
+  const emptyTipDraft = useRef(newChargeDraft("tip", "Tip", 0, currency)).current;
 
   function upsertCharge(kind: ChargeKind, patch: Partial<ChargeDraft>) {
     const existing = charges.find((c) => c.kind === kind);
@@ -201,7 +207,7 @@ export function CompositionSection({
   const allocationSelect = (draft: ChargeDraft) => (
     <details className="mt-1">
       <summary className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-neutral-500 hover:text-ink">
-        Allocation{draft.allocation !== "inherit" ? ` — ${draft.allocation === "selected" ? "only selected people" : draft.allocation}` : ""}
+        Who pays this? {draft.allocation === "inherit" ? "Follow the split" : draft.allocation === "selected" ? "Only selected people" : draft.allocation === "items" ? "By items" : draft.allocation === "shares" ? "By shares" : "Equal"}
       </summary>
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <select
@@ -238,7 +244,7 @@ export function CompositionSection({
     </details>
   );
 
-  const chargeRow = (draft: ChargeDraft, opts: { fixedLabel?: string; id?: string; onAmount?: (text: string) => void } = {}) => (
+  const chargeRow = (draft: ChargeDraft, opts: { fixedLabel?: string; id?: string; onAmount?: (text: string) => void; hideRemove?: boolean } = {}) => (
     <div key={draft.key} className="py-1.5">
       <div className="flex items-center gap-2">
         {opts.fixedLabel ? (
@@ -265,7 +271,7 @@ export function CompositionSection({
           aria-label={`${opts.fixedLabel ?? draft.label} amount`}
           className="w-24 shrink-0 text-right tabular-nums"
         />
-        <button
+        {opts.hideRemove ? <span className="min-w-11 md:min-w-9" /> : <button
           type="button"
           onClick={() => removeDraft(draft)}
           aria-label={`Remove ${opts.fixedLabel ?? draft.label}`}
@@ -274,7 +280,7 @@ export function CompositionSection({
           <svg fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
-        </button>
+        </button>}
       </div>
       {allocationSelect(draft)}
     </div>
@@ -282,7 +288,15 @@ export function CompositionSection({
 
   return (
     <div className="rounded-2xl border border-neutral-200 bg-white p-3">
-      <Label>Tax, tip, fees</Label>
+      <Label>Tax, tip and fees</Label>
+      <p className="mt-0.5 text-xs text-neutral-500">
+        Type what is on the bill. If the parts do not add up to the total, the difference is shown below — never hidden.
+      </p>
+      {existingTipCents > 0 && (
+        <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900" role="alert">
+          This expense already has a {formatMoney(existingTipCents, currency)} tip. Changing the tip amount here replaces it; it will not be added again.
+        </p>
+      )}
       <div className="divide-y divide-neutral-100">
         {itemsSubtotalCents > 0 && (
           <div className="flex items-center justify-between py-1.5 text-sm">
@@ -355,25 +369,25 @@ export function CompositionSection({
               </button>
             </span>
           </div>
-          {tipDraft
-            ? chargeRow(tipDraft, {
-                fixedLabel: "Tip amount",
-                id: "composition-tip",
-                onAmount: (text) => {
-                  const next = tryParseAmountCents(text, currency) ?? 0;
-                  const delta = next - committedTip.current;
-                  committedTip.current = next;
-                  upsertCharge("tip", { amount: text, source: "manual" });
-                  if (delta !== 0) onTotalDelta(delta);
-                },
-              })
-            : (
-              <p className="pt-1 text-xs text-neutral-500">
-                {itemsSubtotalCents > 0
-                  ? "Tip not on this receipt yet — pick a preset, type an amount, or scan the signed slip. Adding tip updates the total for you."
-                  : "Pick a preset or type an amount. Adding tip updates the total for you."}
-              </p>
-            )}
+          {chargeRow(tipDraft ?? emptyTipDraft, {
+            fixedLabel: "Custom tip amount",
+            id: "composition-tip",
+            hideRemove: !tipDraft,
+            onAmount: (text) => {
+              const next = tryParseAmountCents(text, currency) ?? 0;
+              const delta = next - committedTip.current;
+              committedTip.current = next;
+              upsertCharge("tip", { amount: text, source: "manual" });
+              if (delta !== 0) onTotalDelta(delta);
+            },
+          })}
+          {!tipDraft && (
+            <p className="pt-1 text-xs text-neutral-500">
+              {itemsSubtotalCents > 0
+                ? "No tip yet. Type an amount, pick a percent, or scan the signed slip. Adding tip updates the total for you."
+                : "No tip yet. Type an amount or pick a percent. Adding tip updates the total for you."}
+            </p>
+          )}
         </div>
         {unaccounted !== null && unaccounted !== 0 && (
           <div className="flex items-center justify-between py-1.5 text-sm">
@@ -412,8 +426,8 @@ export function CompositionSection({
         <div className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900" aria-live="polite">
           <p>
             {unaccounted < 0
-              ? `Items and charges add up to ${formatMoney(compositionTotal, currency)}, which is ${formatMoney(-unaccounted, currency)} more than the ${formatMoney(totalCents, currency)} total.`
-              : `The total is ${formatMoney(unaccounted, currency)} more than items and charges explain. It will be split by the same basis and labeled unaccounted.`}
+              ? `The parts add up to ${formatMoney(compositionTotal, currency)}, which is ${formatMoney(-unaccounted, currency)} more than the ${formatMoney(totalCents, currency)} total. Choose how to fix it, or keep the difference.`
+              : `${formatMoney(unaccounted, currency)} of the total is not explained yet. Add it to tip or tax, or keep it as an unaccounted difference split the same way.`}
           </p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             <button
@@ -423,6 +437,28 @@ export function CompositionSection({
             >
               Update total to {formatMoney(compositionTotal, currency)}
             </button>
+            {unaccounted > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextTip = tipCents + unaccounted;
+                    committedTip.current = nextTip;
+                    upsertCharge("tip", { amount: minorToInputText(nextTip, currency), source: "manual" });
+                  }}
+                  className="inline-flex min-h-11 items-center rounded-full bg-white px-3 text-sm font-semibold ring-1 ring-amber-300 transition active:scale-95 md:min-h-9"
+                >
+                  Add {formatMoney(unaccounted, currency)} to tip
+                </button>
+                <button
+                  type="button"
+                  onClick={() => upsertCharge("tax", { amount: minorToInputText(taxCents + unaccounted, currency), source: "manual" })}
+                  className="inline-flex min-h-11 items-center rounded-full bg-white px-3 text-sm font-semibold ring-1 ring-amber-300 transition active:scale-95 md:min-h-9"
+                >
+                  Add {formatMoney(unaccounted, currency)} to tax
+                </button>
+              </>
+            )}
             {unaccounted < 0 && (
               <button
                 type="button"

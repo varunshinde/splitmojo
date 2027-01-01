@@ -21,7 +21,7 @@ No ads, no daily limits, no premium paywall on the basics.
 
 - **Groups & friends** — roommates, trips, teams, family. Add friends by email and start splitting with them right away — no waiting for them to accept the request (they can accept whenever, and declining never erases expenses already recorded; a pending friend can share and pay, but is never offered as payer from outside the split). Invite people to groups before they even sign up — their share is waiting when they join. Friend requests reach existing users by email and surface on their dashboard — no push-notification infrastructure, just one query at page load.
 - **Feedback built in** — a Feedback link in the nav: tell us about a bug or an idea in up to 1,000 characters; it lands in the admin inbox.
-- **Every expense is editable** — fix a typo, change the amount, re-split it: any participant can edit in one tap via the pencil button on any expense row (dashboard, activity, group, friend), or from the receipt page. Items, tax, tip, fees, split mode and final total all edit on that one surface, with a live per-person delta preview before saving — including adding a tip after the expense was saved, even once settlements exist (participants are notified; settled amounts are never rewritten).
+- **Every expense is editable by its payer** — fix a typo, change the amount, re-split it in one tap via the pencil button on any expense row (dashboard, activity, group, friend), or from the receipt page. Items, tax, tip, fees, split mode and final total all edit on that one surface, with a live per-person delta preview before saving — including adding a tip after the expense was saved, even once settlements exist (participants are notified; settled amounts are never rewritten). Other participants see the full breakdown read-only and can fix metadata, but cannot change money. Payer rows also carry an **Add tip** link, so a manual expense needs no receipt photo to add tip later; if a tip is already included, the payer must explicitly choose **Add more tip** or **Replace tip**.
 - **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
 - **Splits that fit the bill** — Items, Equal, Exact, Percent, or Shares (weights — a couple counts as 2, rent by nights stayed), always visible in every add/edit form including right after a scan (switching modes preserves items, assignments, charges and each mode's inputs). A bill is a composition — items subtotal + tax + fees − discounts + tip = final total — and tax/tip/fees/discounts follow the chosen split basis by default: proportional to what each person ordered in Items mode, to share weights in Shares, equally in Equal, by percentage in Percent, and in exact proportion in Exact (exact amounts stay authoritative), with a per-charge override (equal / by items / by shares / only selected people) when a charge should not follow the basis. Tip presets (15/18/20/25%, custom percent or amount) default to the pre-tax subtotal and update the final total for you. Available in in 50 currencies (USD, EUR, GBP, INR, JPY, AUD, CAD, AED and 42 more — each with its symbol and correct decimal places: yen/won are whole units, Kuwaiti dinar goes to three places) chosen with a searchable picker (code, name, or symbol). People are chosen with one searchable multi-select picker (dropdown on desktop, bottom sheet on phones) with live per-person share previews.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
@@ -178,9 +178,15 @@ subset of participants; applying it recomposes the splits with tax/tip proportio
 what each person ordered. Expenses saved before composition existed keep their old
 equal-remainder balances exactly — the remainder becomes one explicit legacy charge,
 and proportional allocation applies only to new expenses and explicit re-splits.
-Adding tip later (receipt page or edit surface) recomposes in one audited,
+Adding tip later (Add tip link on payer expense rows, receipt page, or edit
+surface; no photo required) is payer-only and recomposes in one audited,
 idempotent, version-guarded edit with a per-person delta preview and participant
-notification, settlements or not.
+notification, settlements or not. The custom tip amount field is visible before
+any preset is chosen. If a tip already exists, the form is hidden behind an
+explicit add-more-or-replace choice so tip is never counted twice by accident.
+An unexplained difference offers plain choices — add it to tip, add it to tax,
+update the total, add a discount, or keep the difference — and each charge's
+allocation override stays collapsed under “Who pays this?”.
 
 ---
 
@@ -391,13 +397,21 @@ feesCents, discountsCents, unaccountedCents }` summing to
 uploading a signed slip adds it beside the itemized receipt, and
 replacing one role leaves the others untouched (payer only).
 `PATCH /api/v1/expenses/:id` with any of `splitMode`/`charges`/
-`items` recomposes instead of refusing. Two dedicated endpoints:
+`items` recomposes instead of refusing. Amount, items, charges, tip
+and split changes are payer-only (`403 payer_only` for other
+participants, who can still patch metadata and read the breakdown);
+item create/delete are payer-only too. Two dedicated endpoints:
 `POST /api/v1/expenses/:id/add-tip` with `{ "tipCents": 1800 }` or
 `{ "tipPercent": 20, "tipBasis": "subtotal" }` (subtotal is the
 default basis) raises the total by the tip and returns
-`{ expense, deltas[], settlementsAlreadyExist }`;
+`{ expense, deltas[], settlementsAlreadyExist, existingTipCents, tipAction }`.
+If a tip already exists, the payer must send
+`"tipAction": "additional"` to add more tip or `"tipAction": "replace"`
+to replace the existing tip with the sent amount; without it the
+request is `409 tip_already_present` and nothing changes (an
+idempotent retry of the original add-tip still replays).
 `POST /api/v1/expenses/:id/recompose` replaces amount, mode,
-participants, items and charges in one operation and returns
+participants, items and charges in one payer-only operation and returns
 `{ expense, deltas[] }`. Both accept `baseVersion` (the detail's
 `version`; a stale base is `409 expense_version_conflict`) and an
 idempotency key (header or body; a retry replays with

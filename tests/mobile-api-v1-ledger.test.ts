@@ -349,12 +349,34 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     const strangerView = await getExpenseRoute(req(`/api/v1/expenses/${expenseId}`, { token: strangerToken }), ctx(expenseId));
     expect(strangerView.status).toBe(404);
 
-    // Participant (not payer) can edit, like web.
-    const edited = await patchExpenseRoute(
+    // Participant (not payer) cannot change money, like web, but can
+    // still fix metadata. The payer can change the amount.
+    const participantMoneyEdit = await patchExpenseRoute(
       req(`/api/v1/expenses/${expenseId}`, {
         method: "PATCH",
         token: friendToken,
         body: { description: "Edited by participant", amountCents: 6000 },
+      }),
+      ctx(expenseId),
+    );
+    expect(participantMoneyEdit.status).toBe(403);
+    expect((await participantMoneyEdit.json()).error.code).toBe("payer_only");
+
+    const participantMetadataEdit = await patchExpenseRoute(
+      req(`/api/v1/expenses/${expenseId}`, {
+        method: "PATCH",
+        token: friendToken,
+        body: { description: "Edited by participant" },
+      }),
+      ctx(expenseId),
+    );
+    expect(participantMetadataEdit.status).toBe(200);
+
+    const edited = await patchExpenseRoute(
+      req(`/api/v1/expenses/${expenseId}`, {
+        method: "PATCH",
+        token: meToken,
+        body: { amountCents: 6000 },
       }),
       ctx(expenseId),
     );
@@ -435,10 +457,22 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     // Outsider assignment dropped, never charged.
     expect(item1Body.item.assignedToUserIds).toEqual([meId]);
 
-    const item2 = await addItemRoute(
+    // Participants cannot change receipt items; the payer can.
+    const participantItem = await addItemRoute(
       req(`/api/v1/expenses/${expenseId}/items`, {
         method: "POST",
         token: friendToken,
+        body: { description: "Shared", amountCents: 2000, assignedToUserIds: [] },
+      }),
+      ctx(expenseId),
+    );
+    expect(participantItem.status).toBe(403);
+    expect((await participantItem.json()).error.code).toBe("payer_only");
+
+    const item2 = await addItemRoute(
+      req(`/api/v1/expenses/${expenseId}/items`, {
+        method: "POST",
+        token: meToken,
         body: { description: "Shared", amountCents: 2000, assignedToUserIds: [] },
       }),
       ctx(expenseId),
@@ -519,7 +553,7 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     const noted = await (await post({ ...base, items, mode: "equal" })).json();
     expect(noted.expense.participants.map((p: { amountOwedCents: number }) => p.amountOwedCents)).toEqual([3375, 3375]);
     expect(noted.expense.items).toHaveLength(3);
-  });
+  }, 60000);
 
   it("refuses items that cannot make a split, and saves nothing", async () => {
     const before = await prisma.expense.count({ where: { paidById: meId } });

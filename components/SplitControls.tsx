@@ -5,7 +5,9 @@ import { Avatar } from "./Avatar";
 import { Input, Label } from "./ui/ui";
 import { formatMoney } from "@/lib/format";
 import { amountStep, minorToInputText } from "@/lib/currency";
-import { splitPreview, type SplitMode } from "@/lib/split-preview";
+import {
+  splitPreview, type CompositionPreviewInput, type SplitMode,
+} from "@/lib/split-preview";
 import type { PickerPerson } from "./ParticipantPicker";
 
 export type { SplitMode };
@@ -63,6 +65,7 @@ export function SplitParticipantRows({
   onValuesChange,
   payerId,
   meId,
+  composition,
 }: {
   people: PickerPerson[];
   selectedIds: string[];
@@ -73,8 +76,11 @@ export function SplitParticipantRows({
   onValuesChange: (values: Record<string, string>) => void;
   payerId?: string;
   meId?: string;
+  composition?: CompositionPreviewInput;
 }) {
-  const preview = splitPreview({ amountCents, mode, participantIds: selectedIds, values, currency });
+  const preview = splitPreview({
+    amountCents, mode, participantIds: selectedIds, values, currency, composition,
+  });
   const shareById = new Map(preview.shares.map((share) => [share.userId, share.amountOwedInCents]));
   const selectedPeople = people.filter((person) => selectedIds.includes(person.id));
 

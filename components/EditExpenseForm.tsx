@@ -349,6 +349,7 @@ export function EditExpenseForm({
         currency={currency || expense.currency}
         mode={mode}
         participants={pickerPeople.filter((person) => participantIds.includes(person.id))}
+        existingTipCents={initialCharges.filter((c) => c.kind === "tip").reduce((sum, c) => sum + c.amountInCents, 0)}
       />
       {mode !== "items" && (
         <SplitParticipantRows
@@ -361,6 +362,14 @@ export function EditExpenseForm({
           onValuesChange={setValues}
           payerId={paidById}
           meId={meId}
+          composition={{
+            items: validScanItems(scanItems, currency).map((item) => ({
+              amountInCents: scanItemCents(item, currency),
+              assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
+            })),
+            charges: validChargeDrafts(charges, currency),
+            rememberedValues: rememberedValues(),
+          }}
         />
       )}
       {deltas.length > 0 && (

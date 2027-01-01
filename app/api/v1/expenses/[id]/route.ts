@@ -14,7 +14,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   return withBearer(request, (me) => getExpense(me, id));
 }
 
-/** PATCH /api/v1/expenses/:id — payer/participant edit, web rules. */
+/** PATCH /api/v1/expenses/:id — metadata for participants;
+ *  amount/items/charges/tip/split changes are payer-only. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   return withBearer(request, async (me) =>

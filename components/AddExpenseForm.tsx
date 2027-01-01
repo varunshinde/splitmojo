@@ -560,6 +560,14 @@ export function AddExpenseForm({
         onValuesChange={setValues}
         payerId={effectivePayer}
         meId={me.id}
+        composition={{
+          items: validScanItems(scanItems, currency).map((item) => ({
+            amountInCents: scanItemCents(item, currency),
+            assignedToUserIds: item.assignedIds.filter((id) => participantIds.includes(id)),
+          })),
+          charges: validChargeDrafts(charges, currency),
+          rememberedValues: rememberedValues(),
+        }}
       />
       )}
 
