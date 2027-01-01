@@ -6,7 +6,9 @@ import { CategorySelect } from "./CategorySelect";
 import { CurrencySelect } from "./CurrencySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
 import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
-import { Button, Input, Label, selectClass } from "./ui/ui";
+import { Input, Label, selectClass } from "./ui/ui";
+import { SubmitButton } from "./SubmitButton";
+import { IdempotencyKeyField } from "./IdempotencyKeyField";
 import { SplitCoinPreview } from "./SplitCoinPreview";
 import { splitPreview } from "@/lib/split-preview";
 import { amountStep, minorToInputText } from "@/lib/currency";
@@ -75,6 +77,7 @@ export function GroupExpenseForm({
   return (
     <form action={addGroupExpenseForm} className="space-y-4">
       <input type="hidden" name="groupId" value={groupId} />
+      <IdempotencyKeyField />
       <div>
         <Label htmlFor="group-expense-description">Description</Label>
         <Input id="group-expense-description" name="description" required maxLength={200} placeholder="Dinner, hotel, taxi…" value={description} onChange={(event) => setDescription(event.target.value)} aria-invalid={descriptionMissing && !amountMissing || undefined} aria-describedby={missingHint ? "group-save-hint" : undefined} />
@@ -156,9 +159,9 @@ export function GroupExpenseForm({
         meId={meId}
       />
       <div>
-        <Button type="submit" disabled={!!validationError || !!missingHint} className="min-h-12 w-full sm:w-auto md:min-h-11">
+        <SubmitButton pendingLabel="Saving…" disabled={!!validationError || !!missingHint} className="min-h-12 w-full sm:w-auto md:min-h-11">
           Add expense
-        </Button>
+        </SubmitButton>
         {missingHint && <p id="group-save-hint" aria-live="polite" className="pt-1.5 text-xs font-medium text-neutral-500">{missingHint}</p>}
       </div>
     </form>

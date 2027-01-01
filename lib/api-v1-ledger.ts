@@ -22,6 +22,11 @@ import type { NotificationKind } from "./notification-rules";
 import { expensePeople, notify } from "./notifications";
 import { expenseCrossesBlock, isBlockedPair } from "./blocks";
 import {
+  expenseClaimPayload, findIdempotencyReplay, idempotencyClaim, IdempotencyConflictError,
+  IdempotencyKeyInvalidError, isUniqueViolation, replayAfterRace, settlementClaimPayload,
+  type IdempotencyClaim, type IdempotencyKind,
+} from "./idempotency";
+import {
   assertValidUpload,
   capString,
   MAX_CATEGORY_LEN,
@@ -136,6 +141,10 @@ export const expenseCreateSchema = z.object({
   // and `mode` is ignored, whoever paid.
   items: z.array(itemCreateSchema).max(MAX_ITEMS_PER_CREATE).optional(),
   splitByItems: z.boolean().optional(),
+  // #347: optional idempotency key (the Idempotency-Key header is the
+  // preferred spelling; this body field is accepted too). Reusing a
+  // key with the same payload replays the original create.
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 export const expensePatchSchema = z.object({
@@ -161,6 +170,8 @@ export const settlementCreateSchema = z.object({
   scope: z.literal("everything").optional(),
   // #126: the currency actually paid in. The server supplies the rate.
   paidCurrency: z.string().min(3).max(3).optional(),
+  // #347: see expenseCreateSchema.
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 type ExpenseCreateBody = z.infer<typeof expenseCreateSchema>;
@@ -190,6 +201,68 @@ function dedupeParticipants(participants: { userId: string; value?: number }[]) 
     seen.add(p.userId);
     return true;
   });
+}
+
+/** Idempotency claim for an API create (#347). The key may arrive as
+ *  the Idempotency-Key header (preferred) or the body's
+ *  idempotencyKey field; both present and different is a client bug
+ *  and refused, because guessing which one the client will retry
+ *  with would re-open the duplicate hole. No key = null = the
+ *  previous behavior, so older clients are unaffected. */
+function claimFromApi(
+  headerKey: string | null | undefined,
+  bodyKey: string | undefined,
+  payload: unknown,
+): IdempotencyClaim | null {
+  const header = headerKey?.trim() || null;
+  const body = bodyKey?.trim() || null;
+  if (header && body && header !== body) {
+    fail(400, "invalid_request", "Idempotency-Key header and idempotencyKey field differ — send only one.");
+  }
+  try {
+    return idempotencyClaim(header ?? body, payload);
+  } catch (e) {
+    if (e instanceof IdempotencyKeyInvalidError) fail(400, "invalid_request", e.message);
+    throw e;
+  }
+}
+
+/** The already-created resource ids for this claim, or null. Same key
+ *  with a different payload is a 409 the client can surface. */
+async function replayFromApi(
+  meId: string,
+  kind: IdempotencyKind,
+  claim: IdempotencyClaim | null,
+): Promise<string[] | null> {
+  if (!claim) return null;
+  try {
+    const record = await findIdempotencyReplay(meId, kind, claim);
+    return record ? record.resourceIds : null;
+  } catch (e) {
+    if (e instanceof IdempotencyConflictError) {
+      fail(409, "idempotency_conflict", "This idempotency key was already used with a different payload. Nothing new was recorded.");
+    }
+    throw e;
+  }
+}
+
+/** After losing the unique-constraint race to a concurrent duplicate,
+ *  resolve to the winner's ids (or the same 409 on payload mismatch). */
+async function replayRaceFromApi(
+  meId: string,
+  kind: IdempotencyKind,
+  claim: IdempotencyClaim,
+  originalError: unknown,
+): Promise<string[]> {
+  try {
+    const record = await replayAfterRace(meId, kind, claim, originalError);
+    return record.resourceIds;
+  } catch (e) {
+    if (e instanceof IdempotencyConflictError) {
+      fail(409, "idempotency_conflict", "This idempotency key was already used with a different payload. Nothing new was recorded.");
+    }
+    throw e;
+  }
 }
 
 function computeShares(
@@ -276,6 +349,29 @@ async function expenseDetail(meId: string, expenseId: string) {
   return expenseShape(expense as ExpenseRow);
 }
 
+/** Detail by id alone, for idempotent replays (#347): the id comes
+ *  from the caller's own idempotency record, so it is theirs by
+ *  construction — including the case where they recorded an expense
+ *  they neither paid for nor share, which expenseDetail cannot see. */
+async function expenseDetailById(expenseId: string | undefined) {
+  const expense = expenseId
+    ? await prisma.expense.findUnique({
+        where: { id: expenseId },
+        include: {
+          receipt: true,
+          items: { include: { assignedTo: true }, orderBy: { id: "asc" } },
+          paidBy: true,
+          splits: { include: { user: true } },
+          group: { include: { members: { include: { user: true } } } },
+        },
+      })
+    : null;
+  if (!expense) {
+    fail(409, "idempotency_conflict", "This idempotency key was already used and its expense no longer exists. Nothing new was recorded.");
+  }
+  return expenseShape(expense as unknown as ExpenseRow);
+}
+
 /** Detail visibility: payer/participant, or a current member of the
  *  expense's group (the group ledger shows it to members on web).
  *  Mutations below stay payer/participant-only, exactly like web. */
@@ -300,7 +396,7 @@ export async function getExpense(me: User, expenseId: string) {
   return apiJson({ expense: expenseShape(expense as ExpenseRow) });
 }
 
-async function createExpense(me: User, groupId: string | null, body: ExpenseCreateBody) {
+async function createExpense(me: User, groupId: string | null, body: ExpenseCreateBody, headerKey?: string | null) {
   const description = cleanText(() => requireString(body.description, MAX_DESCRIPTION_LEN, "description"));
   const category = cleanText(() => capString(body.category || "General", MAX_CATEGORY_LEN, "category")) || "General";
   const currency = cleanText(() => parseCurrency(body.currency ?? me.defaultCurrency));
@@ -309,6 +405,57 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
   const date = cleanText(() => parseDate(body.date ?? ""));
   const paidById = body.paidById ?? me.id;
   const participants = dedupeParticipants(body.participants);
+
+  const participantIds = participants.map((p) => p.userId);
+  const items = (body.items ?? []).map((item) => {
+    assertAmountWithinCap(item.amountCents, currency);
+    // Assignments outside the split are dropped, never charged.
+    const assignedToUserIds = [...new Set(item.assignedToUserIds ?? [])].filter((id) => participantIds.includes(id));
+    return {
+      description: cleanText(() => requireString(item.description, MAX_DESCRIPTION_LEN, "item description")),
+      amountInCents: item.amountCents,
+      assignedToUserIds,
+      assignedToUserId: assignedToUserIds.length === 1 ? assignedToUserIds[0] : null,
+    };
+  });
+  if (body.splitByItems && items.length === 0) fail(400, "no_items", "There are no items to split by.");
+  const splits = body.splitByItems
+    ? itemShares(body.amountCents, items, participantIds)
+    : computeShares(body.amountCents, body.mode ?? "equal", participants);
+  // #347: replay before scope/block checks — a retry of a create
+  // that already landed returns the original even if friendships or
+  // memberships moved since. The defaulted date stays out of the
+  // payload (body.date as sent), so a retry tomorrow still matches.
+  const mode = body.splitByItems ? "items" : (body.mode ?? "equal");
+  const claim = claimFromApi(headerKey, body.idempotencyKey, expenseClaimPayload({
+    groupId,
+    description,
+    amountInCents: body.amountCents,
+    currency,
+    paidById,
+    category,
+    date: body.date?.trim() || null,
+    notes,
+    mode,
+    participants: participants.map((participant) => ({
+      userId: participant.userId,
+      value: mode === "equal" || mode === "items"
+        ? null
+        : mode === "shares"
+          ? (participant.value ?? 1)
+          : (participant.value ?? 0),
+    })),
+    items,
+    receiptHash: null,
+  }));
+  const replayIds = await replayFromApi(me.id, "expense", claim);
+  if (replayIds) {
+    return apiJson(
+      { expense: await expenseDetailById(replayIds[0]) },
+      200,
+      { "Idempotency-Replayed": "true" },
+    );
+  }
 
   let allowedIds: Set<string>;
   if (groupId) {
@@ -349,53 +496,65 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
     }
   }
 
-  const participantIds = participants.map((p) => p.userId);
-  const items = (body.items ?? []).map((item) => {
-    assertAmountWithinCap(item.amountCents, currency);
-    // Assignments outside the split are dropped, never charged.
-    const assignedToUserIds = [...new Set(item.assignedToUserIds ?? [])].filter((id) => participantIds.includes(id));
-    return {
-      description: cleanText(() => requireString(item.description, MAX_DESCRIPTION_LEN, "item description")),
-      amountInCents: item.amountCents,
-      assignedToUserIds,
-      assignedToUserId: assignedToUserIds.length === 1 ? assignedToUserIds[0] : null,
-    };
-  });
-  if (body.splitByItems && items.length === 0) fail(400, "no_items", "There are no items to split by.");
-  const splits = body.splitByItems
-    ? itemShares(body.amountCents, items, participantIds)
-    : computeShares(body.amountCents, body.mode ?? "equal", participants);
-  const expense = await prisma.expense.create({
-    data: {
-      groupId,
-      description: description.trim(),
-      amountInCents: body.amountCents,
-      currency,
-      paidById,
-      category,
-      date,
-      notes,
-      splits: { create: splits },
-      items: { create: items },
-    },
-  });
-  await prisma.activity.create({
-    data: {
-      groupId,
-      userId: me.id,
-      type: "expense_added",
-      subjectId: paidById,
-      message: `Expense "${expense.description}" added`,
-      data: { description: expense.description },
-    },
-  });
+  // One transaction: expense + splits + items + activity + the
+  // idempotency record. A concurrent duplicate loses on the record's
+  // unique constraint and rolls back whole (#347).
+  let expense;
+  try {
+    expense = await prisma.$transaction(async (tx) => {
+      const created = await tx.expense.create({
+        data: {
+          groupId,
+          description: description.trim(),
+          amountInCents: body.amountCents,
+          currency,
+          paidById,
+          category,
+          date,
+          notes,
+          splits: { create: splits },
+          items: { create: items },
+        },
+      });
+      if (claim) {
+        await tx.idempotencyRecord.create({
+          data: {
+            userId: me.id, kind: "expense", key: claim.key,
+            payloadHash: claim.hash, resourceIds: [created.id],
+          },
+        });
+      }
+      await tx.activity.create({
+        data: {
+          groupId,
+          userId: me.id,
+          type: "expense_added",
+          subjectId: paidById,
+          message: `Expense "${created.description}" added`,
+          data: { description: created.description },
+        },
+      });
+      return created;
+    });
+  } catch (e) {
+    if (claim && isUniqueViolation(e)) {
+      const winnerIds = await replayRaceFromApi(me.id, "expense", claim, e);
+      return apiJson(
+        { expense: await expenseDetailById(winnerIds[0]) },
+        200,
+        { "Idempotency-Replayed": "true" },
+      );
+    }
+    throw e;
+  }
   await notify({ kind: "expense_added", to: expensePeople({ paidById, splits }), actorId: me.id, groupId, subjectId: expense.id });
   return apiJson({ expense: await expenseDetail(me.id, expense.id) }, 201);
 }
 
-export const createFriendExpense = (me: User, body: ExpenseCreateBody) => createExpense(me, null, body);
-export const createGroupExpense = (me: User, groupId: string, body: ExpenseCreateBody) =>
-  createExpense(me, groupId, body);
+export const createFriendExpense = (me: User, body: ExpenseCreateBody, headerKey?: string | null) =>
+  createExpense(me, null, body, headerKey);
+export const createGroupExpense = (me: User, groupId: string, body: ExpenseCreateBody, headerKey?: string | null) =>
+  createExpense(me, groupId, body, headerKey);
 
 export async function patchExpense(me: User, expenseId: string, body: ExpensePatchBody) {
   const expense = await getMyExpense(me.id, expenseId);
@@ -725,7 +884,7 @@ async function everythingAllocation(meId: string, otherId: string, currency: str
   return allocateScopes(rows, { amountCents, youPay, originKey: "outside" });
 }
 
-export async function createSettlement(me: User, body: z.infer<typeof settlementCreateSchema>) {
+export async function createSettlement(me: User, body: z.infer<typeof settlementCreateSchema>, headerKey?: string | null) {
   const { fromUserId, toUserId } = body;
   const everything = body.scope === "everything";
   const groupId = everything ? null : (body.groupId ?? null);
@@ -734,6 +893,29 @@ export async function createSettlement(me: User, body: z.infer<typeof settlement
   if (fromUserId === toUserId) fail(400, "settlement_invalid", "You cannot settle with yourself.");
   if (fromUserId !== me.id && toUserId !== me.id) {
     fail(403, "not_a_party", "You are not a party to this settlement.");
+  }
+  // #347: replay before block/allocation/cap checks — a retry of a
+  // create that already landed returns the original legs even if
+  // balances (and therefore a fresh allocation) have since moved.
+  const paidCurrencyRaw = body.paidCurrency?.trim().toUpperCase() || null;
+  const claim = claimFromApi(headerKey, body.idempotencyKey, settlementClaimPayload({
+    fromUserId,
+    toUserId,
+    amountInCents: body.amountCents,
+    currency,
+    groupId,
+    scope: everything ? "everything" : null,
+    originScope: everything ? "outside" : null,
+    paidCurrency: paidCurrencyRaw && paidCurrencyRaw !== currency ? paidCurrencyRaw : null,
+  }));
+  const replayIds = await replayFromApi(me.id, "settlement", claim);
+  if (replayIds) {
+    const settlements = await Promise.all(replayIds.map((id) => settlementDetail(me.id, id)));
+    return apiJson(
+      { settlement: settlements[0], settlements },
+      200,
+      { "Idempotency-Replayed": "true" },
+    );
   }
   // #331: no new settlement claim directly across a block, group or not.
   if (await isBlockedPair(fromUserId, toUserId)) {
@@ -772,44 +954,72 @@ export async function createSettlement(me: User, body: z.infer<typeof settlement
   }
   const paid = await requestedPayIn(me, body.paidCurrency, currency, legs.map((leg) => leg.amountCents));
   // Starts pending: balances move only when the other party confirms.
-  // One row per balance it settles, saved together.
-  const saved = await prisma.$transaction(
-    legs.map((leg, i) =>
-      prisma.settlement.create({
-        data: {
-          fromUserId,
-          toUserId,
-          amountInCents: leg.amountCents,
-          groupId: leg.groupId,
-          currency,
-          status: "PENDING",
-          recordedById: me.id,
-          ...paidColumns(paid, i),
-        },
-      }),
-    ),
-  );
-  await prisma.activity.createMany({
-    data: legs.map((leg) => ({
-      groupId: leg.groupId,
-      userId: me.id,
-      type: "settlement",
-      subjectId: toUserId,
-      message: "A settlement was recorded (pending confirmation)",
-      data: { fromUserId, verb: "recorded" },
-    })),
-  });
-  // Several legs still go out as a single notification.
+  // One row per balance it settles, saved together with their
+  // activity lines and the idempotency record in one transaction —
+  // a concurrent duplicate loses on the record's unique constraint
+  // and rolls back whole (#347).
+  let savedIds: string[];
+  try {
+    savedIds = await prisma.$transaction(async (tx) => {
+      const createdIds: string[] = [];
+      for (const [i, leg] of legs.entries()) {
+        const settlement = await tx.settlement.create({
+          data: {
+            fromUserId,
+            toUserId,
+            amountInCents: leg.amountCents,
+            groupId: leg.groupId,
+            currency,
+            status: "PENDING",
+            recordedById: me.id,
+            ...paidColumns(paid, i),
+          },
+        });
+        createdIds.push(settlement.id);
+        await tx.activity.create({
+          data: {
+            groupId: leg.groupId,
+            userId: me.id,
+            type: "settlement",
+            subjectId: toUserId,
+            message: "A settlement was recorded (pending confirmation)",
+            data: { fromUserId, verb: "recorded" },
+          },
+        });
+      }
+      if (claim) {
+        await tx.idempotencyRecord.create({
+          data: {
+            userId: me.id, kind: "settlement", key: claim.key,
+            payloadHash: claim.hash, resourceIds: createdIds,
+          },
+        });
+      }
+      return createdIds;
+    });
+  } catch (e) {
+    if (claim && isUniqueViolation(e)) {
+      const winnerIds = await replayRaceFromApi(me.id, "settlement", claim, e);
+      const settlements = await Promise.all(winnerIds.map((id) => settlementDetail(me.id, id)));
+      return apiJson(
+        { settlement: settlements[0], settlements },
+        200,
+        { "Idempotency-Replayed": "true" },
+      );
+    }
+    throw e;
+  }
+  // Several legs still go out as a single notification, winner only.
   await notify(
     ...legs.map((leg, i) => ({
       kind: "payment_recorded" as const,
       to: [otherId],
       actorId: me.id,
       groupId: leg.groupId,
-      subjectId: saved[i].id,
+      subjectId: savedIds[i],
     })),
   );
-  const settlements = await Promise.all(saved.map((s) => settlementDetail(me.id, s.id)));
+  const settlements = await Promise.all(savedIds.map((id) => settlementDetail(me.id, id)));
   return apiJson({ settlement: settlements[0], settlements }, 201);
 }
 

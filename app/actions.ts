@@ -1,4 +1,5 @@
 "use server";
+import { createHash } from "crypto";
 import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -23,6 +24,11 @@ import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/
 import { expenseCrossesBlock, isBlockedPair, isBlockedWithAny } from "@/lib/blocks";
 import { displayPaymentHandle, PAYMENT_PROVIDER_LABEL, validatePaymentHandles, type PaymentHandlesFormState, type PaymentProvider } from "@/lib/payment-handoff";
 import { expensePeople, notify } from "@/lib/notifications";
+import {
+  expenseClaimPayload, findIdempotencyReplay, idempotencyClaim, IdempotencyConflictError,
+  isUniqueViolation, replayAfterRace, settlementClaimPayload,
+  type IdempotencyClaim, type IdempotencyKind,
+} from "@/lib/idempotency";
 import {
   assertValidUpload, capString, parseAmountCents, parseCurrency, parseDate, parseExactMinor, requireString, safeBackPath, tryParseAmountCents,
   MAX_CATEGORY_LEN, MAX_DESCRIPTION_LEN, MAX_GROUP_INVITEES, MAX_GROUP_NAME_LEN, MAX_NOTES_LEN, MAX_NAME_LEN,
@@ -56,6 +62,40 @@ function parseCurrencyForm(raw: FormDataEntryValue | null, backPath: string): st
     return parseCurrency(raw);
   } catch {
     redirect(flashUrl(backPath, "error", "invalid_currency"));
+  }
+}
+
+/** Idempotency claim for a form submit (#347): the hidden key the form
+ *  instance generated, bound to a hash of the normalized payload. A
+ *  malformed key is a readable error, never silently ignored — the
+ *  client believed it was protected. No key (no-JS post, older form)
+ *  returns null and the create behaves exactly as before. */
+function claimFromForm(formData: FormData, payload: unknown, backPath: string): IdempotencyClaim | null {
+  try {
+    return idempotencyClaim(formData.get("idempotencyKey"), payload);
+  } catch {
+    return redirect(flashUrl(backPath, "error", "duplicate_submit_conflict"));
+  }
+}
+
+/** Replay lookup for a form submit: the already-created resource ids
+ *  when this exact submit succeeded before, null when it has not.
+ *  Same key with different details redirects with a readable error. */
+async function replayFromForm(
+  meId: string,
+  kind: IdempotencyKind,
+  claim: IdempotencyClaim | null,
+  backPath: string,
+): Promise<string[] | null> {
+  if (!claim) return null;
+  try {
+    const record = await findIdempotencyReplay(meId, kind, claim);
+    return record ? record.resourceIds : null;
+  } catch (e) {
+    if (e instanceof IdempotencyConflictError) {
+      redirect(flashUrl(backPath, "error", "duplicate_submit_conflict"));
+    }
+    throw e;
   }
 }
 
@@ -551,7 +591,8 @@ interface CreateExpenseInput {
   currency: string;
   paidById: string;
   category: string;
-  date: Date;
+  /** Omitted = schema default (now), the group form's old behavior. */
+  date?: Date;
   notes: string | null;
   participantIds: string[]; // split participants (may exclude the payer)
   splitMode?: "equal" | "exact" | "percentage" | "shares";
@@ -559,9 +600,42 @@ interface CreateExpenseInput {
   /** Item-driven splits computed by the caller (scan flow). When set,
    *  these replace the mode-based split; validated below. */
   itemSplits?: { userId: string; amountOwedInCents: number }[];
+  /** Reviewed scan items, stored in the same transaction as the
+   *  expense (#347) so a duplicate submit can never double them. */
+  scannedItems?: { description: string; amountInCents: number; assignedToUserIds: string[] }[];
+  /** Idempotency claim for this submit (#347); null = unkeyed. */
+  claim?: IdempotencyClaim | null;
+}
+
+/** The expense a previous identical submit already created, loaded
+ *  with its splits; null when this submit has not succeeded before.
+ *  Checked before scope validation: a genuine retry must replay even
+ *  if friendships/memberships moved since the first save. */
+async function replayedExpense(meId: string, claim: IdempotencyClaim | null | undefined) {
+  if (!claim) return null;
+  let record;
+  try {
+    record = await findIdempotencyReplay(meId, "expense", claim);
+  } catch (e) {
+    if (e instanceof IdempotencyConflictError) {
+      throw new FormValidationError("duplicate_submit_conflict", e.message);
+    }
+    throw e;
+  }
+  if (!record) return null;
+  const expense = await prisma.expense.findUnique({
+    where: { id: record.resourceIds[0] ?? "" },
+    include: { splits: true },
+  });
+  if (!expense) {
+    throw new FormValidationError("duplicate_submit_conflict", "the original expense no longer exists");
+  }
+  return expense;
 }
 
 async function createExpense(meId: string, input: CreateExpenseInput) {
+  const replay = await replayedExpense(meId, input.claim);
+  if (replay) return { expense: replay, replayed: true };
   input.description = requireString(input.description, MAX_DESCRIPTION_LEN, "description");
   input.category = capString(input.category || "General", MAX_CATEGORY_LEN, "category") || "General";
   input.currency = parseCurrency(input.currency);
@@ -632,20 +706,61 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
       throw new FormValidationError("expense_invalid", e instanceof Error ? e.message : "invalid split");
     }
   }
-  const expense = await prisma.expense.create({
-    data: {
-      groupId: input.groupId, description: input.description.trim(), amountInCents: input.amountInCents,
-      currency: input.currency, paidById: input.paidById, category: input.category,
-      date: input.date, notes: input.notes,
-      splits: { create: splits },
-    },
-    include: { splits: true },
-  });
-  await prisma.activity.create({
-    data: { groupId: input.groupId, userId: meId, type: "expense_added", subjectId: expense.paidById, message: `Expense "${expense.description}" added`, data: { description: expense.description } },
-  });
+  // One transaction: expense + splits + scan items + activity + the
+  // idempotency record. A concurrent duplicate loses on the record's
+  // unique constraint and its whole transaction rolls back — exactly
+  // one expense, one set of items, one activity line survives (#347).
+  let expense;
+  try {
+    expense = await prisma.$transaction(async (tx) => {
+      const created = await tx.expense.create({
+        data: {
+          groupId: input.groupId, description: input.description.trim(), amountInCents: input.amountInCents,
+          currency: input.currency, paidById: input.paidById, category: input.category,
+          ...(input.date ? { date: input.date } : {}), notes: input.notes,
+          splits: { create: splits },
+          items: {
+            create: (input.scannedItems ?? []).map((item) => ({
+              description: item.description,
+              amountInCents: item.amountInCents,
+              assignedToUserIds: item.assignedToUserIds,
+              assignedToUserId: item.assignedToUserIds.length === 1 ? item.assignedToUserIds[0] : null,
+            })),
+          },
+        },
+        include: { splits: true },
+      });
+      if (input.claim) {
+        await tx.idempotencyRecord.create({
+          data: {
+            userId: meId, kind: "expense", key: input.claim.key,
+            payloadHash: input.claim.hash, resourceIds: [created.id],
+          },
+        });
+      }
+      await tx.activity.create({
+        data: { groupId: input.groupId, userId: meId, type: "expense_added", subjectId: created.paidById, message: `Expense "${created.description}" added`, data: { description: created.description } },
+      });
+      return created;
+    });
+  } catch (e) {
+    if (input.claim && isUniqueViolation(e)) {
+      // Lost the race: replay the winner instead of erroring.
+      try {
+        await replayAfterRace(meId, "expense", input.claim, e);
+      } catch (raceError) {
+        if (raceError instanceof IdempotencyConflictError) {
+          throw new FormValidationError("duplicate_submit_conflict", raceError.message);
+        }
+        throw raceError;
+      }
+      const winner = await replayedExpense(meId, input.claim);
+      if (winner) return { expense: winner, replayed: true };
+    }
+    throw e;
+  }
   await notify({ kind: "expense_added", to: expensePeople(expense), actorId: meId, groupId: input.groupId, subjectId: expense.id });
-  return expense;
+  return { expense, replayed: false };
 }
 
 /** Parse the scan flow's reviewed line items from the form payload.
@@ -720,54 +835,74 @@ export async function addExpenseForm(formData: FormData) {
       redirect(flashUrl("/expenses/new", "error", "items_exceed_total"));
     }
   }
+  const description = String(formData.get("description") ?? "");
+  const category = String(formData.get("category") ?? "General") || "General";
+  const notes = String(formData.get("notes") ?? "").trim() || null;
+  const dateRaw = String(formData.get("date") ?? "").trim() || null;
+  // The receipt photo is part of the payload identity (#347): the same
+  // key with a different photo is a conflict, and a replay never
+  // re-uploads (no duplicate receipt row, no double quota charge).
+  const receiptFile = formData.get("receipt");
+  const receiptData = receiptFile instanceof File && receiptFile.size > 0
+    ? Buffer.from(await receiptFile.arrayBuffer())
+    : null;
+  const claim = claimFromForm(formData, expenseClaimPayload({
+    groupId,
+    description,
+    amountInCents,
+    currency,
+    paidById,
+    category,
+    date: dateRaw,
+    notes,
+    mode: useItemSplit ? "items" : splitMode,
+    participants: participantIds.map((userId) => ({
+      userId,
+      value: useItemSplit || splitMode === "equal" ? null : (splitValues[userId] ?? null),
+    })),
+    items: scannedItems,
+    receiptHash: receiptData ? createHash("sha256").update(receiptData).digest("hex") : null,
+  }), "/expenses/new");
   let expense;
+  let replayed = false;
   try {
-    expense = await createExpense(me.id, {
+    ({ expense, replayed } = await createExpense(me.id, {
       groupId,
-      description: String(formData.get("description") ?? ""),
+      description,
       amountInCents,
       currency,
       paidById,
-      category: String(formData.get("category") ?? "General") || "General",
+      category,
       date: parseDate(formData.get("date")),
-      notes: String(formData.get("notes") ?? "").trim() || null,
+      notes,
       participantIds,
       splitMode,
       splitValues,
       itemSplits,
-    });
+      scannedItems,
+      claim,
+    }));
   } catch (e) {
     if (e instanceof FormValidationError) {
       redirect(flashUrl("/expenses/new", "error", e.code));
     }
     throw e;
   }
-  // Scan-first flow: the captured photo and OCR items ride along with the
-  // create. The photo attaches through the same payer-only, quota-capped
+  // Scan-first flow: the captured photo rides along with the create.
+  // The photo attaches through the same payer-only, quota-capped
   // upload path as the receipt page; if it can't attach (someone else
   // paid, quota, bad file) the expense still stands and we say so.
+  // A replayed submit skips this entirely — the winner already
+  // attached it (or already reported that it couldn't).
   let notice: FlashCode | null = null;
-  const receiptFile = formData.get("receipt");
-  if (receiptFile instanceof File && receiptFile.size > 0) {
+  if (!replayed && receiptData && receiptFile instanceof File) {
     try {
-      const data = Buffer.from(await receiptFile.arrayBuffer());
-      await uploadReceipt(expense.id, receiptFile.name, data, receiptFile.type);
+      await uploadReceipt(expense.id, receiptFile.name, receiptData, receiptFile.type);
     } catch {
       notice = "receipt_attach_failed";
     }
   }
-  if (scannedItems.length > 0) {
-    await prisma.expenseItem.createMany({
-      data: scannedItems.map((item) => ({
-        expenseId: expense.id,
-        description: item.description,
-        amountInCents: item.amountInCents,
-        assignedToUserIds: item.assignedToUserIds,
-        assignedToUserId: item.assignedToUserIds.length === 1 ? item.assignedToUserIds[0] : null,
-      })),
-    });
-    if (!notice) notice = "scan_items_saved";
-  }
+  if (scannedItems.length > 0 && !notice) notice = "scan_items_saved";
   // #345: a solo self-paid expense moves no balance, so landing on the
   // dashboard with no notice looked like it vanished. Name the save;
   // receipt/scan notices above keep precedence.
@@ -779,48 +914,75 @@ export async function addExpenseForm(formData: FormData) {
   redirect(notice ? flashUrl("/dashboard", "notice", notice) : "/dashboard");
 }
 
-/** Group page "Add expense" form — keeps equal/exact/percentage modes. */
+/** Group page "Add expense" form — keeps equal/exact/percentage modes.
+ *  Shares createExpense with the global form (#347), so membership,
+ *  block, split, activity, notification, and idempotency rules can
+ *  never drift between the two entry points. */
 export async function addGroupExpenseForm(formData: FormData) {
   const me = await requireUser();
   const groupId = String(formData.get("groupId") ?? "");
-  const members = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" } });
-  if (!members.some((m) => m.userId === me.id)) throw new Error("you are not a member of this group");
-  const memberIds = new Set(members.map((m) => m.userId));
-  const participantIds = formData.getAll("participantIds").map(String).filter((id) => memberIds.has(id));
+  const backPath = `/groups/${groupId}?tab=expenses`;
+  const participantIds = [...new Set(formData.getAll("participantIds").map(String))];
   const paidById = String(formData.get("paidById") ?? me.id);
-  if (!memberIds.has(paidById)) throw new Error("payer must be a group member");
   const mode = (String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares");
-  const currency = parseCurrencyForm(formData.get("currency"), `/groups/${groupId}?tab=expenses`);
-  const amountInCents = parseAmountForm(formData.get("amount"), currency, `/groups/${groupId}?tab=expenses`);
-  let splits;
+  const currency = parseCurrencyForm(formData.get("currency"), backPath);
+  const amountInCents = parseAmountForm(formData.get("amount"), currency, backPath);
+  const splitValues: Record<string, number> = {};
+  for (const userId of participantIds) {
+    if (mode === "exact") {
+      try {
+        splitValues[userId] = parseExactMinor(formData.get(`exact_${userId}`), currency);
+      } catch {
+        redirect(flashUrl(backPath, "error", "expense_invalid"));
+      }
+    }
+    else if (mode === "percentage") splitValues[userId] = parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) || 0;
+    else if (mode === "shares") splitValues[userId] = parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1;
+  }
+  const description = String(formData.get("description") ?? "");
+  const category = String(formData.get("category") ?? "General") || "General";
+  const claim = claimFromForm(formData, expenseClaimPayload({
+    groupId,
+    description,
+    amountInCents,
+    currency,
+    paidById,
+    category,
+    date: null,
+    notes: null,
+    mode,
+    participants: participantIds.map((userId) => ({
+      userId,
+      value: mode === "equal" ? null : (splitValues[userId] ?? null),
+    })),
+    items: [],
+    receiptHash: null,
+  }), backPath);
+  if (participantIds.length === 0) {
+    redirect(flashUrl(backPath, "error", "expense_invalid"));
+  }
   try {
-    const payload = mode === "exact"
-      ? participantIds.map((userId) => ({ userId, amountOwedInCents: parseExactMinor(formData.get(`exact_${userId}`), currency) }))
-      : mode === "percentage"
-        ? participantIds.map((userId) => ({ userId, percentage: parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) }))
-        : mode === "shares"
-          ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
-          : participantIds;
-    splits = computeSplit(amountInCents, mode, payload);
-  } catch {
-    redirect(flashUrl(`/groups/${groupId}?tab=expenses`, "error", "expense_invalid"));
-  }
-  if (await expenseCrossesBlock(me.id, paidById, participantIds)) {
-    redirect(flashUrl(`/groups/${groupId}?tab=expenses`, "error", "expense_invalid"));
-  }
-  const expense = await prisma.expense.create({
-    data: {
-      groupId, description: requireString(formData.get("description"), MAX_DESCRIPTION_LEN, "description"), amountInCents,
+    await createExpense(me.id, {
+      groupId,
+      description,
+      amountInCents,
       currency,
-      paidById, category: capString(formData.get("category") || "General", MAX_CATEGORY_LEN, "category") || "General",
-      splits: { create: splits },
-    },
-    include: { splits: true },
-  });
-  await prisma.activity.create({ data: { groupId, userId: me.id, type: "expense_added", message: `Expense "${expense.description}" added` } });
-  await notify({ kind: "expense_added", to: expensePeople(expense), actorId: me.id, groupId, subjectId: expense.id });
+      paidById,
+      category,
+      notes: null,
+      participantIds,
+      splitMode: mode,
+      splitValues,
+      claim,
+    });
+  } catch (e) {
+    if (e instanceof FormValidationError) {
+      redirect(flashUrl(backPath, "error", e.code));
+    }
+    throw e;
+  }
   revalidatePath(`/groups/${groupId}`);
-  redirect(`/groups/${groupId}?tab=expenses`);
+  redirect(backPath);
 }
 
 /** Void an expense (N5, re-audit). The old hard delete let any
@@ -857,9 +1019,20 @@ export async function editExpenseForm(formData: FormData) {
   const itemCount = await prisma.expenseItem.count({ where: { expenseId } });
   // Whoever was on it before or is on it now hears about the change.
   const involved = expensePeople(expense);
+  // #347: an edit already updates one row, so a duplicate submit can
+  // never create a second expense — but it used to write a second
+  // "edited" activity line and re-notify everyone. A submit that
+  // changes nothing (the retry of one that already landed) is now a
+  // quiet success: no write, no activity, no notification.
+  let changed = description !== expense.description
+    || category !== expense.category
+    || notes !== expense.notes
+    || date.toISOString().slice(0, 10) !== expense.date.toISOString().slice(0, 10);
 
   if (itemCount > 0) {
-    await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
+    if (changed) {
+      await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
+    }
   } else {
     const currency = parseCurrencyForm(formData.get("currency"), `/expenses/${expenseId}/edit`);
     const amountInCents = parseAmountForm(formData.get("amount"), currency, `/expenses/${expenseId}/edit`);
@@ -895,22 +1068,33 @@ export async function editExpenseForm(formData: FormData) {
     } catch {
       redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_invalid"));
     }
-    await prisma.$transaction([
-      prisma.expense.update({
-        where: { id: expenseId },
-        data: { description, category, date, notes, amountInCents, currency, paidById },
-      }),
-      prisma.expenseSplit.deleteMany({ where: { expenseId } }),
-      prisma.expenseSplit.createMany({
-        data: splits.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
-      }),
-    ]);
+    const oldSplits = new Map(expense.splits.map((s) => [s.userId, s.amountOwedInCents]));
+    changed = changed
+      || amountInCents !== expense.amountInCents
+      || currency !== expense.currency
+      || paidById !== expense.paidById
+      || splits.length !== oldSplits.size
+      || splits.some((s) => oldSplits.get(s.userId) !== s.amountOwedInCents);
+    if (changed) {
+      await prisma.$transaction([
+        prisma.expense.update({
+          where: { id: expenseId },
+          data: { description, category, date, notes, amountInCents, currency, paidById },
+        }),
+        prisma.expenseSplit.deleteMany({ where: { expenseId } }),
+        prisma.expenseSplit.createMany({
+          data: splits.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
+        }),
+      ]);
+    }
     involved.push(paidById, ...splits.map((s) => s.userId));
   }
-  await prisma.activity.create({
-    data: { groupId: expense.groupId, userId: me.id, type: "expense_edited", subjectId: expense.paidById, message: `Expense "${description}" edited`, data: { description } },
-  });
-  await notify({ kind: "expense_changed", to: involved, actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
+  if (changed) {
+    await prisma.activity.create({
+      data: { groupId: expense.groupId, userId: me.id, type: "expense_edited", subjectId: expense.paidById, message: `Expense "${description}" edited`, data: { description } },
+    });
+    await notify({ kind: "expense_changed", to: involved, actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
+  }
   revalidatePath("/dashboard");
   redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard");
 }
@@ -1175,6 +1359,74 @@ async function paidMetadata(
   return payInQuote(ledgerCurrency, parseCurrency(raw), legCents);
 }
 
+interface SettlementLegInput {
+  fromUserId: string;
+  toUserId: string;
+  amountInCents: number;
+  groupId: string | null;
+  currency: string;
+  paid: ReturnType<typeof paidColumns>;
+}
+
+/** Create settlement legs + their activity lines + the idempotency
+ *  record in one transaction (#347). A concurrent duplicate loses on
+ *  the record's unique constraint, rolls back whole, and replays the
+ *  winner's ids. Notifications are the caller's job, winner only. */
+async function recordSettlementsOnce(
+  meId: string,
+  claim: IdempotencyClaim | null,
+  backPath: string,
+  legs: SettlementLegInput[],
+  activityMessage: string,
+): Promise<{ ids: string[]; replayed: boolean }> {
+  try {
+    const ids = await prisma.$transaction(async (tx) => {
+      const createdIds: string[] = [];
+      for (const leg of legs) {
+        const settlement = await tx.settlement.create({
+          data: {
+            fromUserId: leg.fromUserId, toUserId: leg.toUserId,
+            amountInCents: leg.amountInCents, groupId: leg.groupId,
+            currency: leg.currency, status: "PENDING", recordedById: meId,
+            ...leg.paid,
+          },
+        });
+        createdIds.push(settlement.id);
+        await tx.activity.create({
+          data: {
+            groupId: leg.groupId, userId: meId, type: "settlement",
+            subjectId: leg.toUserId, message: activityMessage,
+            data: { fromUserId: leg.fromUserId, verb: "recorded" },
+          },
+        });
+      }
+      if (claim) {
+        await tx.idempotencyRecord.create({
+          data: {
+            userId: meId, kind: "settlement", key: claim.key,
+            payloadHash: claim.hash, resourceIds: createdIds,
+          },
+        });
+      }
+      return createdIds;
+    });
+    return { ids, replayed: false };
+  } catch (e) {
+    if (claim && isUniqueViolation(e)) {
+      try {
+        const record = await replayAfterRace(meId, "settlement", claim, e);
+        return { ids: record.resourceIds, replayed: true };
+      } catch (raceError) {
+        if (raceError instanceof IdempotencyConflictError) {
+          redirect(flashUrl(backPath, "error", "duplicate_submit_conflict"));
+        }
+        throw raceError;
+      }
+    }
+    throw e;
+  }
+}
+
 /** Record a settlement payment. Session user must be one of the two parties. */
 export async function recordSettlementForm(formData: FormData) {
   const me = await requireUser();
@@ -1186,11 +1438,30 @@ export async function recordSettlementForm(formData: FormData) {
   const amountInCents = parseAmountForm(formData.get("amount"), currency, back);
   if (fromUserId === toUserId) throw new Error("cannot settle with yourself");
   if (fromUserId !== me.id && toUserId !== me.id) throw new Error("you are not a party to this settlement");
+  const scopeParam = String(formData.get("scope") ?? "");
+  // #347: replay before any state-dependent check (block, scope
+  // allocation, pending cap) — a retry of a submit that already
+  // landed is a success even if balances have since moved.
+  const paidCurrencyRaw = String(formData.get("paidCurrency") ?? "").trim().toUpperCase();
+  const claim = claimFromForm(formData, settlementClaimPayload({
+    fromUserId,
+    toUserId,
+    amountInCents,
+    currency,
+    groupId: scopeParam ? null : groupId,
+    scope: scopeParam || null,
+    originScope: scopeParam ? String(formData.get("originScope") ?? "outside") : null,
+    paidCurrency: paidCurrencyRaw && paidCurrencyRaw !== currency ? paidCurrencyRaw : null,
+  }), back);
+  const replayIds = await replayFromForm(me.id, "settlement", claim, back);
+  if (replayIds) {
+    revalidatePath("/dashboard");
+    redirect(flashUrl(back, "notice", replayIds.length > 1 ? "settlements_recorded" : "settlement_recorded"));
+  }
   // #331: no new settlement claim directly across a block, group or not.
   if (await isBlockedPair(fromUserId, toUserId)) {
     throw new Error("this settlement can't be recorded with the selected person");
   }
-  const scopeParam = String(formData.get("scope") ?? "");
   if (scopeParam) {
     // Settlement scopes (#125): the client sends only the scope choice,
     // total amount and direction. Scopes and allocation are recomputed
@@ -1228,24 +1499,23 @@ export async function recordSettlementForm(formData: FormData) {
     // separately by the counterparty (no batch schema); the settle
     // screen says so before recording.
     const paid = await paidMetadata(me, formData, currency, legs.map((l) => l.amountCents));
-    const saved = await prisma.$transaction([
-      ...legs.map((leg, i) =>
-        prisma.settlement.create({
-          data: { fromUserId, toUserId, amountInCents: leg.amountCents, groupId: leg.groupId, currency, status: "PENDING", recordedById: me.id,
-            ...paidColumns(paid, i) },
-        }),
-      ),
-      ...legs.map((leg) =>
-        prisma.activity.create({
-          data: { groupId: leg.groupId, userId: me.id, type: "settlement", subjectId: toUserId, message: "A settlement was recorded (pending confirmation)", data: { fromUserId, verb: "recorded" } },
-        }),
-      ),
-    ]);
-    // The payments come first in the transaction, one per scope. They go
-    // out as a single notification.
-    await notify(
-      ...legs.map((leg, i) => ({ kind: "payment_recorded" as const, to: [otherId], actorId: me.id, groupId: leg.groupId, subjectId: saved[i].id })),
+    const { ids: savedIds, replayed } = await recordSettlementsOnce(
+      me.id,
+      claim,
+      back,
+      legs.map((leg, i) => ({
+        fromUserId, toUserId, amountInCents: leg.amountCents,
+        groupId: leg.groupId, currency, paid: paidColumns(paid, i),
+      })),
+      "A settlement was recorded (pending confirmation)",
     );
+    // One notification per leg, winner only — a replayed duplicate
+    // must not re-notify (#347).
+    if (!replayed) {
+      await notify(
+        ...legs.map((leg, i) => ({ kind: "payment_recorded" as const, to: [otherId], actorId: me.id, groupId: leg.groupId, subjectId: savedIds[i] })),
+      );
+    }
     revalidatePath("/dashboard");
     redirect(flashUrl(back, "notice", legs.length > 1 ? "settlements_recorded" : "settlement_recorded"));
   }
@@ -1265,14 +1535,16 @@ export async function recordSettlementForm(formData: FormData) {
   // someone else's ledger unilaterally.
   const ledgerCurrency = currency;
   const paid = await paidMetadata(me, formData, ledgerCurrency, [amountInCents]);
-  const settlement = await prisma.settlement.create({
-    data: { fromUserId, toUserId, amountInCents, groupId, currency: ledgerCurrency, status: "PENDING", recordedById: me.id,
-      ...paidColumns(paid, 0) },
-  });
-  await prisma.activity.create({
-    data: { groupId, userId: me.id, type: "settlement", subjectId: toUserId, message: "A settlement was recorded (pending confirmation)", data: { fromUserId, verb: "recorded" } },
-  });
-  await notify({ kind: "payment_recorded", to: [fromUserId, toUserId], actorId: me.id, groupId, subjectId: settlement.id });
+  const { ids: savedIds, replayed } = await recordSettlementsOnce(
+    me.id,
+    claim,
+    back,
+    [{ fromUserId, toUserId, amountInCents, groupId, currency: ledgerCurrency, paid: paidColumns(paid, 0) }],
+    "A settlement was recorded (pending confirmation)",
+  );
+  if (!replayed) {
+    await notify({ kind: "payment_recorded", to: [fromUserId, toUserId], actorId: me.id, groupId, subjectId: savedIds[0] });
+  }
   revalidatePath("/dashboard");
   redirect(flashUrl(back, "notice", "settlement_recorded"));
 }
@@ -1408,6 +1680,20 @@ export async function rejectVoidSettlementForm(formData: FormData) {
 export async function settleFriendForm(formData: FormData) {
   const me = await requireUser();
   const friendId = String(formData.get("friendId") ?? "");
+  // #347: direction and (usually) amount derive from the current net,
+  // so the payload identity is the friend plus the amount actually
+  // supplied (null = "settle the whole net, whatever it was").
+  const providedRaw = formData.get("amount");
+  const claim = claimFromForm(formData, {
+    kind: "settlement",
+    via: "friend",
+    friendId,
+    amountCents: providedRaw ? parseAmountForm(providedRaw, "USD", `/friends/${friendId}`) : null,
+  }, `/friends/${friendId}`);
+  if (await replayFromForm(me.id, "settlement", claim, `/friends/${friendId}`)) {
+    revalidatePath("/dashboard");
+    redirect(flashUrl(`/friends/${friendId}`, "notice", "settlement_recorded"));
+  }
   // Accepted friends can always settle. A pending friend can settle once
   // the pair shares an expense (the same gate as the friend page).
   if (!(await areFriends(me.id, friendId))) {
@@ -1440,9 +1726,16 @@ export async function settleFriendForm(formData: FormData) {
   await assertPendingSettlementCapacity(me.id, fromUserId, toUserId);
   // N3: even the one-click settle-up starts PENDING — it counts only
   // once the other party confirms it actually happened.
-  const settlement = await prisma.settlement.create({ data: { fromUserId, toUserId, amountInCents, groupId: null, status: "PENDING", recordedById: me.id } });
-  await notify({ kind: "payment_recorded", to: [friendId], actorId: me.id, subjectId: settlement.id });
-  await prisma.activity.create({ data: { groupId: null, userId: me.id, type: "settlement", subjectId: toUserId, message: "Settlement recorded with a friend (pending confirmation)", data: { fromUserId, verb: "recorded" } } });
+  const { ids: savedIds, replayed } = await recordSettlementsOnce(
+    me.id,
+    claim,
+    `/friends/${friendId}`,
+    [{ fromUserId, toUserId, amountInCents, groupId: null, currency: "USD", paid: {} }],
+    "Settlement recorded with a friend (pending confirmation)",
+  );
+  if (!replayed) {
+    await notify({ kind: "payment_recorded", to: [friendId], actorId: me.id, subjectId: savedIds[0] });
+  }
   revalidatePath("/dashboard");
   redirect(flashUrl(`/friends/${friendId}`, "notice", "settlement_recorded"));
 }

@@ -228,8 +228,8 @@ signup honestly reports that email is unavailable instead of faking success.
 | `POST /api/v1/friends/:id/accept` · `decline` · `cancel` · `remove` · `block` | Friend-request and friendship actions, same guards as web; expenses and balances always stand |
 | `GET/POST /api/v1/groups` · `GET /api/v1/groups/:id` | Group list with nets · create with invites · group detail (member nets, settle plan, recorded payments, pending invitations, expense ledger) |
 | `POST /api/v1/groups/:id/members` · `accept-invite` · `decline-invite` · `leave` | Invite by email or user id · accept/decline invitations (declines are remembered) · leave at any balance, history preserved |
-| `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` | Mobile expense create (all split modes, optionally with receipt `items` and `splitByItems` in the same write) · detail · edit · void/restore · items + itemization · receipt upload |
-| `POST /api/v1/settlements` · `GET /api/v1/settlements/[id]` · `…/confirm · reject · void · confirm-void · reject-void` | Mobile settlements with the same pending-confirmation lifecycle as web |
+| `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` | Mobile expense create (all split modes, optionally with receipt `items` and `splitByItems` in the same write; optional `Idempotency-Key` header) · detail · edit · void/restore · items + itemization · receipt upload |
+| `POST /api/v1/settlements` · `GET /api/v1/settlements/[id]` · `…/confirm · reject · void · confirm-void · reject-void` | Mobile settlements with the same pending-confirmation lifecycle as web (optional `Idempotency-Key` header on create) |
 | `GET /api/v1/settle/:personId` · `…/preview` | Every open balance with one person, each in the currency it settles in, plus the total across all of them · what a payment would record, before recording it |
 | `GET /api/v1/receipts/[id]` | Mobile receipt bytes (bearer auth, participants only, stored location never exposed) |
 | `POST /api/v1/auth/signup` · `verify-email` · `forgot-password` · `reset-password` | Mobile account setup and recovery, same non-revealing responses and single-use tokens as web |
@@ -311,6 +311,27 @@ through the same code (`lib/settle-ledger.ts`), so they can never disagree.
 - `GET /api/v1/settle/:personId/preview?amountCents=&currency=&youPay=true`
   (plus `scope`, `paidCurrency`) returns the `legs`, what stays open after
   (`remaining`) and the `paid` amount with its rate, source and date.
+
+**Idempotent creates (client contract).** Expense and settlement
+creation is safe to retry, so a slow connection or a lost response
+never records a duplicate. The website disables Save/Record while a
+submit is in flight and gives each form instance one idempotency key
+that every retry of that submit reuses. API clients do the same:
+send a unique `Idempotency-Key` header (8–128 characters of letters,
+digits, `.`, `_`, `:` or `-`; a UUID per user action is ideal) on
+`POST /api/v1/expenses`, `POST /api/v1/groups/[id]/expenses`, or
+`POST /api/v1/settlements` — the body's `idempotencyKey` field is
+accepted too, but sending both with different values is a `400`.
+Keys are scoped to the signed-in user and the kind of create. The
+first success answers `201` as before; a retry with the same key and
+the same payload answers `200` with the original expense/settlement
+and an `Idempotency-Replayed: true` header, recording nothing new
+(no duplicate items, activity, or notifications). The same key with
+a different payload is `409 idempotency_conflict`. A key is only
+recorded on success, so fixing a validation error and resubmitting
+with the same key is fine. Sending no key keeps the previous
+behavior exactly, and legitimately identical expenses under
+different keys are always allowed. Keys are remembered for 90 days.
 
 **Activity, password, devices, default splits (client contracts).** All four
 require the bearer session token; unauthenticated is `401 unauthorized`.

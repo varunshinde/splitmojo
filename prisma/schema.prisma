@@ -78,6 +78,7 @@ model User {
   pushTokens               PushToken[]
   notificationPreference   NotificationPreference?
   notificationGroupMutes   NotificationGroupMute[]
+  idempotencyRecords       IdempotencyRecord[]
   notifications            NotificationOutbox[]
 }
 
@@ -518,5 +519,29 @@ model PushTicket {
   token     String
   createdAt DateTime @default(now())
 
+  @@index([createdAt])
+}
+
+// Idempotent creates (#347): one row per successful keyed create,
+// written in the SAME transaction as the expense/settlement it guards.
+// The unique (userId, kind, key) constraint is what makes concurrent
+// duplicate submits collapse to exactly one row — the loser rolls back
+// and replays the winner. payloadHash distinguishes a genuine retry
+// (same key, same payload -> return the original) from key reuse with
+// different details (a readable conflict). resourceIds holds the
+// created row id(s): one expense, or one settlement per scope leg.
+// Creator-scoped, not payer-scoped: the person who submitted may not
+// be the payer. No key supplied = no row = previous behavior.
+model IdempotencyRecord {
+  id          String   @id @default(cuid())
+  userId      String
+  kind        String // "expense" | "settlement"
+  key         String
+  payloadHash String
+  resourceIds String[] @default([])
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, key])
   @@index([createdAt])
 }

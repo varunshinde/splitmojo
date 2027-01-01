@@ -4,7 +4,9 @@ import { addExpenseForm } from "@/app/actions";
 import { CategorySelect } from "./CategorySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
 import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
-import { Button, Input, Label, selectClass } from "./ui/ui";
+import { Input, Label, selectClass } from "./ui/ui";
+import { SubmitButton } from "./SubmitButton";
+import { IdempotencyKeyField } from "./IdempotencyKeyField";
 import { CameraIcon, ScanReceiptButton } from "./ScanReceipt";
 import {
   ScannedItems, newScanItemDraft, scanItemCents, scanItemsError, scanMinorFromOcr, validScanItems,
@@ -246,6 +248,7 @@ export function AddExpenseForm({
   return (
     <form action={addExpenseForm} onSubmit={handleSubmit} className="space-y-5 pb-28 md:pb-0">
       <input type="hidden" name="context" value={context} />
+      <IdempotencyKeyField />
       {scan ? (
         <div className="flex items-center gap-3 rounded-2xl bg-brand-light/50 p-3">
           <ReceiptThumb file={scan.file} />
@@ -384,9 +387,9 @@ export function AddExpenseForm({
 
       <div><Label htmlFor="notes">Notes (optional)</Label><Input id="notes" name="notes" maxLength={1000} /></div>
       <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 rounded-2xl bg-white/95 p-2 shadow-lg ring-1 ring-neutral-200 backdrop-blur md:static md:bg-transparent md:p-0 md:shadow-none md:ring-0">
-        <Button type="submit" disabled={saveBlocked} className="min-h-12 w-full py-2.5 md:min-h-11">
+        <SubmitButton pendingLabel="Saving…" disabled={saveBlocked} className="min-h-12 w-full py-2.5 md:min-h-11">
           {saving ? "Saving…" : "Save expense"}
-        </Button>
+        </SubmitButton>
         {saveHint && <p id="save-hint" aria-live="polite" className={`px-1 pt-1.5 text-center text-xs font-medium md:text-left ${contextError || futureDate || (itemError && saveHint === itemError) ? "text-owe" : "text-neutral-500"}`}>{saveHint}</p>}
       </div>
     </form>
