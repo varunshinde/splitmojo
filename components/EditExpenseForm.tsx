@@ -7,7 +7,8 @@ import { CategorySelect } from "./CategorySelect";
 import { CurrencySelect } from "./CurrencySelect";
 import { ParticipantPicker, type PickerPerson } from "./ParticipantPicker";
 import { SplitModePicker, SplitParticipantRows, splitValidationError, type SplitMode } from "./SplitControls";
-import { Button, buttonClass, Input, Label, selectClass } from "./ui/ui";
+import { buttonClass, Input, Label, selectClass } from "./ui/ui";
+import { SubmitButton } from "./SubmitButton";
 import { amountStep, minorToInputText } from "@/lib/currency";
 import { amountParseError, tryParseAmountCents } from "@/lib/validate";
 import { localToday } from "@/lib/local-date";
@@ -201,9 +202,9 @@ export function EditExpenseForm({
       )}
 
       <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 flex gap-2 rounded-2xl bg-white/95 p-2 shadow-lg ring-1 ring-neutral-200 backdrop-blur md:static md:bg-transparent md:p-0 md:shadow-none md:ring-0">
-        <Button type="submit" disabled={!!validationError || !!saveHint} className="min-h-12 flex-1 md:min-h-11 md:flex-none">
+        <SubmitButton pendingLabel="Saving…" disabled={!!validationError || !!saveHint} className="min-h-12 flex-1 md:min-h-11 md:flex-none">
           Save changes
-        </Button>
+        </SubmitButton>
         <Link href={backHref} className={buttonClass("secondary", "min-h-12 flex-1 md:min-h-11 md:flex-none")}>
           Cancel
         </Link>

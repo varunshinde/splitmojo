@@ -36,8 +36,11 @@ export function apiError(status: number, code: string, message: string, extra?: 
   );
 }
 
-export function apiJson(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+export function apiJson(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store", ...extraHeaders },
+  });
 }
 
 export const unauthorized = () => apiError(401, "unauthorized", "Sign in to continue.");

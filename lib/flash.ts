@@ -47,6 +47,10 @@ export const FLASH_MESSAGES = {
   member_email_invalid: "Enter someone else's valid email.",
   pick_participant: "Pick at least one person to split with.",
   expense_invalid: "That split doesn't work — check the amounts and try again.",
+  // #347: the same form instance was already saved with different
+  // details (its idempotency key was reused). Nothing new was saved;
+  // a fresh form records a genuinely new entry.
+  duplicate_submit_conflict: "That submit was already saved with different details, so nothing new was recorded. Open a fresh form to add a new entry.",
   amount_invalid: "Enter a valid amount greater than zero, with no more decimal places than the currency allows.",
   invalid_currency: "Pick a supported currency and try again.",
   items_exceed_total: "Your items add up to more than the expense total. Fix the item amounts first.",

@@ -6,6 +6,7 @@ import { clsx } from "clsx";
 import { Avatar } from "./Avatar";
 import { Button, Input, Label } from "./ui/ui";
 import { recordSettlementForm } from "@/app/actions";
+import { IdempotencyKeyField } from "./IdempotencyKeyField";
 import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { checkSettleAmount, settleButtonLabel, settleSentence } from "@/lib/settle";
 import { allocateScopes, type ScopeKey, type ScopeRow } from "@/lib/scopes";
@@ -162,6 +163,7 @@ export function SettleRitual({
       <input type="hidden" name="currency" value={currency} />
       {liveConversion && <input type="hidden" name="paidCurrency" value={payCurrency} />}
       <input type="hidden" name="back" value={back} />
+      <IdempotencyKeyField />
 
       <div className="flex items-start justify-center gap-2 pt-1" aria-hidden="true">
         <span className="flex w-24 flex-col items-center gap-1.5 text-center">

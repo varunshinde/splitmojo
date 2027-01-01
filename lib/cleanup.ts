@@ -14,12 +14,16 @@ import { prisma } from "./db";
 //   recent windows; these rows otherwise grow without bound).
 // - Expired sessions, used/expired email tokens, and expired login
 //   challenges — dead rows with no future use.
+// - Idempotency records older than 90 days (#347): far beyond any
+//   retry window, and one row per keyed create would otherwise grow
+//   without bound.
 export interface CleanupResult {
   unclaimedSignupsDeleted: number;
   loginAttemptsPruned: number;
   sessionsPruned: number;
   tokensPruned: number;
   challengesPruned: number;
+  idempotencyRecordsPruned: number;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -71,12 +75,16 @@ export async function runCleanup(now = new Date()): Promise<CleanupResult> {
   const { count: challengesPruned } = await prisma.loginChallenge.deleteMany({
     where: { expiresAt: { lt: now } },
   });
+  const { count: idempotencyRecordsPruned } = await prisma.idempotencyRecord.deleteMany({
+    where: { createdAt: { lt: attemptsCutoff } },
+  });
   return {
     unclaimedSignupsDeleted,
     loginAttemptsPruned,
     sessionsPruned,
     tokensPruned: v.count + r.count,
     challengesPruned,
+    idempotencyRecordsPruned,
   };
 }
 
