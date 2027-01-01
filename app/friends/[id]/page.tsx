@@ -509,7 +509,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 pencil sits inline at its right end — no orphan action
                 line, no empty lower-right quadrant. */}
             <div className="col-start-2 col-end-4 flex min-w-0 flex-wrap items-start gap-x-2">
-              <span className="min-w-0 flex-1 break-words pt-1 text-[15px] font-medium leading-snug max-[389px]:min-w-36 md:text-base">{h.expense.description}</span>
+              <span className="min-w-36 flex-1 break-words pt-1 text-[15px] font-medium leading-snug md:text-base">{h.expense.description}</span>
               {h.expense.group ? <span className="mt-1 max-w-36 shrink truncate rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark max-[389px]:order-4 md:max-w-none">{h.expense.group.name}</span> : null}
               {h.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-9" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
               <EditExpenseLink expenseId={h.expense.id} label={`${h.expense.description}, ${formatMoney(h.expense.amountInCents, h.expense.currency)}`} className="-my-1" />
