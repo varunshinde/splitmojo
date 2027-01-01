@@ -163,13 +163,17 @@ run("Itemization v2 (DB)", () => {
     expect(act).toBeTruthy();
   }, 30000);
 
-  it("applyItemizationForm: items over the total redirect to an error and change nothing", async () => {
+  it("applyItemizationForm: items over the total become an explicit unaccounted gap (#360, no dead end)", async () => {
     await prisma.expenseItem.create({ data: { expenseId: expense2Id, description: "Too much", amountInCents: 999999, assignedToUserIds: [] } });
     as(tokenA);
-    await expect(actions.applyItemizationForm(form({ expenseId: expense2Id }))).rejects.toThrow(/items_exceed_total/);
+    // The receipt page previews the negative gap in red before this
+    // explicit apply; the final total stays canonical and the gap is
+    // recorded, not silently dropped or blocked.
+    await expect(actions.applyItemizationForm(form({ expenseId: expense2Id }))).rejects.toThrow(/itemization_applied/);
     const splits = await prisma.expenseSplit.findMany({ where: { expenseId: expense2Id } });
     expect(splits.reduce((a: number, s: { amountOwedInCents: number }) => a + s.amountOwedInCents, 0)).toBe(9400);
-    const carolSplit = splits.find((s: { userId: string }) => s.userId === carol.id);
-    expect(carolSplit.amountOwedInCents).toBe(900 + 1466);
+    expect(splits.every((s: { amountOwedInCents: number }) => s.amountOwedInCents >= 0)).toBe(true);
+    const charges = await prisma.expenseCharge.findMany({ where: { expenseId: expense2Id } });
+    expect(charges.some((c: { kind: string; amountInCents: number }) => c.kind === "unaccounted" && c.amountInCents === -999999)).toBe(true);
   }, 30000);
 });

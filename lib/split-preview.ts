@@ -12,7 +12,7 @@ function grouped(cents: number, currency: string): string {
   return decimals === 0 ? whole : `${whole}.${String(abs % scale).padStart(decimals, "0")}`;
 }
 
-export type SplitMode = "equal" | "exact" | "percentage" | "shares";
+export type SplitMode = "items" | "equal" | "exact" | "percentage" | "shares";
 
 export interface SplitPreview {
   shares: SplitShare[];
@@ -102,10 +102,35 @@ export function splitPreview({
       userId,
       shares: Math.trunc(numericValue(values[userId] ?? "1")),
     }));
-    if (parts.some((part) => part.shares < 1 || part.shares > 1000)) {
-      return { shares: [], error: "Each share weight must be between 1 and 1000." };
+    // #360: an explicit 0 weight is allowed (that person carries no
+    // tax/tip either); all-zero is the only impossible case.
+    if (parts.some((part) => part.shares < 0 || part.shares > 1000)) {
+      return { shares: [], error: "Each share weight must be between 0 and 1000." };
     }
-    return { shares: computeSplit(amountCents, mode, parts), error: null };
+    if (parts.every((part) => part.shares === 0)) {
+      return { shares: [], error: "At least one share weight must be more than zero." };
+    }
+    const weightSum = parts.reduce((a, part) => a + part.shares, 0);
+    const shares = parts.map((part) => ({
+      userId: part.userId,
+      amountOwedInCents: Math.floor((amountCents * part.shares) / weightSum),
+    }));
+    let remainder = amountCents - shares.reduce((a, x) => a + x.amountOwedInCents, 0);
+    const order = parts
+      .map((part, i) => ({ i, frac: (amountCents * part.shares) / weightSum - shares[i].amountOwedInCents }))
+      .sort((a, b) => b.frac - a.frac || a.i - b.i);
+    for (const { i } of order) {
+      if (remainder <= 0) break;
+      shares[i].amountOwedInCents += 1;
+      remainder -= 1;
+    }
+    return { shares, error: null };
+  }
+
+  if (mode === "items") {
+    // Item-driven shares come from composeSplit in the form; the
+    // generic preview has no items to work from.
+    return { shares: [], error: null };
   }
 
   return { shares: computeSplit(amountCents, mode, participantIds), error: null };

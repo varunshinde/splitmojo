@@ -54,6 +54,8 @@ export const FLASH_MESSAGES = {
   amount_invalid: "Enter a valid amount greater than zero, with no more decimal places than the currency allows.",
   invalid_currency: "Pick a supported currency and try again.",
   items_exceed_total: "Your items add up to more than the expense total. Fix the item amounts first.",
+  // #360: optimistic-concurrency guard on composition edits.
+  expense_version_conflict: "This expense changed since you opened it, so your edit wasn't saved. Reload to see the current amounts, then try again.",
   receipt_missing: "Choose a receipt photo or file first.",
   receipt_upload_failed: "The receipt couldn't be saved — storage rejected the upload. The expense itself is unchanged; please try again in a few minutes.",
   ocr_no_items: "The scan didn't produce any items to add. Check the amounts and try again, or add items manually.",
@@ -86,6 +88,7 @@ export const FLASH_MESSAGES = {
   member_previously_declined: "That person has already declined an invitation to this group.",
   settlement_void_declined: "Void request declined — the settlement stays confirmed and keeps counting.",
   itemization_applied: "Itemized split applied — everyone's share now follows the receipt items.",
+  tip_added: "Tip added — the total and everyone\'s share were updated.",
   receipt_uploaded: "Receipt saved. You can itemize it below.",
   default_split_scope: "Pick a group or a friend for the default split — not both. Leave both blank for a global default.",
   default_split_invalid: "That default split doesn't work — check the percentage, group, and friend, then try again.",

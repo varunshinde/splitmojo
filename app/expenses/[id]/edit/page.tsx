@@ -8,6 +8,7 @@ import { Button, Card } from "@/components/ui/ui";
 import { EditExpenseForm } from "@/components/EditExpenseForm";
 import { DeleteExpenseButton } from "@/components/DeleteExpenseButton";
 import { flashText } from "@/lib/flash";
+import { settlementsExistFor } from "@/lib/composition-server";
 
 export const dynamic = "force-dynamic";
 
@@ -98,13 +99,10 @@ export default async function EditExpensePage({
       <Link href={backHref} className="text-sm text-brand-dark hover:underline">← Back</Link>
       <h1 className="text-xl font-bold text-ink">Edit expense</h1>
       {errorText && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{errorText}</div>}
-      {hasItems && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          This expense has receipt items, so its amount and splits come from the itemization and can&apos;t be
-          changed here. You can edit the description, category, date, and notes — or manage amounts on the{" "}
-          <Link href={`/receipts/${expense.id}`} className="font-medium underline">receipt page</Link>.
-        </div>
-      )}
+      <p className="text-sm text-neutral-500">
+        Items, tax, tip, fees, split mode and total all edit here. Receipt photos live on the{" "}
+        <Link href={`/receipts/${expense.id}`} className="font-medium text-brand hover:underline">receipt page</Link>.
+      </p>
       <Card>
         <EditExpenseForm
           expense={{
@@ -122,6 +120,16 @@ export default async function EditExpensePage({
           splitByUser={Object.fromEntries(splitByUser)}
           defaultMode={defaultMode}
           hasItems={hasItems}
+          initialItems={expense.items.map((it) => ({
+            description: it.description,
+            amountInCents: it.amountInCents,
+            assignedToUserIds: it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [],
+          }))}
+          initialCharges={expense.charges}
+          splitMode={expense.splitMode}
+          splitValues={(expense.splitValues ?? null) as Record<string, number> | null}
+          version={expense.version}
+          settlementsExist={await settlementsExistFor(expense)}
           backHref={backHref}
           meId={me.id}
         />
@@ -133,7 +141,7 @@ export default async function EditExpensePage({
           balances.{expense.receiptId ? " Its receipt file is removed for good." : ""} The payer or the person
           who deletes it can restore it later from Activity{expense.receiptId ? ", but the receipt does not come back" : ""}.
         </p>
-        <DeleteExpenseButton expenseId={expense.id} description={expense.description} amountInCents={expense.amountInCents} currency={expense.currency} paidByMe={expense.paidById === me.id} hasReceipt={!!expense.receiptId} variant="card" />
+        <DeleteExpenseButton expenseId={expense.id} description={expense.description} amountInCents={expense.amountInCents} currency={expense.currency} paidByMe={expense.paidById === me.id} hasReceipt={expense.receipts.length > 0 || !!expense.receiptId} variant="card" />
       </Card>
     </div>
   );

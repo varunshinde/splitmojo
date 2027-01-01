@@ -4,7 +4,9 @@ import { requireUser } from "@/lib/auth";
 import { getMyExpense } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { flashText } from "@/lib/flash";
-import { itemizedSplits } from "@/lib/splits";
+import { composeSplit, legacyItemizedBreakdown, type ChargeInput, type CompositionMode } from "@/lib/composition";
+import { settlementsExistFor } from "@/lib/composition-server";
+import { AddTipCard } from "@/components/AddTipCard";
 import { addItemForm, applyItemizationForm, deleteItemForm, restoreExpenseForm, uploadReceiptForm } from "../../actions";
 import { DeleteExpenseButton } from "@/components/DeleteExpenseButton";
 import { ReceiptScanner } from "@/components/ReceiptScanner";
@@ -29,11 +31,30 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
     it.assignedToUserIds.length > 0 ? it.assignedToUserIds : it.assignedToUserId ? [it.assignedToUserId] : [];
   const itemsTotal = expense.items.reduce((s, it) => s + it.amountInCents, 0);
   const remainder = expense.amountInCents - itemsTotal;
-  // Preview of what "Apply itemization" would set (same math as the action).
+  const mode = (expense.splitMode as CompositionMode | null) ?? (expense.items.length > 0 ? "items" : "equal");
+  const chargeInputs: ChargeInput[] = expense.charges.map((c) => ({
+    kind: c.kind as ChargeInput["kind"], label: c.label, amountInCents: c.amountInCents,
+    allocation: c.allocation as ChargeInput["allocation"], selectedUserIds: c.selectedUserIds,
+    source: c.source as ChargeInput["source"],
+  }));
+  const chargesTotal = chargeInputs.reduce((a, c) => a + c.amountInCents, 0);
+  const unaccounted = expense.amountInCents - itemsTotal - chargesTotal;
+  // Preview of what "Apply itemization" would set (same math as the
+  // action): proportional with charges, legacy equal remainder without.
   let preview: { userId: string; amountOwedInCents: number }[] | null = null;
-  if (expense.items.length > 0 && remainder >= 0) {
-    preview = itemizedSplits(expense.amountInCents, expense.items.map((it) => ({ amountInCents: it.amountInCents, assignedToUserIds: assigneesOf(it) })), participantIds);
+  if (expense.items.length > 0) {
+    try {
+      const items = expense.items.map((it) => ({
+        description: it.description, amountInCents: it.amountInCents, assignedToUserIds: assigneesOf(it),
+      }));
+      preview = (chargeInputs.length > 0
+        ? composeSplit({ totalInCents: expense.amountInCents, mode: "items", participantIds, items, charges: chargeInputs })
+        : legacyItemizedBreakdown(expense.amountInCents, items, participantIds)).splits;
+    } catch {
+      preview = null;
+    }
   }
+  const settlementsExist = await settlementsExistFor(expense);
   const isPayer = expense.paidById === me.id;
   return (
     <div className="space-y-4">
@@ -60,23 +81,45 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       {/* Receipt capture: upload a photo (mobile browsers offer the camera)
           or a PDF. The file stays private; only participants can open it. */}
       <Card>
-        <h2 className="mb-2 font-semibold">Receipt photo</h2>
-        {expense.receipt ? (
+        <h2 className="mb-2 font-semibold">Receipt photos</h2>
+        {expense.receipts.length > 0 ? (
+          <ul className="space-y-1 text-sm text-neutral-500">
+            {expense.receipts.map((receipt) => (
+              <li key={receipt.id}>
+                <span className="font-medium text-ink">
+                  {receipt.role === "signed_slip" ? "Signed slip" : receipt.role === "itemized" ? "Itemized receipt" : "Receipt"}
+                </span>
+                {" · "}
+                <a className="font-medium text-brand underline" href={`/api/receipts/${receipt.id}`} target="_blank" rel="noreferrer">View image</a>
+                {" "}· {(Number(receipt.fileSizeBytes) / 1024).toFixed(0)} KB · uploaded <LocalDate iso={receipt.uploadedAt.toISOString()} />
+              </li>
+            ))}
+          </ul>
+        ) : expense.receipt ? (
           <p className="text-sm text-neutral-500">
             <a className="font-medium text-brand underline" href={`/api/receipts/${expense.receipt.id}`} target="_blank" rel="noreferrer">View receipt image</a>
             {" "}· {(Number(expense.receipt.fileSizeBytes) / 1024).toFixed(0)} KB · uploaded <LocalDate iso={expense.receipt.uploadedAt.toISOString()} /> (full resolution, private — only expense participants can open it)
           </p>
         ) : (
-          <p className="text-sm text-neutral-500">No receipt uploaded yet. Start from the real bill: add a photo of it, then itemize below.</p>
+          <p className="text-sm text-neutral-500">No receipt uploaded yet. Start from the real bill: add a photo of it, then itemize below. You can keep both the itemized receipt and the signed slip.</p>
         )}
         {!expense.voidedAt && isPayer && (
           <form action={uploadReceiptForm} encType="multipart/form-data" className="mt-3 flex flex-wrap items-end gap-2">
             <input type="hidden" name="expenseId" value={id} />
             <div>
-              <Label htmlFor="receipt-file">{expense.receipt ? "Replace receipt" : "Upload receipt"}</Label>
+              <Label htmlFor="receipt-role">Photo is</Label>
+              <select id="receipt-role" name="role" defaultValue={expense.receipts.some((r) => r.role === "itemized") && !expense.receipts.some((r) => r.role === "signed_slip") ? "signed_slip" : "itemized"} className="min-h-11 rounded-lg border border-neutral-300 bg-white px-2 text-sm md:min-h-9">
+                <option value="itemized">Itemized receipt</option>
+                <option value="signed_slip">Signed slip</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="receipt-file">Upload photo</Label>
               <input id="receipt-file" name="receipt" type="file" accept="image/*,.pdf" capture="environment" required className="block max-w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-brand-light file:px-3 file:py-2 file:text-sm file:font-semibold file:text-brand-dark" />
             </div>
-            <Button type="submit" variant="secondary">Save receipt</Button>
+            <Button type="submit" variant="secondary">Save photo</Button>
+            <p className="w-full text-xs text-neutral-400">Replacing one photo leaves the other untouched.</p>
           </form>
         )}
         {!expense.voidedAt && !isPayer && (
@@ -86,6 +129,77 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           <ReceiptScanner expenseId={expense.id} receiptId={expense.receipt.id} currency={expense.currency} />
         )}
       </Card>
+
+      {!expense.voidedAt && (
+        <Card>
+          <h2 className="mb-1 font-semibold">Bill composition</h2>
+          <p className="mb-2 text-sm text-neutral-500">
+            Split mode: <b className="text-ink">{mode}</b>. Tax and tip follow the split basis unless a charge says otherwise.
+          </p>
+          <div className="space-y-1 text-sm">
+            <div className="flex justify-between"><span className="text-neutral-500">Items subtotal</span><b>{formatMoney(itemsTotal, expense.currency)}</b></div>
+            {expense.charges.map((charge) => (
+              <div key={charge.id} className="flex justify-between">
+                <span className="text-neutral-500">{charge.label}{charge.allocation !== "inherit" ? ` (${charge.allocation})` : ""}</span>
+                <b>{formatMoney(charge.amountInCents, expense.currency)}</b>
+              </div>
+            ))}
+            {unaccounted !== 0 && (
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Unaccounted difference</span>
+                <b className={unaccounted < 0 ? "text-red-700" : ""}>{formatMoney(unaccounted, expense.currency)}</b>
+              </div>
+            )}
+            <div className="flex justify-between border-t border-neutral-200 pt-1">
+              <span className="font-medium">Final total</span>
+              <b>{formatMoney(expense.amountInCents, expense.currency)}</b>
+            </div>
+          </div>
+          <div className="mt-3 divide-y divide-neutral-100">
+            {expense.splits.map((split) => (
+              <div key={split.userId} className="flex flex-wrap items-baseline justify-between gap-2 py-1.5 text-sm">
+                <span className="font-medium">{nameOf(split.userId)}</span>
+                <span className="text-xs text-neutral-500">
+                  items {formatMoney(split.itemsInCents, expense.currency)} · tax {formatMoney(split.taxInCents, expense.currency)} · tip {formatMoney(split.tipInCents, expense.currency)}
+                  {split.feesInCents !== 0 && <> · fees {formatMoney(split.feesInCents, expense.currency)}</>}
+                  {split.discountsInCents !== 0 && <> · discounts {formatMoney(split.discountsInCents, expense.currency)}</>}
+                  {split.unaccountedInCents !== 0 && <> · unaccounted {formatMoney(split.unaccountedInCents, expense.currency)}</>}
+                </span>
+                <b>{formatMoney(split.amountOwedInCents, expense.currency)}</b>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-sm">
+            <Link className="font-medium text-brand hover:underline" href={`/expenses/${expense.id}/edit`}>
+              Edit items, charges, mode or total
+            </Link>
+          </p>
+        </Card>
+      )}
+
+      {!expense.voidedAt && (
+        <Card>
+          <h2 className="mb-1 font-semibold">Add tip</h2>
+          <p className="mb-3 text-sm text-neutral-500">
+            Saved before the tip was known? Add it here — the total and shares update together, with a preview first.
+          </p>
+          <AddTipCard
+            expenseId={expense.id}
+            currency={expense.currency}
+            totalInCents={expense.amountInCents}
+            itemsSubtotalCents={itemsTotal}
+            mode={mode}
+            participants={expense.splits.map((split) => ({
+              id: split.userId, name: nameOf(split.userId), owedInCents: split.amountOwedInCents,
+            }))}
+            items={expense.items.map((it) => ({ amountInCents: it.amountInCents, assignedToUserIds: assigneesOf(it) }))}
+            splitValues={(expense.splitValues ?? null) as Record<string, number> | null}
+            version={expense.version}
+            settlementsExist={settlementsExist}
+            meId={me.id}
+          />
+        </Card>
+      )}
 
       {/* Itemization: every line item, assigned to exactly who shared it. */}
       <Card>
@@ -130,7 +244,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
               <b>{formatMoney(itemsTotal, expense.currency)}</b>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-neutral-500">{remainder >= 0 ? "Not itemized (tax, tip, extras — split equally)" : "Items exceed the bill by"}</span>
+              <span className="text-neutral-500">{remainder >= 0 ? "Not itemized (tax, tip, extras — see composition above)" : "Items exceed the bill by"}</span>
               <b className={remainder < 0 ? "text-red-700" : ""}>{formatMoney(Math.abs(remainder), expense.currency)}</b>
             </div>
           </>
@@ -167,13 +281,13 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         <Card>
           <h2 className="mb-1 font-semibold">Apply itemization to the split</h2>
           <p className="mb-3 text-sm text-neutral-500">
-            So far the items are notes. Applying them rewrites what each person owes for this expense: every item goes to the people who shared it, and the un-itemized remainder ({formatMoney(Math.max(remainder, 0), expense.currency)} of tax, tip and extras) splits equally across everyone.
-            {remainder < 0 && <span className="font-medium text-red-700"> The items currently add up to more than the bill — fix that first.</span>}
+            Applying itemization rewrites what each person owes: every item goes to the people who shared it, and tax/tip charges follow what each person ordered. A legacy expense with no charge lines keeps its previous equal-remainder amounts exactly.
+            {remainder < 0 && <span className="font-medium text-red-700"> The items add up to more than the bill — the gap becomes an explicit unaccounted difference you can resolve on the edit page.</span>}
           </p>
           {isPayer ? (
             <form action={applyItemizationForm}>
               <input type="hidden" name="expenseId" value={id} />
-              <Button type="submit" disabled={remainder < 0}>Apply itemized split</Button>
+              <Button type="submit">Apply itemized split</Button>
             </form>
           ) : (
             <p className="text-xs text-neutral-400">Only {nameOf(expense.paidById)}, who paid, can apply the itemization.</p>

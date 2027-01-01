@@ -20,8 +20,8 @@ describe("description gates Save like amount (#341)", () => {
       expect(src).toContain('"Add a description and an amount to save."');
     }
     expect(add).toContain("disabled={saveBlocked}");
-    expect(group).toContain("disabled={!!validationError || !!missingHint}");
-    expect(edit).toContain("disabled={!!validationError || !!saveHint}");
+    expect(group).toContain("disabled={saving || !!validationError || !!missingHint}");
+    expect(edit).toContain("disabled={saving || !!validationError || !!saveHint}");
   });
 
   it("group and edit descriptions are controlled so the check can see them", () => {

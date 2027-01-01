@@ -10,11 +10,15 @@ import type { PickerPerson } from "./ParticipantPicker";
 
 export type { SplitMode };
 
+// #360: capture is not split mode — all five modes are always
+// visible, including right after a scan. Switching preserves items,
+// assignments, charges and each mode's remembered inputs.
 const MODES: { value: SplitMode; label: string; hint: string }[] = [
+  { value: "items", label: "Items", hint: "By what each person ordered; tax and tip follow." },
   { value: "equal", label: "Equal", hint: "Everyone selected pays the same." },
   { value: "exact", label: "Exact", hint: "Enter what each person owes." },
   { value: "percentage", label: "Percent", hint: "Percentages must total 100%." },
-  { value: "shares", label: "Shares", hint: "Weights — a couple can count as 2." },
+  { value: "shares", label: "Shares", hint: "Weights — a couple can count as 2, tax and tip follow." },
 ];
 
 export function SplitModePicker({
@@ -28,7 +32,7 @@ export function SplitModePicker({
     <div>
       <Label>How to split</Label>
       <input type="hidden" name="mode" value={mode} />
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1 sm:grid-cols-4" role="group" aria-label="Split mode">
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-neutral-100 p-1 sm:grid-cols-5" role="group" aria-label="Split mode">
         {MODES.map((option) => (
           <button
             key={option.value}
@@ -119,7 +123,7 @@ export function SplitParticipantRows({
                     type="number"
                     inputMode="decimal"
                     step={mode === "exact" ? amountStep(currency) : "1"}
-                    min={mode === "shares" ? "1" : "0"}
+                    min="0"
                     max={mode === "percentage" ? "100" : mode === "shares" ? "1000" : undefined}
                     value={values[person.id] ?? (mode === "shares" ? "1" : "")}
                     onChange={(event) => onValuesChange({ ...values, [person.id]: event.target.value })}
