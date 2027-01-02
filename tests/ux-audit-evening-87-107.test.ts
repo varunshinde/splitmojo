@@ -8,7 +8,7 @@ import fs from "fs";
 // the 22rem dashboard rail at desktop viewport; the PR #95 viewport
 // breakpoint cannot see container width.
 const read = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
-const activity = read("app/activity/page.tsx");
+const activity = read("components/ActivityList.tsx");
 const balanceViz = read("components/BalanceViz.tsx");
 const settleRow = balanceViz.slice(balanceViz.indexOf("export function SettleRow"));
 
@@ -27,9 +27,10 @@ describe("activity amounts form one flush-right column (#107)", () => {
     expect(activity).not.toContain("min-h-11 shrink-0 items-center px-1");
   });
   it("every money row carries the measured amount hook, tabular and unbreakable", () => {
-    // #279 adds a label hook per money row (data-activity-amount-label).
-    expect(activity.match(/data-activity-amount(?![-\w])/g)).toHaveLength(2);
-    expect(activity.match(/data-activity-amount-label/g)).toHaveLength(2);
+    // One column component serves every kind of row; #279 adds the label
+    // hook (data-activity-amount-label).
+    expect(activity.match(/data-activity-amount(?![-\w])/g)).toHaveLength(1);
+    expect(activity.match(/data-activity-amount-label/g)).toHaveLength(1);
     expect(activity).toContain("whitespace-nowrap text-base font-semibold tabular-nums");
   });
   it("deleted expenses leave the feed; deletion is recorded (#352)", () => {
@@ -38,7 +39,7 @@ describe("activity amounts form one flush-right column (#107)", () => {
   });
   it("totals keep ink/neutral tones, no signed-effect recoloring", () => {
     expect(activity).not.toContain("text-owe");
-    expect(activity).toContain("tabular-nums text-neutral-600");
+    expect(activity).toContain('item.type === "settlement" ? "text-neutral-600"');
   });
 });
 

@@ -56,12 +56,14 @@ function dataObj(data: unknown): Record<string, unknown> {
 export function renderActivity(
   a: ActivityLike,
   labelOf: (userId: string | null) => string,
+  viewerId?: string,
 ): string {
   // Legacy rows (pre-R1) keep their stored text.
   if (a.data === null || a.data === undefined) return a.message;
   const d = dataObj(a.data);
   const actor = labelOf(a.userId);
-  const subject = labelOf(a.subjectId);
+  const subject = viewerId && a.subjectId === viewerId ? "you" : labelOf(a.subjectId);
+  const expense = `“${String(d.description ?? "an expense")}”`;
   switch (a.type) {
     case "member_invited":
       return `${actor} invited ${subject} to the group`;
@@ -70,23 +72,32 @@ export function renderActivity(
     case "member_left":
       return `${actor} left the group`;
     case "expense_added":
-      return `${actor} added expense "${String(d.description ?? "")}"`;
+      return `${actor} added ${expense}`;
     // Lines from before the expense was named in the row keep their text.
     case "expense_edited": {
       if (!d.description) return a.message;
       const what = changedWords(d);
-      return `${actor} edited expense "${String(d.description)}"${what ? `: changed ${what}` : ""}`;
+      return `${actor} edited ${expense}${what ? `: changed ${what}` : ""}`;
     }
     case "expense_itemized":
-      return d.description ? `${actor} split "${String(d.description)}" by its receipt items` : a.message;
+      return d.description ? `${actor} split ${expense} by its receipt items` : a.message;
     case "expense_tip_added":
-      return d.description ? `${actor} ${d.replaced ? "replaced the tip on" : "added a tip to"} "${String(d.description)}"` : a.message;
+      return d.description ? `${actor} ${d.replaced ? "replaced the tip on" : "added a tip to"} ${expense}` : a.message;
     case "expense_receipt_added":
-      return `${actor} added a receipt photo to "${String(d.description ?? "")}"`;
+      return `${actor} added a receipt photo to ${expense}`;
+    case "expense_moved": {
+      if (d.to === "group") return `${actor} moved ${expense} into the group`;
+      // Whoever it was moved away from is not told who has it now.
+      if (d.fromUserId === viewerId) return `${actor} moved ${expense} from you to someone else`;
+      const name = (id: unknown) => (id === viewerId ? "you" : labelOf(typeof id === "string" ? id : null));
+      return `${actor} moved ${expense} from ${name(d.fromUserId)} to ${name(d.toUserId)}`;
+    }
+    case "group_created":
+      return `${actor} created the group`;
     case "expense_voided":
-      return `${actor} deleted expense "${String(d.description ?? "")}"`;
+      return `${actor} deleted ${expense}`;
     case "expense_restored":
-      return `${actor} restored expense "${String(d.description ?? "")}"`;
+      return `${actor} restored ${expense}`;
     case "settlement": {
       const from = labelOf(typeof d.fromUserId === "string" ? d.fromUserId : null);
       const verb = SETTLEMENT_VERBS[String(d.verb ?? "recorded")] ?? "recorded";

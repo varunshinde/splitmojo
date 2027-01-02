@@ -38,7 +38,7 @@ describe("#170 settle scope selector cannot force page overflow", () => {
 });
 
 describe("#166/#167 activity rows show status and wrap", () => {
-  const src = readFileSync("app/activity/page.tsx", "utf8");
+  const src = readFileSync("components/ActivityList.tsx", "utf8");
   it("settlement status badges + consequences render", () => {
     expect(src).toContain("Pending confirmation");
     expect(src).toContain("doesn't count until confirmed");

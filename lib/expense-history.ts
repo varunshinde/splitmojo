@@ -110,6 +110,7 @@ export const HISTORY_TYPES = [
   "expense_tip_added",
   "expense_receipt_added",
   ...QUIET_TYPES,
+  "expense_moved",
   "expense_voided",
   "expense_restored",
 ];
@@ -133,6 +134,8 @@ export function historyWords(row: { type: string; data: unknown }): string {
       return `removed the item "${String((row.data as { item?: unknown } | null)?.item ?? "")}"`;
     case "expense_items_scanned":
       return "added items from a receipt scan";
+    case "expense_moved":
+      return (row.data as { to?: unknown } | null)?.to === "group" ? "moved this expense into the group" : "moved this expense to another friend";
     case "expense_voided":
       return "deleted this expense";
     case "expense_restored":

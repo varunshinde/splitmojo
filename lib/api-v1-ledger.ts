@@ -30,6 +30,7 @@ import { currencyDecimals, MAX_MINOR_UNITS, maxMinorFor } from "./currency";
 import type { NotificationKind } from "./notification-rules";
 import { expensePeople, notify } from "./notifications";
 import { isBlockedPair } from "./blocks";
+import { MoveError, moveOptions, moveToFriend, moveToGroup, type MoveProblem } from "./expense-move";
 import { expenseScope, inItsGroup, isParty, mayEditExpense, mayManageBill, peopleProblem, type ExpenseParties } from "./expense-access";
 import {
   expenseClaimPayload, findIdempotencyReplay, idempotencyClaim, IdempotencyConflictError,
@@ -230,6 +231,12 @@ export const settlementCreateSchema = z.object({
   // #347: see expenseCreateSchema.
   idempotencyKey: z.string().min(1).max(128).optional(),
 });
+
+/** Into a group, or from one friend to another. */
+export const moveExpenseSchema = z.union([
+  z.object({ groupId: idSchema, baseVersion: z.number().int().positive().optional() }),
+  z.object({ fromUserId: idSchema, toUserId: idSchema, baseVersion: z.number().int().positive().optional() }),
+]);
 
 type ExpenseCreateBody = z.infer<typeof expenseCreateSchema>;
 type ExpensePatchBody = z.infer<typeof expensePatchSchema>;
@@ -837,6 +844,47 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
   return apiJson({ expense: await savedDetail(me.id, expenseId) });
 }
 
+const MOVE_FAILURES: Record<MoveProblem, [status: number, code: string]> = {
+  not_found: [404, "expense_not_found"],
+  deleted: [409, "expense_voided"],
+  in_group: [409, "expense_in_group"],
+  stale: [409, "expense_version_conflict"],
+  not_member: [403, "not_a_group_member"],
+  people_missing: [409, "people_not_in_group"],
+  people_waiting: [409, "people_not_joined"],
+  bad_swap: [400, "invalid_request"],
+  blocked: [400, "participant_out_of_scope"],
+  payer_waiting: [400, "payer_pending_not_participant"],
+};
+
+async function moving<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof MoveError) fail(...MOVE_FAILURES[e.problem], e.message);
+    throw e;
+  }
+}
+
+export async function getMoveOptions(me: User, expenseId: string) {
+  const { groups, outsidePayments, ...rest } = await moving(() => moveOptions(me, expenseId));
+  return apiJson({
+    ...rest,
+    // Earlier payments outside groups stay there when the expense moves.
+    hasOutsidePayments: outsidePayments,
+    groups: groups.map(({ missing, waiting, ...g }) => ({ ...g, notInGroup: missing, notJoined: waiting })),
+  });
+}
+
+export async function moveExpense(me: User, expenseId: string, body: z.infer<typeof moveExpenseSchema>) {
+  await moving(() =>
+    "groupId" in body
+      ? moveToGroup(me, expenseId, body.groupId, body.baseVersion)
+      : moveToFriend(me, expenseId, body.fromUserId, body.toUserId, body.baseVersion),
+  );
+  return apiJson({ expense: await savedDetail(me.id, expenseId) });
+}
+
 /** Delete endpoint (#352): payer or any participant; soft delete
  *  (voidedAt) hidden from normal lists/search, receipt removed,
  *  activity recorded, payer/deleter can restore. */
@@ -983,7 +1031,7 @@ export async function applyItemization(me: User, expenseId: string) {
           subjectId: expense.paidById,
           expenseId,
           message: `Itemized split applied to "${expense.description}"`,
-          data: { description: expense.description },
+          data: { description: expense.description, participantIds: expensePeople(expense) },
         },
       });
     });

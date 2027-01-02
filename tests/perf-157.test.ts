@@ -28,8 +28,9 @@ describe("perf dedupe + lean selects (#157)", () => {
   it("activity feed is bounded and pickers use lean group summaries", () => {
     // #276: bounded load-older (cap 1000, one extra record per source
     // to measure overflow) replaces the fixed 100 fetch.
-    expect(read("app/activity/page.tsx")).toContain("getMyRecentActivityRecords(me.id, show + 1)");
-    expect(read("app/activity/page.tsx")).toContain("MAX_SHOW = 1000");
+    expect(read("app/activity/page.tsx")).toContain("getActivityFeed(me, { take: show })");
+    expect(read("lib/activity-feed.ts")).toContain("take: take + 1");
+    expect(read("components/ActivityList.tsx")).toContain("MAX_SHOW = 1000");
     expect(read("app/settings/page.tsx")).toContain("getMyGroupSummaries");
     expect(read("app/expenses/new/page.tsx")).toContain("getMyGroupSummaries");
   });

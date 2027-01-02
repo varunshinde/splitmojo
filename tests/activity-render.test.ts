@@ -15,7 +15,7 @@ const labelOf = (viewer: string) => (id: string | null) => userLabel(id ? users[
 describe("activity rendering (R1)", () => {
   it("renders names from current rows — a tombstoned actor reads 'Deleted user'", () => {
     const a = { type: "expense_added", userId: "ghost", subjectId: "alice", message: "stored fallback", data: { description: "Flights" } };
-    expect(renderActivity(a, labelOf("alice"))).toBe('Deleted user added expense "Flights"');
+    expect(renderActivity(a, labelOf("alice"))).toBe('Deleted user added “Flights”');
   });
 
   it("member_invited renders the subject by id, never a stored email", () => {

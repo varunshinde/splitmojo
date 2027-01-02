@@ -74,6 +74,12 @@ export function itemRows(expenseId: string, items: CompositionItem[]) {
   }));
 }
 
+/** Everyone an activity line is about, so a line outside any group shows
+ *  up in their feeds, including for someone an edit took off. */
+const peopleOn = (...sides: { paidById: string; splits: { userId: string }[] }[]) => [
+  ...new Set(sides.flatMap((e) => [e.paidById, ...e.splits.map((s) => s.userId)])),
+];
+
 export interface ReceiptFileInput {
   fileName: string;
   data: Buffer;
@@ -168,7 +174,7 @@ export async function attachReceipts(
         data: {
           groupId: expense.groupId, userId: me.id, type: "expense_receipt_added", subjectId: expense.paidById,
           expenseId: expense.id, message: `Receipt photo added to "${expense.description}"`,
-          data: { description: expense.description },
+          data: { description: expense.description, participantIds: peopleOn(expense) },
         },
       });
     }
@@ -383,6 +389,7 @@ export async function recomposeExpense(
           ...input.activityData,
           description: after.description,
           ...expenseChanges(before, after),
+          participantIds: peopleOn(before, after),
           expenseId: expense.id,
           splitMode: input.mode,
           totalInCents: input.totalInCents,
@@ -457,7 +464,7 @@ export async function savePlainEdit(expense: SavedComposition, edit: PlainEdit):
       data: {
         groupId: expense.groupId, userId: edit.actorId, type: "expense_edited", subjectId: after.paidById,
         expenseId: expense.id, message: `Expense "${after.description}" edited`,
-        data: { description: after.description, ...changes },
+        data: { description: after.description, ...changes, participantIds: peopleOn(before, after) },
       },
     });
   });

@@ -5,7 +5,9 @@ import { requireUser } from "@/lib/auth";
 import { getFriends, getMyGroup } from "@/lib/data";
 import { prisma } from "@/lib/db";
 import { isParty, mayEditExpense } from "@/lib/expense-access";
-import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
+import { getActivityFeed } from "@/lib/activity-feed";
+import { ActivityFooter, ActivityList, parseShow } from "@/components/ActivityList";
+import { ActivityBoundaryScroll } from "@/components/ActivityBoundaryScroll";
 import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { groupSettlePlan } from "@/lib/scopes";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
@@ -32,7 +34,7 @@ import { cookies } from "next/headers";
 import { GROUP_INVITE_ECHO_COOKIE, parseAuthFormEcho } from "@/lib/auth-form-echo";
 export const dynamic = "force-dynamic";
 
-export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; view?: string; notice?: string; error?: string }> }) {
+export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; show?: string; view?: string; notice?: string; error?: string }> }) {
   const me = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
@@ -47,24 +49,6 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   if (!group) notFound();
   // #323: typed invite email survives an invite error (echo cookie).
   const inviteEmailEcho = sp.error ? parseAuthFormEcho((await cookies()).get(GROUP_INVITE_ECHO_COOKIE)?.value).email : "";
-
-  // R1: activity text is rendered from user ids against CURRENT rows, so
-  // renames and deletions ("Deleted user") show correctly with no stored
-  // names. People who left the group are looked up too.
-  const activityUserIds = new Set<string>();
-  for (const a of group.activities) {
-    if (a.userId) activityUserIds.add(a.userId);
-    if (a.subjectId) activityUserIds.add(a.subjectId);
-    const d = a.data as { fromUserId?: unknown } | null;
-    if (d && typeof d.fromUserId === "string") activityUserIds.add(d.fromUserId);
-  }
-  const memberUserById = new Map<string, LabelUser>(group.members.map((m) => [m.userId, m.user as LabelUser]));
-  const missingIds = [...activityUserIds].filter((u) => !memberUserById.has(u));
-  const extraUsers = missingIds.length
-    ? await prisma.user.findMany({ where: { id: { in: missingIds } }, select: { id: true, name: true, email: true, isPlaceholder: true } })
-    : [];
-  const labelUserById = new Map<string, LabelUser>([...memberUserById, ...extraUsers.map((u): [string, LabelUser] => [u.id, u])]);
-  const activityLabelOf = (userId: string | null) => userLabel(userId ? labelUserById.get(userId) : undefined, me.id);
 
   // N2: an invited (not yet accepted) user sees ONLY the invitation —
   // no expenses, balances, member list or activity until they accept.
@@ -99,6 +83,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       </div>
     );
   }
+
+  const show = parseShow(sp.show);
+  const feed = tab === "activity" ? await getActivityFeed(me, { groupId: id, take: show }) : { items: [], hasOlder: false };
 
   // Group scope (#125): pool nets from this group's expenses and
   // confirmed settlements only, converted into the base currency —
@@ -616,19 +603,16 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         <div className="space-y-6">
           <section aria-label="Group activity" className="rounded-2xl bg-white px-5 py-5">
             <h2 className="mb-1 text-lg font-semibold">Activity</h2>
-            {group.activities.length === 0 ? (
+            <ActivityBoundaryScroll />
+            {feed.items.length === 0 ? (
               <p className="text-sm text-neutral-500">No activity yet.</p>
             ) : (
-              <div className="divide-y divide-neutral-100">
-                {group.activities.map((a) => (
-                  <div key={a.id} className="flex min-h-[52px] flex-col justify-center py-2 md:min-h-12">
-                    <span className="text-sm text-ink">{renderActivity(a, activityLabelOf)}</span>
-                    <span className="text-[13px] tabular-nums text-neutral-400"><LocalDateTime iso={a.createdAt.toISOString()} /></span>
-                  </div>
-                ))}
+              <div className="-mx-2 divide-y divide-neutral-100">
+                <ActivityList items={feed.items} meId={me.id} inGroup />
               </div>
             )}
           </section>
+          <ActivityFooter items={feed.items} show={show} hasOlder={feed.hasOlder} olderHref={`/groups/${id}?tab=activity&show=`} />
           <Card>
             <h2 className="mb-1 font-semibold">Trip Pass</h2>
             <p className="mb-2 text-sm text-neutral-500">{group.tripPasses.some((p) => hasProAccess({ isPro: false }, [p])) ? "An active Trip Pass gives this group Pro access." : "No active Trip Pass. A Pro member can grant one for 30 days."}</p>

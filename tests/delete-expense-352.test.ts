@@ -45,9 +45,9 @@ describe("#352 delete discoverability (source)", () => {
   it("deleted rows are filtered from friend/group/activity/search normal views", () => {
     expect(read("app/friends/[id]/page.tsx")).toContain("expenses.filter((e) => !e.voidedAt)");
     expect(read("app/groups/[id]/page.tsx")).toContain("visibleExpenses");
-    expect(read("lib/data.ts")).toContain("voidedAt: null, ...partyExpenses(userId)");
+    expect(read("lib/activity-feed.ts")).toContain("where: { voidedAt: null, AND:");
     expect(read("lib/search-data.ts")).toContain("{ voidedAt: null }");
-    expect(read("app/activity/page.tsx")).toContain("expense deleted — doesn't count");
+    expect(read("components/ActivityList.tsx")).toContain("expense deleted — doesn't count");
   });
 });
 
@@ -55,7 +55,7 @@ const hasDb = !!process.env.DATABASE_URL;
 const run = hasDb ? describe : describe.skip;
 run("#352 delete semantics (DB)", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let prisma: any, actions: any, authUtils: any, balances: any, searchForUser: any, getMyRecentActivityRecords: any;
+  let prisma: any, actions: any, authUtils: any, balances: any, searchForUser: any, getActivityFeed: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let alice: any, bob: any, stranger: any, group: any;
   const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
@@ -84,7 +84,7 @@ run("#352 delete semantics (DB)", () => {
     balances = await import("../lib/balances");
     authUtils = await import("../lib/auth-utils");
     searchForUser = (await import("../lib/search-data")).searchForUser;
-    getMyRecentActivityRecords = (await import("../lib/data")).getMyRecentActivityRecords;
+    getActivityFeed = (await import("../lib/activity-feed")).getActivityFeed;
     alice = await prisma.user.create({ data: { name: "Alice", email: `d352-alice-${suffix}@example.com`, passwordHash: "x", emailVerifiedAt: new Date() } });
     bob = await prisma.user.create({ data: { name: "Bob", email: `d352-bob-${suffix}@example.com`, passwordHash: "x", emailVerifiedAt: new Date() } });
     stranger = await prisma.user.create({ data: { name: "Stranger", email: `d352-stranger-${suffix}@example.com`, passwordHash: "x", emailVerifiedAt: new Date() } });
@@ -132,8 +132,8 @@ run("#352 delete semantics (DB)", () => {
     expect(await net()).toBe(-10000);
     // Hidden from search + activity expense rows; deletion recorded.
     expect((await searchForUser(alice.id, tag)).expenses.map((x: { id: string }) => x.id)).not.toContain(friendExpenseId);
-    const records = await getMyRecentActivityRecords(alice.id, 100);
-    expect(records.expenses.map((x: { id: string }) => x.id)).not.toContain(friendExpenseId);
+    const { items } = await getActivityFeed(alice, { take: 100 });
+    expect(items.map((x: { id: string }) => x.id)).not.toContain(friendExpenseId);
     const act = await prisma.activity.findFirst({ where: { type: "expense_voided", userId: bob.id }, orderBy: { createdAt: "desc" } });
     expect(act.message).toContain("deleted");
     expect(act.data.expenseId).toBe(friendExpenseId);

@@ -22,6 +22,7 @@ No ads, no daily limits, no premium paywall on the basics.
 - **Groups & friends** — roommates, trips, teams, family. Add friends by email and start splitting with them right away — no waiting for them to accept the request (they can accept whenever, and declining never erases expenses already recorded; a pending friend can share and pay, but is never offered as payer from outside the split). Invite people to groups before they even sign up — their share is waiting when they join. Friend requests reach existing users by email and surface on their dashboard — no push-notification infrastructure, just one query at page load.
 - **Feedback built in** — a Feedback link in the nav: tell us about a bug or an idea in up to 1,000 characters; it lands in the admin inbox.
 - **Everyone on an expense can edit it** — whoever paid, shares it, or added it can fix a typo, change the amount, re-split it in one tap via the pencil button on any expense row (dashboard, activity, group, friend), or from the receipt page. Items, tax, tip, fees, split mode and final total all edit on that one surface, with a live per-person delta preview before saving — including adding a tip after the expense was saved, even once settlements exist (participants are notified; settled amounts are never rewritten). Every change is recorded with who made it and what it touched, shown as the expense's History; two people editing at once never overwrite each other. Receipt photos can be added or replaced later by any of them. Rows also carry an **Add tip** link, so a manual expense needs no receipt photo to add tip later; if a tip is already included, you must explicitly choose **Add more tip** or **Replace tip**.
+- **Move an expense** — an expense outside groups can move into one of your groups, or from one friend to another, whoever on it asks: its amount, shares, items, receipts and history move with it, so nobody's total changes, only where it counts. Everyone on the expense has to be in the group first, and the website and app say who is missing. Another currency keeps its amount and counts at its worth in the group. Payments already recorded outside groups stay where they are.
 - **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
 - **Splits that fit the bill** — Items, Equal, Exact, Percent, or Shares (weights — a couple counts as 2, rent by nights stayed), always visible in every add/edit form including right after a scan (switching modes preserves items, assignments, charges and each mode's inputs). A bill is a composition — items subtotal + tax + fees − discounts + tip = final total — and tax/tip/fees/discounts follow the chosen split basis by default: proportional to what each person ordered in Items mode, to share weights in Shares, equally in Equal, by percentage in Percent, and in exact proportion in Exact (exact amounts stay authoritative), with a per-charge override (equal / by items / by shares / only selected people) when a charge should not follow the basis. Tip presets (15/18/20/25%, custom percent or amount) default to the pre-tax subtotal and update the final total for you. Available in in 50 currencies (USD, EUR, GBP, INR, JPY, AUD, CAD, AED and 42 more — each with its symbol and correct decimal places: yen/won are whole units, Kuwaiti dinar goes to three places) chosen with a searchable picker (code, name, or symbol). People are chosen with one searchable multi-select picker (dropdown on desktop, bottom sheet on phones) with live per-person share previews.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
@@ -31,7 +32,7 @@ No ads, no daily limits, no premium paywall on the basics.
 - **28 categories with icons** — groceries, rent, utilities, flights, hotels, pets, subscriptions… so insights actually mean something.
 - **Try before you sign up** — the homepage has a fully interactive demo (seeded group, working expenses, balances, settle-up, charts, and receipt splitting). Demo data never leaves the tab.
 - **Light, dark, or system** — a Light/Dark/System appearance toggle (sun/moon/half-circle icons in the public header, the signed-in desktop header, and the phone account menu, words in Settings, defaulting to your device; one choice carries from the landing page into the app and back out on logout) flips the whole app to a near-black blue-gray theme; the Split Coin keeps its exact teal/orange and its S-gap matches the surface behind it.
-- **Search, activity & export** — global search from anywhere (header pill or ⌘K/Ctrl+K) across your friends, groups, and expenses, with grouped results and contextual actions; expense rows are labeled as edit actions and show your exact share over the labeled total, recent searches sit above the Add expense / Scan receipt actions instead of replacing them, multi-word queries match every word in any order, and capped sections say "showing first N" instead of silently dropping matches. A full activity feed (latest 100 entries with a load-older control, amounts labeled expense total vs settlement with your share on each expense row, and row titles linking to the expense or ledger); Settings feedback appears inside the card you submitted, and payment-handle errors name the field without losing what you typed; and a complete JSON export of your data, any time.
+- **Search, activity & export** — global search from anywhere (header pill or ⌘K/Ctrl+K) across your friends, groups, and expenses, with grouped results and contextual actions; expense rows are labeled as edit actions and show your exact share over the labeled total, recent searches sit above the Add expense / Scan receipt actions instead of replacing them, multi-word queries match every word in any order, and capped sections say "showing first N" instead of silently dropping matches. A full activity feed: your expenses and payments, and everything in your groups, including edits, moves, photos, deletions and who joined (latest 100 entries with a load-older control, amounts labeled expense total vs settlement with your share on each expense row, and row titles linking to the expense or ledger). A group's Activity tab is exactly the part of that feed that belongs to the group; Settings feedback appears inside the card you submitted, and payment-handle errors name the field without losing what you typed; and a complete JSON export of your data, any time.
 
 ---
 
@@ -97,6 +98,8 @@ lib/
   api-v1-social.ts  mobile API friends + groups service (mirrors web action rules)
   api-v1-ledger.ts  mobile expenses · items · settlements · receipts (web guard order)
   api-v1-account.ts mobile insights · search · activity · push registration · profile/settings · trusted devices · export · signup/reset/change-password
+  activity-feed.ts  the one activity feed: yours, and a group's as its part of it (web + mobile)
+  expense-move.ts   moving an expense into a group or between friends (web + mobile)
   settle-ledger.ts  who may settle, balances between two people, pay-in currency (web + mobile)
   data.ts           every query scoped to the session user — the IDOR boundary
   notifications.ts  push: queue, sending rules at send time, security alerts
@@ -242,8 +245,8 @@ signup honestly reports that email is unavailable instead of faking success.
 | `/friends` · `/friends/[id]` | Friends with mini balance coins (absolute log tilt: bigger balance, bigger tilt, same on every page; email-only invitees shown by email once); per-friend pair coin + balance in plain words (invited placeholders shown by email once, then they/them), story timeline with signed effect + running balance per entry (foreign-currency rows show the original-currency share and its estimated converted value; third-party-paid group rows read group only and say why the pair balance does not move), settle up |
 | `/expenses/new` | Add expense: group **or** friends, participant picker, payer, category, split mode with live segmented-coin preview; scan-first receipt capture prefills it; currency defaults to the group's base currency in group context and to your default currency with friends (always changeable in the picker); missing-field and validation reasons sit at their field or under Save, future dates are blocked in the form, and a solo expense says so before and after saving |
 | `/settle` | Settle up by scope: chooser rows are labeled per scope with pending-payment notes; preselected via `?person=` (incl. group context) with a scope selector (this group / outside groups / everything with allocation preview) — editable amount, exact/partial/overpay copy, optional pay-in currency conversion, counterparty confirms each recorded payment; a stale person or group settle link explains itself instead of silently changing scope, and a settled origin group reframes the heading to the person being paid |
-| `/activity` | Your expense + settlement feed |
-| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (group coin, everyone's mini coins, Settle this group; invite-first state until the group has activity) · Expenses (list, add form, group spending below — month axis starts at first spending, viewer reads "You") · Members · Activity. Unknown tab values fall back to Balances; unknown/non-member groups show the branded not-found page (streamed shell, so HTTP 200) |
+| `/activity` | Your feed: expenses, payments, and everything in your groups |
+| `/groups` · `/groups/[id]?tab=…` | Groups; tabs: Balances (group coin, everyone's mini coins, Settle this group; invite-first state until the group has activity) · Expenses (list, add form, group spending below — month axis starts at first spending, viewer reads "You") · Members · Activity (this group's part of your feed). Unknown tab values fall back to Balances; unknown/non-member groups show the branded not-found page (streamed shell, so HTTP 200) |
 | `/search` | Redirects to `/dashboard` — search is the header pill / ⌘K overlay over every page (friends, groups, expenses, actions; scoped to your own data) |
 | `/settings` | Profile, change password, trusted devices, default split (one per scope, removable), storage, JSON export, delete account |
 | `/receipts/[id]` | Receipt view, OCR scan, itemization (param = expense id; participants only) |
@@ -256,6 +259,7 @@ signup honestly reports that email is unavailable instead of faking success.
 | `GET/POST /api/v1/groups` · `GET /api/v1/groups/:id` | Group list with nets · create with invites · group detail (member nets, settle plan, recorded payments, pending invitations, expense ledger) |
 | `POST /api/v1/groups/:id/members` · `accept-invite` · `decline-invite` · `leave` | Invite by email or user id · accept/decline invitations (declines are remembered) · leave at any balance, history preserved |
 | `POST /api/v1/expenses` · `POST /api/v1/groups/[id]/expenses` · `GET/PATCH /api/v1/expenses/[id]` · `POST /api/v1/expenses/[id]/add-tip` · `POST /api/v1/expenses/[id]/recompose` | Mobile expense create (all split modes, optionally with receipt `items` and `splitByItems`, or composition `splitMode` + `charges`, in the same write; optional `Idempotency-Key` header) · detail (additive `splitMode`/`charges`/`receipts`/breakdowns) · edit/recompose · add tip after save · delete/restore (soft delete hidden from normal lists/search; detail carries `deleted` plus legacy `voided`/`state`) · items + itemization · receipt upload with role |
+| `GET/POST /api/v1/expenses/[id]/move` | Where an expense outside groups can go (groups with who is missing, friends) · move it into a group (`groupId`) or from one friend to another (`fromUserId`, `toUserId`) |
 | `POST /api/v1/settlements` · `GET /api/v1/settlements/[id]` · `…/confirm · reject · void · confirm-void · reject-void` | Mobile settlements with the same pending-confirmation lifecycle as web (optional `Idempotency-Key` header on create) |
 | `GET /api/v1/settle/:personId` · `…/preview` | Every open balance with one person, each in the currency it settles in, plus the total across all of them · what a payment would record, before recording it |
 | `GET /api/v1/receipts/[id]` | Mobile receipt bytes (bearer auth, participants only, stored location never exposed) |
@@ -263,7 +267,8 @@ signup honestly reports that email is unavailable instead of faking success.
 | `GET /api/v1/insights?period=` · `GET /api/v1/search?q=` | Spending insights (this-month · last-month · 6-months; send `X-Time-Zone: <IANA zone>` so "this month" is the device-local month, UTC otherwise; response echoes `timeZone`/`today`) · global search over the viewer's own data |
 | `GET /api/v1/insights/explorer?period=&month=&with=` | Everything the web Insights page shows, from the same code: `period` 7d · 30d · month · 6m · all, `month` YYYY-MM, `with` a value from the returned `spentWithChoices`; also reads `X-Time-Zone` |
 | `PATCH /api/v1/me` · `GET/PUT /api/v1/settings/default-split` · `DELETE /api/v1/settings/default-split/:id` · `POST /api/v1/feedback` | Profile + default currency + paying in another currency · default splits (one per scope, PUT replaces) · in-app feedback (web limits) |
-| `GET /api/v1/activity?limit=&cursor=` | Activity feed (own active expenses, expense deletion/restore records, settlements, friend-request declines), newest first, cursor-paginated |
+| `GET /api/v1/activity?limit=&cursor=&events=all` | Activity feed, newest first, cursor-paginated: own active expenses, expense deletion/restore records, settlements, friend-request declines; with `events=all` also edits, moves, photos, members, and everything in the caller's groups |
+| `GET /api/v1/groups/:id/activity?limit=&cursor=` | One group's part of that full feed (members only) |
 | `POST /api/v1/auth/change-password` | Change password with the current one; other sessions revoked, trusted devices removed, calling session stays alive |
 | `GET /api/v1/trusted-devices` · `DELETE /api/v1/trusted-devices/:id` | Own trusted devices (optional `X-Device-Token` header flags the current one) · forget one device |
 | `DELETE /api/v1/me` | Delete the signed-in account. Body `{ currentPassword }`; same password re-check, throttle and tombstoning as web Settings (403 `current_password_wrong`, 429 `too_many_attempts`) |
@@ -432,12 +437,30 @@ enable composition editing in the app until it can display charges,
 breakdowns and both receipt roles; the server never silently
 diverges — legacy clients keep reading correct totals throughout.
 
+**Moving an expense (client contract).** Anyone who may edit an expense
+may move it while it is outside any group. `GET /api/v1/expenses/[id]/move`
+lists the caller's `groups` (`notInGroup` and `notJoined` name whoever is in
+the way; both empty means it can go there; `amountInGroupCents` is its worth
+in a group with another currency), the `people` on it, the `friends` it could
+go to, and `hasOutsidePayments`. `POST` takes `{ groupId }` or
+`{ fromUserId, toUserId }`, plus the `baseVersion` the caller saw, and answers
+with the expense. The friend takes over exactly the other person's part,
+including what they paid. Refusals change nothing: `409 people_not_in_group`,
+`409 people_not_joined` (someone with an account would lose sight of it until
+they accept; someone invited by email without one is fine),
+`409 expense_in_group`, `409 expense_version_conflict`,
+`403 not_a_group_member`, `400 participant_out_of_scope`.
+
 **Activity, password, devices, default splits (client contracts).** All four
 require the bearer session token; unauthenticated is `401 unauthorized`.
 
 - `GET /api/v1/activity?limit=50&cursor=<opaque>` — the web Activity feed:
   expenses you paid for or share, settlements you are a party to, and
-  friend-request declines involving you, newest first. `limit` defaults to
+  friend-request declines involving you, newest first. With `events=all` it
+  also has everything else in your groups and the changes to your expenses;
+  without it, app versions that do not know those types never see them.
+  `GET /api/v1/groups/:id/activity` is the same full feed for one group:
+  identical entries, members only. `limit` defaults to
   50 and clamps at 100; pass the previous response's `nextCursor` back as
   `cursor` for the next page (`nextCursor: null` = feed exhausted). Each item
   is rendered-ready, with the same wording as web:
@@ -460,8 +483,13 @@ require the bearer session token; unauthenticated is `401 unauthorized`.
   `type` is `expense`, `settlement` (actor = payer, subject = receiver,
   `data` carries `settlementId`, `amountCents`, `currency`, `status`,
   `recordedById`, `countsTowardBalance`, and `paidCurrency` /
-  `paidAmountCents` when paid in another currency), or `friend_request_declined`
-  (`data.declinedByMe`). `group` is null outside a group; amounts are integer
+  `paidAmountCents` when paid in another currency), `friend_request_declined`
+  (`data.declinedByMe`), or an event: `expense_deleted`, `expense_restored` and,
+  with `events=all`, `expense_edited`, `expense_moved`, `expense_receipt_added`,
+  `member_joined` and others. Show an event by its `message`; its `data` has
+  `expenseId` (null when the caller cannot open it), `description`,
+  `amountCents` and `currency`, each null when there is none. In a group,
+  `myShareCents` is null on expenses the caller is not part of. `group` is null outside a group; amounts are integer
   minor units; `createdAt` is a UTC instant — render it in the device zone.
   Bad paging input is `400 invalid_limit` / `400 invalid_cursor`.
 - `POST /api/v1/auth/change-password` with
