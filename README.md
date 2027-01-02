@@ -438,7 +438,7 @@ breakdowns and both receipt roles; the server never silently
 diverges — legacy clients keep reading correct totals throughout.
 
 **Moving an expense (client contract).** Anyone who may edit an expense
-may move it while it is outside any group. `GET /api/v1/expenses/[id]/move`
+may move it while it is outside any group (`canMove` in the detail). `GET /api/v1/expenses/[id]/move`
 lists the caller's `groups` (`notInGroup` and `notJoined` name whoever is in
 the way; both empty means it can go there; `amountInGroupCents` is its worth
 in a group with another currency), the `people` on it, the `friends` it could

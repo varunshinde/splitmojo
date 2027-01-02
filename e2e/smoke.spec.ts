@@ -247,7 +247,7 @@ test("move an expense between friends into the group; both activity pages say th
   const contextB = await authedContext(browser, state.tokenB);
   const pageB = await contextB.newPage();
   await pageB.goto(`/expenses/${expense.id}/edit`);
-  await pageB.getByLabel("Into a group").selectOption(state.groupId);
+  await pageB.getByLabel("Into a group").selectOption(state.groupId!);
   await pageB.getByRole("button", { name: "Move to group" }).click();
   await pageB.waitForURL(new RegExp(`/groups/${state.groupId}\\?tab=expenses`));
   await expect(pageB.getByText("Expense moved.")).toBeVisible();

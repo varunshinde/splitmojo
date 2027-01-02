@@ -498,6 +498,8 @@ export async function groupDetail(me: User, groupId: string, url: URL): Promise<
     // This server takes invited people on a group's expenses; older ones
     // refuse them, and the app must not offer it there.
     invitedCanShare: true,
+    // GET /api/v1/groups/:id/activity exists here.
+    hasActivity: true,
     formerMemberBalances: [...balances.entries()]
       .filter(([uid, v]) => v !== 0 && !memberRows.some((m) => m.userId === uid))
       .map(([userId, netCents]) => ({ userId, name: nameOf(userId), netCents })),

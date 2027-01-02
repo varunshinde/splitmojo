@@ -138,7 +138,8 @@ run("moving expenses, and one activity feed (DB)", () => {
 
       // Cat neither paid nor added it.
       const after = await move(cat, e.id, { groupId: g.id, baseVersion: before.expense.version });
-      expect(after).toMatchObject({ groupId: g.id, canEdit: true, version: before.expense.version + 1 });
+      expect(before.expense.canMove).toBe(true);
+      expect(after).toMatchObject({ groupId: g.id, canEdit: true, canMove: false, version: before.expense.version + 1 });
       for (const key of ["amountCents", "currency", "notes", "date", "splitMode", "splitValues", "participants", "items", "charges", "receipts", "createdById"]) {
         expect({ [key]: after[key] }).toEqual({ [key]: before.expense[key] });
       }

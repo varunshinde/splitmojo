@@ -387,6 +387,8 @@ export function expenseShape(expense: ExpenseRow, viewerId: string) {
     // Whether the viewer may change everything here and add photos.
     // Responses without it come from a server where only the payer may.
     canEdit: !expense.voidedAt && mayEditExpense(viewerId, expense) && inItsGroup(viewerId, expense),
+    // Whether it can go into a group or to another friend (…/move).
+    canMove: !expense.voidedAt && !expense.groupId && mayEditExpense(viewerId, expense),
     // #360 additive composition fields. Legacy clients ignore them;
     // amountCents and participants[].amountOwedCents are unchanged.
     splitMode: expense.splitMode ?? (expense.items.length > 0 ? "items" : null),
