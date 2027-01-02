@@ -95,14 +95,16 @@ run("N2: group invitations require acceptance (DB)", () => {
     expect(invites[0].invitedByName).toBe("Mallory");
   });
 
-  it("an invited user cannot be put on a group expense or a friend expense", async () => {
+  it("an invited user can be put on a group expense and sees none of it yet; a friend expense still needs a friend request", async () => {
     jar.set("session", tokenM);
     await actions.addGroupExpenseForm(form({
       groupId, description: "Trap dinner", amount: "100.00", currency: "USD", category: "Food",
       paidById: mallory.id, participantIds: [mallory.id, victim.id], mode: "equal",
     })).catch(() => {});
     const splits = await prisma.expenseSplit.findMany({ where: { userId: victim.id, expense: { groupId } } });
-    expect(splits.length).toBe(0);
+    expect(splits.map((s: { amountOwedInCents: number }) => s.amountOwedInCents)).toEqual([5000]);
+    expect(await data.getMyExpenses(victim.id)).toEqual([]);
+    expect(await data.getMyExpense(victim.id, splits[0].expenseId)).toBeNull();
     await expect(actions.addExpenseForm(form({
       context: "friends", description: "Trap loan", amount: "10.00", currency: "USD",
       paidById: mallory.id, participantIds: [victim.id],
@@ -117,21 +119,23 @@ run("N2: group invitations require acceptance (DB)", () => {
     const friendship = await prisma.friendship.findFirst({ where: { OR: [{ userAId: mallory.id, userBId: victim.id }, { userAId: victim.id, userBId: mallory.id }] } });
     expect(friendship.status).toBe("ACCEPTED");
     expect((await data.getMyGroups(victim.id)).map((g: { id: string }) => g.id)).toContain(groupId);
+    // What the group recorded meanwhile is theirs from now on.
+    expect((await data.getMyExpenses(victim.id)).map((e: { description: string }) => e.description)).toEqual(["Trap dinner"]);
   });
 
-  it("declining marks the invitation DECLINED (R10: remembered, not deleted); inviting an unregistered email creates an INVITED placeholder with no debt", async () => {
+  it("declining marks the invitation DECLINED (R10: remembered, not deleted); inviting an unregistered email creates an INVITED placeholder who can share costs", async () => {
     jar.set("session", tokenM);
     await expect(actions.addGroupMemberForm(form({ groupId, email: ghostEmail }))).rejects.toThrow(/NEXT_REDIRECT/);
     const ghost = await prisma.user.findUnique({ where: { email: ghostEmail } });
     expect(ghost.isPlaceholder).toBe(true);
     const gm = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: ghost.id, groupId } } });
     expect(gm.status).toBe("INVITED");
-    // The ghost cannot be charged either.
+    // No account yet is no obstacle either.
     await actions.addGroupExpenseForm(form({
       groupId, description: "Ghost dinner", amount: "50.00", currency: "USD", category: "Food",
       paidById: mallory.id, participantIds: [mallory.id, ghost.id], mode: "equal",
     })).catch(() => {});
-    expect(await prisma.expenseSplit.count({ where: { userId: ghost.id } })).toBe(0);
+    expect(await prisma.expenseSplit.count({ where: { userId: ghost.id, amountOwedInCents: 2500 } })).toBe(1);
     // Decline as the victim on a fresh invite from a second group.
     let url2 = "";
     try {

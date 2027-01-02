@@ -84,19 +84,17 @@ run("Re-audit 2: R5/R6/R7 (DB)", () => {
     await prisma.$disconnect();
   }, 60000);
 
-  it("R5: a participant cannot upload or replace the payer's receipt; the payer can", async () => {
+  it("R5 (Jan 2027): a participant can add and replace receipts; each photo counts against whoever added it", async () => {
     as(tokenB);
-    await expect(actions.uploadReceipt(expenseId, "receipt.png", PNG, "image/png")).rejects.toThrow(/only the payer/);
-    as(tokenA);
     const receipt = await actions.uploadReceipt(expenseId, "receipt.png", PNG, "image/png");
-    expect(receipt.id).toBeTruthy();
-    const payer = await prisma.user.findUnique({ where: { id: alice.id } });
-    expect(Number(payer.receiptStorageUsedBytes)).toBe(PNG.byteLength);
-    // Replace as the payer: counter reflects the new file, never negative.
+    expect(receipt.uploadedById).toBe(bob.id);
+    const used = async (id: string) => Number((await prisma.user.findUnique({ where: { id } })).receiptStorageUsedBytes);
+    expect([await used(alice.id), await used(bob.id)]).toEqual([0, PNG.byteLength]);
+    // Replacing gives Bob his storage back and charges Alice, never negative.
+    as(tokenA);
     const PNG2 = Buffer.concat([PNG, Buffer.alloc(100, 9)]);
     await actions.uploadReceipt(expenseId, "receipt2.png", PNG2, "image/png");
-    const payer2 = await prisma.user.findUnique({ where: { id: alice.id } });
-    expect(Number(payer2.receiptStorageUsedBytes)).toBe(PNG2.byteLength);
+    expect([await used(alice.id), await used(bob.id)]).toEqual([PNG2.byteLength, 0]);
   }, 30000);
 
   it("R5+R7/#80: voided expenses reject uploads and items; payer or voider can restore, other participants cannot", async () => {

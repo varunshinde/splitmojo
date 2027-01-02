@@ -45,7 +45,7 @@ describe("#352 delete discoverability (source)", () => {
   it("deleted rows are filtered from friend/group/activity/search normal views", () => {
     expect(read("app/friends/[id]/page.tsx")).toContain("expenses.filter((e) => !e.voidedAt)");
     expect(read("app/groups/[id]/page.tsx")).toContain("visibleExpenses");
-    expect(read("lib/data.ts")).toContain("voidedAt: null, OR:");
+    expect(read("lib/data.ts")).toContain("voidedAt: null, ...partyExpenses(userId)");
     expect(read("lib/search-data.ts")).toContain("{ voidedAt: null }");
     expect(read("app/activity/page.tsx")).toContain("expense deleted — doesn't count");
   });

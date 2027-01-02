@@ -11,10 +11,11 @@ import {
   type ChargeInput, type CompositionMode, type CompositionResult,
 } from "@/lib/composition";
 import {
-  attachReceipts, chargeRows, parseChargesForm, parseReceiptRole,
-  recomposeExpense, removeAllReceipts, splitRows, VersionConflictError,
-  type ReceiptFileInput,
+  attachReceipts, chargeRows, dropItem, editAlreadyLanded, parseChargesForm, parseReceiptRole,
+  recomposeExpense, removeAllReceipts, saveItem, savePlainEdit, splitRows, VersionConflictError,
+  type PlainEdit, type ReceiptFileInput,
 } from "@/lib/composition-server";
+import { expenseScope, isParty, mayManageBill, openTo, pairExpenses, peopleProblem } from "@/lib/expense-access";
 import { FormValidationError } from "@/lib/form-errors";
 import { netBetween } from "@/lib/balances";
 import { allocateScopes, type ScopeKey } from "@/lib/scopes";
@@ -30,7 +31,7 @@ import { summarizeGroupInviteOutcomes, type GroupInviteOutcome } from "@/lib/gro
 import { getAppUrl, sendEmail, friendInviteEmailHtml, friendRequestEmailHtml, groupInviteEmailHtml } from "@/lib/mail";
 import { issueVerificationToken } from "@/lib/email-tokens";
 import { areFriends, findFriendship, getMyExpense, resolveUserByEmail } from "@/lib/data";
-import { expenseCrossesBlock, isBlockedPair, isBlockedWithAny } from "@/lib/blocks";
+import { isBlockedPair, isBlockedWithAny } from "@/lib/blocks";
 import { displayPaymentHandle, PAYMENT_PROVIDER_LABEL, validatePaymentHandles, type PaymentHandlesFormState, type PaymentProvider } from "@/lib/payment-handoff";
 import { expensePeople, notify } from "@/lib/notifications";
 import {
@@ -583,7 +584,9 @@ export async function leaveGroupForm(formData: FormData) {
   const me = await requireUser();
   const groupId = String(formData.get("groupId") ?? "");
   const membership = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } } });
-  if (membership) {
+  // Turning down an invitation goes through declineGroupInviteForm, which
+  // remembers it.
+  if (membership?.status === "MEMBER") {
     await prisma.groupMember.delete({ where: { userId_groupId: { userId: me.id, groupId } } });
     await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_left", message: "A member left the group", data: {} } });
   }
@@ -659,40 +662,19 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
   if (input.notes) input.notes = capString(input.notes, MAX_NOTES_LEN, "notes");
   if (!Number.isInteger(input.amountInCents) || input.amountInCents <= 0) throw new Error("amount must be positive integer cents");
   if (input.participantIds.length === 0) throw new Error("at least one participant is required");
-  let allowedIds: Set<string>;
-  if (input.groupId) {
-    // N2: only ACCEPTED members can be charged — an invited (not yet
-    // accepted) member accrues no splits and no debt.
-    const members = await prisma.groupMember.findMany({ where: { groupId: input.groupId, status: "MEMBER" } });
-    if (!members.some((m) => m.userId === meId)) throw new Error("you are not a member of this group");
-    allowedIds = new Set(members.map((m) => m.userId));
-  } else {
-    // Friend expense: participants must be me, my ACCEPTED friends, or a
-    // PENDING request in either direction (adopted
-    // Dec 2026: a pending request no longer blocks splitting — the other
-    // person can accept whenever, and declining does NOT erase expenses
-    // already recorded; it only ends the request). Strangers (no
-    // friendship row) and BLOCKED rows grant no rights.
-    const friendships = await prisma.friendship.findMany({ where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: meId }, { userBId: meId }] } });
-    allowedIds = new Set([meId, ...friendships.map((f) => (f.userAId === meId ? f.userBId : f.userAId))]);
-    // #226: a pending friend may share (and then may pay), but may not
-    // be the payer from outside the split — that silently created a
-    // balance owed to someone whose request was never accepted.
-    const pendingIds = new Set(
-      friendships.filter((f) => f.status === "PENDING").map((f) => (f.userAId === meId ? f.userBId : f.userAId)),
-    );
-    if (pendingIds.has(input.paidById) && !input.participantIds.includes(input.paidById)) {
-      throw new FormValidationError("expense_invalid", "payer has a pending friend request and is not in the split");
-    }
+  // The group's members and the people invited to it, or my friends and
+  // pending friends (adopted Dec 2026, extended to group invitations Jan
+  // 2027): nobody has to accept before they can be split with, and
+  // declining does NOT erase expenses already recorded. Strangers and
+  // BLOCKED rows grant no rights. See lib/expense-access.ts.
+  const scope = await expenseScope(meId, input.groupId);
+  if (!scope.editorIsMember) throw new Error("you are not a member of this group");
+  const problem = await peopleProblem(meId, scope, { paidById: input.paidById, participantIds: input.participantIds });
+  if (problem === "out_of_scope") throw new Error("participant is not in scope for this expense");
+  if (problem === "payer_waiting") {
+    throw new FormValidationError("expense_invalid", "the payer has not accepted their invitation and is not in the split");
   }
-  for (const id of [...input.participantIds, input.paidById]) {
-    if (!allowedIds.has(id)) throw new Error("participant is not in scope for this expense");
-  }
-  // #331 defense in depth: even inside a shared group, a new charge
-  // directly across a block is refused with neutral copy.
-  if (await expenseCrossesBlock(meId, input.paidById, input.participantIds)) {
-    throw new FormValidationError("expense_invalid", "this expense can't be recorded with the selected people");
-  }
+  if (problem) throw new FormValidationError("expense_invalid", "this expense can't be recorded with the selected people");
   // Adopted Dec 5, 2026 at the owner's direction,
   // superseding the R11 pairwise rule: in a friend expense, participants
   // only need to be connected to the CREATOR — two of my friends who are
@@ -754,7 +736,7 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
       const created = await tx.expense.create({
         data: {
           groupId: input.groupId, description: input.description.trim(), amountInCents: input.amountInCents,
-          currency: input.currency, paidById: input.paidById, category: input.category,
+          currency: input.currency, paidById: input.paidById, createdById: meId, category: input.category,
           ...(input.date ? { date: input.date } : {}), notes: input.notes,
           splitMode: input.composition ? mode : input.itemSplits ? "items" : mode,
           splitValues: mode === "exact" || mode === "percentage" || mode === "shares" ? values : undefined,
@@ -786,7 +768,7 @@ async function createExpense(meId: string, input: CreateExpenseInput) {
         });
       }
       await tx.activity.create({
-        data: { groupId: input.groupId, userId: meId, type: "expense_added", subjectId: created.paidById, message: `Expense "${created.description}" added`, data: { description: created.description } },
+        data: { groupId: input.groupId, userId: meId, type: "expense_added", subjectId: created.paidById, expenseId: created.id, message: `Expense "${created.description}" added`, data: { description: created.description } },
       });
       return created;
     });
@@ -998,15 +980,15 @@ export async function addExpenseForm(formData: FormData) {
     throw e;
   }
   // Scan-first flow: the captured photo rides along with the create.
-  // The photo attaches through the same payer-only, quota-capped
-  // upload path as the receipt page; if it can't attach (someone else
-  // paid, quota, bad file) the expense still stands and we say so.
+  // The photo attaches through the same quota-capped upload path as the
+  // receipt page; if it can't attach (quota, bad file) the expense
+  // still stands and we say so.
   // A replayed submit skips this entirely — the winner already
   // attached it (or already reported that it couldn't).
   let notice: FlashCode | null = null;
   if (!replayed && receiptFiles.length > 0) {
     try {
-      const fresh = await prisma.expense.findUnique({ where: { id: expense.id } });
+      const fresh = await prisma.expense.findUnique({ where: { id: expense.id }, include: { splits: true } });
       if (!fresh) throw new Error("expense not found");
       await attachReceipts(me, fresh, receiptFiles);
     } catch {
@@ -1125,7 +1107,7 @@ export async function addGroupExpenseForm(formData: FormData) {
   }
   if (!created.replayed && groupReceiptFiles.length > 0) {
     try {
-      const fresh = await prisma.expense.findUnique({ where: { id: created.expense.id } });
+      const fresh = await prisma.expense.findUnique({ where: { id: created.expense.id }, include: { splits: true } });
       if (fresh) await attachReceipts(me, fresh, groupReceiptFiles);
     } catch { /* expense stands; photo can be added on the receipt page */ }
   }
@@ -1138,22 +1120,21 @@ export async function addGroupExpenseForm(formData: FormData) {
  *  restore and balances can be audited, but the expense disappears
  *  from normal lists/search and stops counting. Receipt FILE is
  *  removed; an activity entry records the deletion for participants. */
-/** Edit an expense. Composition and money changes are payer-only
- *  (#360 verifier D1: the payer is the creator-equivalent; other
- *  participants view the breakdown and may fix metadata only).
- *  Group expenses used to be completely
- *  read-only in the UI (no edit path existed at all); this is the single
+/** Edit an expense: everyone it involves may change all of it (Jan 2027;
+ *  money changes were payer-only before, #360 verifier D1). The single
  *  edit path for group and friend expenses alike.
  *
  *  Rules:
  *  - A voided expense cannot be edited (restore it first).
  *  - People already on the expense are always allowed; NEW participants
- *    must be current group members (group expenses) or the editor's
- *    accepted friends (friend expenses), and the payer must be one of the
- *    allowed people.
- *  - An expense WITH receipt items is metadata-only here: its amounts and
- *    splits belong to the itemization on the receipt page, and an edit
- *    must never silently rewrite splits behind the items' back. */
+ *    must be in the group or invited to it (group expenses) or the
+ *    editor's friends, pending ones included (friend expenses), and the
+ *    payer must be one of the allowed people.
+ *  - Every change is guarded by the version the editor saw, and recorded
+ *    with who made it and what it touched.
+ *  - An expense WITH receipt items only changes its money through the
+ *    composition payload; a legacy submit is metadata-only, because an
+ *    edit must never silently rewrite splits behind the items' back. */
 export async function editExpenseForm(formData: FormData) {
   const me = await requireUser();
   const expenseId = String(formData.get("expenseId") ?? "");
@@ -1164,32 +1145,26 @@ export async function editExpenseForm(formData: FormData) {
   const category = capString(formData.get("category") || "General", MAX_CATEGORY_LEN, "category") || "General";
   const date = parseDate(formData.get("date"));
   const notes = String(formData.get("notes") ?? "").trim() || null;
+  const editPath = `/expenses/${expenseId}/edit`;
+  const scope = await expenseScope(me.id, expense.groupId, expense);
+  const assertPeople = async (next: { paidById: string; participantIds: string[] }) => {
+    if (!scope.editorIsMember) throw new Error("you are not a member of this group");
+    const problem = await peopleProblem(me.id, scope, next, expense);
+    if (problem === "out_of_scope") throw new Error("payer must be part of this expense");
+    if (problem) redirect(flashUrl(editPath, "error", problem === "payer_waiting" ? "payer_not_accepted" : "expense_invalid"));
+  };
+  // Where to go after: someone who took themselves off a friend expense
+  // has nothing left to see there.
+  const donePath = expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard";
   // #360: one edit surface for composition and split mode. The new
   // form sends composition=1 with items, charges, mode, base version
-  // and an idempotency key. Only the payer may recompose; participants
-  // are view-only for money. Balances change only through the
+  // and an idempotency key. Balances change only through the
   // recompose transaction, and everyone involved is notified.
   if (String(formData.get("composition") ?? "") === "1") {
-    if (expense.paidById !== me.id) {
-      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_payer_only"));
-    }
     const currency = parseCurrencyForm(formData.get("currency"), `/expenses/${expenseId}/edit`);
     const amountInCents = parseAmountForm(formData.get("amount"), currency, `/expenses/${expenseId}/edit`);
     const paidById = String(formData.get("paidById") ?? expense.paidById);
-    const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((x) => x.userId)]);
-    if (expense.groupId) {
-      const members = await prisma.groupMember.findMany({ where: { groupId: expense.groupId, status: "MEMBER" } });
-      if (!members.some((m) => m.userId === me.id)) throw new Error("you are not a member of this group");
-      for (const m of members) allowed.add(m.userId);
-    } else {
-      const rows = await prisma.friendship.findMany({
-        where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
-        select: { userAId: true, userBId: true },
-      });
-      for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
-    }
-    if (!allowed.has(paidById)) throw new Error("payer must be part of this expense");
-    const participantIds = [...new Set(formData.getAll("participantIds").map(String))].filter((id) => allowed.has(id));
+    const participantIds = [...new Set(formData.getAll("participantIds").map(String))].filter((id) => scope.allowed.has(id));
     if (participantIds.length === 0) {
       redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "pick_participant"));
     }
@@ -1218,6 +1193,7 @@ export async function editExpenseForm(formData: FormData) {
     }, `/expenses/${expenseId}/edit`);
     const replay = await replayFromForm(me.id, "expense", claim, `/expenses/${expenseId}/edit`);
     if (!replay) {
+      await assertPeople({ paidById, participantIds });
       try {
         await recomposeExpense(expense, {
           totalInCents: amountInCents,
@@ -1236,7 +1212,8 @@ export async function editExpenseForm(formData: FormData) {
         });
       } catch (e) {
         if (e instanceof VersionConflictError) {
-          redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_version_conflict"));
+          if (await editAlreadyLanded(me.id, claim)) redirect(donePath);
+          redirect(flashUrl(editPath, "error", "expense_version_conflict"));
         }
         if (e instanceof Error && /must|required|negative|zero|sum/.test(e.message)) {
           redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_invalid"));
@@ -1250,99 +1227,76 @@ export async function editExpenseForm(formData: FormData) {
       });
     }
     revalidatePath("/dashboard");
-    redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard");
+    redirect(donePath);
   }
-  const itemCount = await prisma.expenseItem.count({ where: { expenseId } });
-  // Whoever was on it before or is on it now hears about the change.
-  const involved = expensePeople(expense);
-  // #347: an edit already updates one row, so a duplicate submit can
-  // never create a second expense — but it used to write a second
-  // "edited" activity line and re-notify everyone. A submit that
-  // changes nothing (the retry of one that already landed) is now a
-  // quiet success: no write, no activity, no notification.
-  let changed = description !== expense.description
-    || category !== expense.category
-    || notes !== expense.notes
-    || date.toISOString().slice(0, 10) !== expense.date.toISOString().slice(0, 10);
-
-  if (itemCount > 0) {
-    if (changed) {
-      await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
-    }
-  } else {
-    const currency = parseCurrencyForm(formData.get("currency"), `/expenses/${expenseId}/edit`);
-    const amountInCents = parseAmountForm(formData.get("amount"), currency, `/expenses/${expenseId}/edit`);
+  // #347: a submit that changes nothing (the retry of one that already
+  // landed) is a quiet success: no write, no activity, no notification.
+  let money: PlainEdit["money"];
+  if (expense.items.length === 0) {
+    const currency = parseCurrencyForm(formData.get("currency"), editPath);
+    const amountInCents = parseAmountForm(formData.get("amount"), currency, editPath);
     const paidById = String(formData.get("paidById") ?? expense.paidById);
-    const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((s) => s.userId)]);
-    if (expense.groupId) {
-      const members = await prisma.groupMember.findMany({ where: { groupId: expense.groupId, status: "MEMBER" } });
-      if (!members.some((m) => m.userId === me.id)) throw new Error("you are not a member of this group");
-      for (const m of members) allowed.add(m.userId);
-    } else {
-      const rows = await prisma.friendship.findMany({
-        where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
-        select: { userAId: true, userBId: true },
-      });
-      for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
-    }
-    if (!allowed.has(paidById)) throw new Error("payer must be part of this expense");
-    const participantIds = [...new Set(formData.getAll("participantIds").map(String))].filter((id) => allowed.has(id));
+    const participantIds = [...new Set(formData.getAll("participantIds").map(String))].filter((id) => scope.allowed.has(id));
     if (participantIds.length === 0) {
-      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "pick_participant"));
+      redirect(flashUrl(editPath, "error", "pick_participant"));
     }
+    await assertPeople({ paidById, participantIds });
     const mode = String(formData.get("mode") ?? "equal") as "equal" | "exact" | "percentage" | "shares";
-    let splits;
     try {
+      const values = Object.fromEntries(participantIds.map((userId) => [
+        userId,
+        mode === "exact"
+          ? parseExactMinor(formData.get(`exact_${userId}`), currency)
+          : mode === "percentage"
+            ? parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10)
+            : mode === "shares"
+              ? parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1
+              : 0,
+      ]));
       const payload = mode === "exact"
-        ? participantIds.map((userId) => ({ userId, amountOwedInCents: parseExactMinor(formData.get(`exact_${userId}`), currency) }))
+        ? participantIds.map((userId) => ({ userId, amountOwedInCents: values[userId] }))
         : mode === "percentage"
-          ? participantIds.map((userId) => ({ userId, percentage: parseInt(String(formData.get(`pct_${userId}`) ?? "0"), 10) }))
+          ? participantIds.map((userId) => ({ userId, percentage: values[userId] }))
           : mode === "shares"
-            ? participantIds.map((userId) => ({ userId, shares: parseInt(String(formData.get(`share_${userId}`) ?? "1"), 10) || 1 }))
+            ? participantIds.map((userId) => ({ userId, shares: values[userId] }))
             : participantIds;
-      splits = computeSplit(amountInCents, mode, payload);
+      money = { amountInCents, currency, paidById, mode, values, splits: computeSplit(amountInCents, mode, payload) };
     } catch {
-      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_invalid"));
+      redirect(flashUrl(editPath, "error", "expense_invalid"));
     }
-    const oldSplits = new Map(expense.splits.map((s) => [s.userId, s.amountOwedInCents]));
-    const moneyChanged = amountInCents !== expense.amountInCents
-      || currency !== expense.currency
-      || paidById !== expense.paidById
-      || splits.length !== oldSplits.size
-      || splits.some((s) => oldSplits.get(s.userId) !== s.amountOwedInCents);
-    if (moneyChanged && expense.paidById !== me.id) {
-      redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", "expense_payer_only"));
-    }
-    changed = changed || moneyChanged;
-    if (changed) {
-      await prisma.$transaction([
-        prisma.expense.update({
-          where: { id: expenseId },
-          data: { description, category, date, notes, amountInCents, currency, paidById },
-        }),
-        prisma.expenseSplit.deleteMany({ where: { expenseId } }),
-        prisma.expenseSplit.createMany({
-          data: splits.map((s) => ({ expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents })),
-        }),
-      ]);
-    }
-    involved.push(paidById, ...splits.map((s) => s.userId));
   }
-  if (changed) {
-    await prisma.activity.create({
-      data: { groupId: expense.groupId, userId: me.id, type: "expense_edited", subjectId: expense.paidById, message: `Expense "${description}" edited`, data: { description } },
+  const baseVersion = parseInt(String(formData.get("baseVersion") ?? ""), 10);
+  let saved = false;
+  try {
+    saved = await savePlainEdit(expense, {
+      actorId: me.id,
+      baseVersion: Number.isInteger(baseVersion) ? baseVersion : null,
+      details: { description, category, date, notes },
+      money,
     });
-    await notify({ kind: "expense_changed", to: involved, actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
+  } catch (e) {
+    if (e instanceof VersionConflictError) redirect(flashUrl(editPath, "error", "expense_version_conflict"));
+    throw e;
+  }
+  if (saved) {
+    // Whoever was on it before or is on it now hears about the change.
+    await notify({
+      kind: "expense_changed",
+      to: [...expensePeople(expense), ...(money ? expensePeople(money) : [])],
+      actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
+    });
   }
   revalidatePath("/dashboard");
-  redirect(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard");
+  redirect(donePath);
 }
 
 export async function deleteExpenseForm(formData: FormData) {
   const me = await requireUser();
   const expenseId = String(formData.get("expenseId") ?? "");
-  const expense = await getMyExpense(me.id, expenseId); // payer or participant only
-  if (!expense) throw new Error("expense not found");
+  const expense = await getMyExpense(me.id, expenseId);
+  // Payer or participant only: adding an expense for others is enough to
+  // edit it, not to delete it.
+  if (!expense || !isParty(me.id, expense)) throw new Error("expense not found");
   if (expense.voidedAt) throw new Error("expense already deleted");
   // #360: every attachment goes (itemized + signed slip), with the
   // payer's quota credited for all of them.
@@ -1352,7 +1306,7 @@ export async function deleteExpenseForm(formData: FormData) {
     data: { voidedAt: new Date(), voidedById: me.id, receiptId: null },
   });
   await prisma.activity.create({
-    data: { groupId: expense.groupId, userId: me.id, type: "expense_voided", subjectId: expense.paidById, message: `Expense "${expense.description}" deleted`, data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency } },
+    data: { groupId: expense.groupId, userId: me.id, type: "expense_voided", subjectId: expense.paidById, expenseId, message: `Expense "${expense.description}" deleted`, data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency } },
   });
   await notify({ kind: "expense_deleted", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   revalidatePath("/dashboard");
@@ -1373,7 +1327,7 @@ export async function restoreExpenseForm(formData: FormData) {
     data: { voidedAt: null, voidedById: null },
   });
   await prisma.activity.create({
-    data: { groupId: expense.groupId, userId: me.id, type: "expense_restored", subjectId: expense.paidById, message: `Expense "${expense.description}" restored`, data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency } },
+    data: { groupId: expense.groupId, userId: me.id, type: "expense_restored", subjectId: expense.paidById, expenseId, message: `Expense "${expense.description}" restored`, data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency } },
   });
   await notify({ kind: "expense_restored", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
   revalidatePath("/dashboard");
@@ -1385,8 +1339,8 @@ export async function addItemForm(formData: FormData) {
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
+  if (!mayManageBill(me.id, expense)) throw new Error("you are not a member of this group");
   if (expense.voidedAt) throw new Error("expense is deleted");
-  if (expense.paidById !== me.id) throw new Error("only the payer can change receipt items");
   const amountInCents = parseExactMinor(formData.get("amount"), expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Itemization v2: an item may be shared by a SUBSET of participants
@@ -1395,14 +1349,10 @@ export async function addItemForm(formData: FormData) {
   const multi = formData.getAll("assignedToUserIds").map(String).filter((uid) => participantIds.has(uid));
   const legacy = String(formData.get("assignedToUserId") ?? "");
   const assignedToUserIds = [...new Set(multi.length > 0 ? multi : legacy && participantIds.has(legacy) ? [legacy] : [])];
-  await prisma.expenseItem.create({
-    data: {
-      expenseId,
-      description: requireString(formData.get("description"), MAX_DESCRIPTION_LEN, "item description"),
-      amountInCents,
-      assignedToUserIds,
-      assignedToUserId: assignedToUserIds.length === 1 ? assignedToUserIds[0] : null,
-    },
+  await saveItem(me.id, expense, {
+    description: requireString(formData.get("description"), MAX_DESCRIPTION_LEN, "item description"),
+    amountInCents,
+    assignedToUserIds,
   });
   revalidatePath(`/receipts/${expenseId}`);
   redirect(`/receipts/${expenseId}`);
@@ -1414,17 +1364,16 @@ export async function deleteItemForm(formData: FormData) {
   const itemId = String(formData.get("itemId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
+  if (!mayManageBill(me.id, expense)) throw new Error("you are not a member of this group");
   if (expense.voidedAt) throw new Error("expense is deleted");
-  if (expense.paidById !== me.id) throw new Error("only the payer can change receipt items");
-  await prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId } });
+  await dropItem(me.id, expense, itemId);
   revalidatePath(`/receipts/${expenseId}`);
   redirect(`/receipts/${expenseId}`);
 }
 
 /**
  * Itemization v2: make the receipt items DRIVE the expense's splits.
- * Payer only (the receipt is the payer's evidence, R5). Each item splits
- * among its assignees (everyone when unassigned); the un-itemized rest
+ * Anyone on the expense may. Each item splits among its assignees (everyone when unassigned); the un-itemized rest
  * (tax, tip, extras) splits equally among all participants. Replaces the
  * split rows in one transaction and records the change in activity.
  */
@@ -1433,8 +1382,8 @@ export async function applyItemizationForm(formData: FormData) {
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
+  if (!mayManageBill(me.id, expense)) throw new Error("you are not a member of this group");
   if (expense.voidedAt) throw new Error("expense is deleted");
-  if (expense.paidById !== me.id) throw new Error("only the payer can apply itemization");
   if (expense.items.length === 0) throw new Error("no items to apply");
   const participantIds = [expense.paidById, ...expense.splits.map((s) => s.userId).filter((uid) => uid !== expense.paidById)];
   const items = expense.items.map((it) => ({
@@ -1468,23 +1417,27 @@ export async function applyItemizationForm(formData: FormData) {
         throw new Error("items total exceeds the expense total");
       }
       await prisma.$transaction(async (tx) => {
-        await tx.expense.update({
-          where: { id: expenseId },
+        const updated = await tx.expense.updateMany({
+          where: { id: expenseId, version: expense.version },
           data: { splitMode: "items", version: { increment: 1 } },
         });
+        if (updated.count !== 1) throw new VersionConflictError();
         await tx.expenseSplit.deleteMany({ where: { expenseId } });
         await tx.expenseSplit.createMany({ data: splitRows(expenseId, legacy) });
         if (legacy.charges.length > 0) {
           await tx.expenseCharge.createMany({ data: chargeRows(expenseId, legacy) });
         }
         await tx.activity.create({
-          data: { groupId: expense.groupId, userId: me.id, type: "expense_itemized", subjectId: expense.paidById, message: `Itemized split applied to "${expense.description}"`, data: { description: expense.description } },
+          data: { groupId: expense.groupId, userId: me.id, type: "expense_itemized", subjectId: expense.paidById, expenseId, message: `Itemized split applied to "${expense.description}"`, data: { description: expense.description } },
         });
       });
     }
   } catch (e) {
     if (e instanceof Error && /exceed|negative/.test(e.message)) {
       redirect(flashUrl(`/receipts/${expenseId}`, "error", "items_exceed_total"));
+    }
+    if (e instanceof VersionConflictError) {
+      redirect(flashUrl(`/receipts/${expenseId}`, "error", "expense_version_conflict"));
     }
     throw e;
   }
@@ -1507,7 +1460,7 @@ export async function uploadReceiptForm(formData: FormData) {
     // the other attachments untouched.
     await uploadReceipt(expenseId, (file as File).name, data, (file as File).type, parseReceiptRole(formData.get("role")));
   } catch {
-    // A storage-backend rejection (or payer/quota/validation failure) must
+    // A storage-backend rejection (or a quota/validation failure) must
     // land back on the receipt page with a readable error, never an
     // uncaught server-error page.
     redirect(flashUrl(`/receipts/${expenseId}`, "error", "receipt_upload_failed"));
@@ -1528,8 +1481,8 @@ export async function addOcrItemsForm(formData: FormData) {
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
+  if (!mayManageBill(me.id, expense)) throw new Error("you are not a member of this group");
   if (expense.voidedAt) throw new Error("expense is deleted");
-  if (expense.paidById !== me.id) throw new Error("only the payer can change receipt items");
   const descs = formData.getAll("itemDesc").map(String);
   const amounts = formData.getAll("itemAmount").map(String);
   const included = new Set(formData.getAll("includeIdx").map(String));
@@ -1556,6 +1509,13 @@ export async function addOcrItemsForm(formData: FormData) {
     expense.charges.every((c) => c.kind === "unaccounted" && c.source === "legacy");
   await prisma.$transaction(async (tx) => {
     await tx.expenseItem.createMany({ data: rows });
+    await tx.expense.update({ where: { id: expenseId }, data: { version: { increment: 1 } } });
+    await tx.activity.create({
+      data: {
+        groupId: expense.groupId, userId: me.id, type: "expense_items_scanned", expenseId,
+        message: "Receipt items were added", data: { count: rows.length },
+      },
+    });
     if (scannedCharges.length > 0 && (expense.charges.length === 0 || onlyLegacy)) {
       if (onlyLegacy) await tx.expenseCharge.deleteMany({ where: { expenseId } });
       await tx.expenseCharge.createMany({
@@ -1585,14 +1545,15 @@ export async function uploadReceipt(
   const me = await requireUser();
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
-  // R5: payer only, never on a voided expense (enforced in
+  if (!mayManageBill(me.id, expense)) throw new Error("you are not a member of this group");
+  // Anyone on the expense, never on a voided one (enforced in
   // attachReceipts). Replacing this role's photo deletes only that
   // role's old file and credits its bytes back; the other attachment
   // (e.g. the signed slip) is untouched.
   const [receipt] = await attachReceipts(
     me, expense,
     [{ fileName, data, mimeType, role }],
-    { replaceRole: role },
+    { replaceRole: role, later: true },
   );
   await ocrReceipt(receipt?.filePath ?? ""); // stub: returns [] for manual itemization
   return receipt;
@@ -1604,18 +1565,16 @@ export async function uploadReceipt(
  *  participants are notified — even when settlements already exist
  *  (the receipt page shows the per-person delta before confirming).
  *  Idempotency key + base version make a retry incapable of
- *  double-tipping. Payer only. If a tip already exists, the payer
- *  must explicitly choose additional tip or replacement; a bare
+ *  double-tipping. Anyone on the expense may. If a tip already exists,
+ *  they must explicitly choose additional tip or replacement; a bare
  *  submit changes nothing. */
 export async function addTipForm(formData: FormData) {
   const me = await requireUser();
   const expenseId = String(formData.get("expenseId") ?? "");
   const expense = await getMyExpense(me.id, expenseId);
   if (!expense) throw new Error("expense not found");
+  if (!mayManageBill(me.id, expense)) throw new Error("you are not a member of this group");
   if (expense.voidedAt) throw new Error("expense is deleted");
-  if (expense.paidById !== me.id) {
-    redirect(flashUrl(`/receipts/${expenseId}`, "error", "expense_payer_only"));
-  }
   const tipInCents = parseExactMinor(formData.get("tipAmount"), expense.currency);
   if (tipInCents <= 0) {
     redirect(flashUrl(`/receipts/${expenseId}`, "error", "amount_invalid"));
@@ -1730,12 +1689,14 @@ export async function addTipForm(formData: FormData) {
         activityMessage: tipAction === "replace" && existingTipCents > 0
           ? `Tip replaced on "${expense.description}"`
           : `Tip added to "${expense.description}"`,
+        activityData: { replaced: tipAction === "replace" && existingTipCents > 0 },
         claim,
         actorId: me.id,
       });
     } catch (e) {
       if (e instanceof VersionConflictError) {
-        redirect(flashUrl(`/receipts/${expenseId}`, "error", "expense_version_conflict"));
+        const landed = await editAlreadyLanded(me.id, claim);
+        redirect(flashUrl(`/receipts/${expenseId}`, landed ? "notice" : "error", landed ? "tip_added" : "expense_version_conflict"));
       }
       throw e;
     }
@@ -2120,19 +2081,13 @@ export async function settleFriendForm(formData: FormData) {
   if (!(await areFriends(me.id, friendId))) {
     const f = await findFriendship(me.id, friendId);
     const shared = f?.status === "PENDING" ? await prisma.expense.findFirst({
-      where: { OR: [
-        { paidById: me.id, splits: { some: { userId: friendId } } },
-        { paidById: friendId, splits: { some: { userId: me.id } } },
-      ] },
+      where: pairExpenses(me.id, friendId),
       select: { id: true },
     }) : null;
     if (!shared) throw new Error("not your friend");
   }
   const expenses = await prisma.expense.findMany({
-    where: { OR: [
-      { paidById: me.id, splits: { some: { userId: friendId } } },
-      { paidById: friendId, splits: { some: { userId: me.id } } },
-    ] },
+    where: pairExpenses(me.id, friendId),
     include: { splits: true },
   });
   const settlements = await prisma.settlement.findMany({
@@ -2290,8 +2245,8 @@ export async function exportData() {
       // membership must not export the group's ledger to someone who
       // never accepted.
       memberships: { where: { status: "MEMBER" }, include: { group: { include: { expenses: { include: { splits: true, items: true } } } } } },
-      paidExpenses: { include: { splits: true } },
-      splits: { include: { expense: true } },
+      paidExpenses: { where: openTo(me.id), include: { splits: true } },
+      splits: { where: { expense: openTo(me.id) }, include: { expense: true } },
       settlementsSent: true,
       settlementsReceived: true,
       defaultSplits: true,

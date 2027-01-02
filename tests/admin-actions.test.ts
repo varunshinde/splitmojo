@@ -168,6 +168,17 @@ run("admin actions (DB, mail mocked)", () => {
     await redirectOf(actions.removeGroupMemberAction(form({ groupId: group.id, userId: member.id })));
     expect(await prisma.groupMember.count({ where: { groupId: group.id } })).toBe(0);
 
+    // Someone removed while still invited never joined, so what the group
+    // recorded against them stays closed to them.
+    const invited = await makeUser("invited");
+    await prisma.groupMember.create({ data: { userId: invited.id, groupId: group.id, status: "INVITED" } });
+    const expense = await prisma.expense.create({
+      data: { groupId: group.id, description: "x", amountInCents: 100, paidById: member.id, splits: { create: { userId: invited.id, amountOwedInCents: 100 } } },
+    });
+    await redirectOf(actions.removeGroupMemberAction(form({ groupId: group.id, userId: invited.id })));
+    const { getMyExpense } = await import("../lib/data");
+    expect(await getMyExpense(invited.id, expense.id)).toBeNull();
+
     await redirectOf(actions.deleteGroupAction(form({ groupId: group.id, confirmName: "not the name" })));
     expect(await prisma.group.findUnique({ where: { id: group.id } })).toBeTruthy();
 

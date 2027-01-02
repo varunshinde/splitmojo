@@ -183,7 +183,15 @@ export async function removeGroupMemberAction(formData: FormData) {
     include: { user: { select: { email: true, name: true } } },
   }).catch(() => null);
   if (!member) redirect(`/admin/groups/${group.id}?notice=${encodeURIComponent("That person is not a member of this group.")}`);
-  await prisma.groupMember.delete({ where: { userId_groupId: { userId, groupId: group.id } } });
+  // Expenses recorded against someone who never joined stay closed to them
+  // (lib/expense-access.ts), so their row turns into a declined
+  // invitation instead of disappearing.
+  const row = { userId_groupId: { userId, groupId: group.id } };
+  const recorded = member.status !== "MEMBER" && (await prisma.expense.count({
+    where: { groupId: group.id, OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
+  })) > 0;
+  if (recorded) await prisma.groupMember.update({ where: row, data: { status: "DECLINED" } });
+  else await prisma.groupMember.delete({ where: row });
   await auditAdminAction(admin, "group.member.remove", "group", group.id, {
     group: group.name, removedUserId: userId, removedEmail: member.user.email,
   });

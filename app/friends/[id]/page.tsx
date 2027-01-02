@@ -21,6 +21,8 @@ import { ledgerDotKind, withRunningBalance } from "@/lib/balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "@/lib/convert";
 import { friendLegendSettlements } from "@/lib/friend-legend";
 import { scopeBreakdown } from "@/lib/scopes";
+import { openTo, pairExpenses } from "@/lib/expense-access";
+import { openElsewhere } from "@/lib/settle-ledger";
 import { LocalDate, LocalDateTime } from "@/components/LocalDate";
 import { instantYearMonth } from "@/lib/viewer-time";
 import { getViewerTimeZone } from "@/lib/viewer-time-server";
@@ -38,10 +40,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   const [friendship, shared, friend, expenses, settlements, myGroups, pairActivity] = await Promise.all([
     findFriendship(me.id, friendId).catch(() => null),
     prisma.expense.findFirst({
-      where: { OR: [
-        { paidById: me.id, splits: { some: { userId: friendId } } },
-        { paidById: friendId, splits: { some: { userId: me.id } } },
-      ] },
+      where: pairExpenses(me.id, friendId),
       select: { id: true },
     }).catch(() => null),
     prisma.user.findUnique({ where: { id: friendId }, select: publicUserSelect }),
@@ -55,6 +54,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
           // Group expenses paid by a third person where we both have splits:
           { splits: { some: { userId: me.id } }, AND: { splits: { some: { userId: friendId } } } },
         ],
+        AND: [openTo(me.id)],
       },
       include: { splits: true, paidBy: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
       orderBy: { date: "desc" },
@@ -88,6 +88,9 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
   if (friendship.status === "PENDING" && !shared) notFound();
   if (!friend) notFound();
   const cur = me.defaultCurrency;
+  // What they share in my groups they have not joined yet: in History,
+  // and in the total above it only once they accept.
+  const { awaiting } = await openElsewhere(me.id, friendId, cur);
   // #312: one identity everywhere. A placeholder has no name yet, so
   // the label is their email (userLabel rule, Deleted user untouched);
   // the raw stored name never renders. After the header establishes
@@ -402,7 +405,13 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
                 )}
               </p>
             )}
-            {pairwiseDiffers && (
+            {awaiting !== 0 && (
+              <p className="mx-auto mt-3 max-w-full text-left text-[13px] leading-5 text-neutral-500 md:mx-0">
+                History also has <span className="font-semibold text-ink">{directionText(awaiting)}</span> from a group {theyLower}{" "}
+                {isInvitedPlaceholder ? "have" : "has"} not joined yet. It joins the total above once {theyLower} accept{isInvitedPlaceholder ? "" : "s"} the invitation.
+              </p>
+            )}
+            {pairwiseDiffers && pairwiseNetCents - awaiting !== net && (
               <p className="mx-auto mt-3 max-w-full text-left text-[13px] leading-5 text-neutral-500 md:mx-0">
                 The legend and History are pairwise: they add to <span className="font-semibold text-ink">{directionText(pairwiseNetCents)}</span>.
                 The total above is <span className="font-semibold text-ink">{directionText(net)}</span> because group
@@ -512,7 +521,7 @@ export default async function FriendPage({ params, searchParams }: { params: Pro
               <span className="min-w-36 flex-1 break-words pt-1 text-[15px] font-medium leading-snug md:text-base">{h.expense.description}</span>
               {h.expense.group ? <span className="mt-1 max-w-36 shrink truncate rounded bg-brand-light px-1.5 py-0.5 text-xs font-medium text-brand-dark max-[389px]:order-4 md:max-w-none">{h.expense.group.name}</span> : null}
               {h.expense.receiptId && <Link className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-9" href={`/receipts/${h.expense.id}`}>Receipt</Link>}
-              {h.expense.paidById === me.id && <Link className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-9" href={`/receipts/${h.expense.id}#add-tip`}>Add tip</Link>}
+              <Link className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:min-h-9" href={`/receipts/${h.expense.id}#add-tip`}>Add tip</Link>
               <EditExpenseLink expenseId={h.expense.id} label={`${h.expense.description}, ${formatMoney(h.expense.amountInCents, h.expense.currency)}`} className="-my-1" />
               <DeleteExpenseButton expenseId={h.expense.id} description={h.expense.description} amountInCents={h.expense.amountInCents} currency={h.expense.currency} paidByMe={h.expense.paidById === me.id} hasReceipt={!!h.expense.receiptId} />
             </div>

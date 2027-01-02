@@ -343,7 +343,7 @@ describe("mode switching preserves state (source)", () => {
       expect(source).not.toContain("Split by these items");
     }
   });
-  it("tip UI is payer-gated, explicit on existing tip, and discoverable without a photo", () => {
+  it("tip UI is open to everyone on the expense, explicit on existing tip, and discoverable without a photo", () => {
     const addTip = read("../components/AddTipCard.tsx");
     expect(addTip).toContain("already has a");
     expect(addTip).toContain("Add more tip");
@@ -363,14 +363,14 @@ describe("mode switching preserves state (source)", () => {
 
     const receipt = read("../app/receipts/[id]/page.tsx");
     expect(receipt).toContain('id="add-tip"');
-    expect(receipt).toContain("isPayer ? (");
-    expect(receipt).toContain("can add or change tip");
+    expect(receipt).toContain("mayManageBill(me.id, expense)");
+    expect(receipt).toContain("can add or change it");
     expect(receipt).toContain("no receipt photo needed");
 
     const edit = read("../app/expenses/[id]/edit/page.tsx");
     expect(edit).toContain("Add tip — no receipt photo needed");
     expect(edit).toContain("Expense details");
-    expect(edit).toContain("can change the amount, items, charges, tip, or split");
+    expect(edit).toContain("Everyone on this expense can edit it");
 
     for (const page of ["../app/activity/page.tsx", "../app/friends/[id]/page.tsx", "../app/groups/[id]/page.tsx"]) {
       expect(read(page)).toContain("#add-tip");
@@ -624,14 +624,13 @@ run("composition flows (DB)", () => {
       .rejects.toMatchObject({ status: 409, code: "tip_already_present" });
     expect((await prisma.expense.findUnique({ where: { id: expense.id } })).amountInCents).toBe(12000);
 
-    // Participants are view-only for tip; a stranger cannot see it.
-    await expect(ledger.addTip(userB, expense.id, { tipCents: 100, tipAction: "additional" }))
-      .rejects.toMatchObject({ status: 403, code: "payer_only" });
+    // A stranger cannot even see it.
     await expect(ledger.addTip(userC, expense.id, { tipCents: 100 }))
       .rejects.toMatchObject({ status: 404 });
 
-    // The payer may deliberately add more, then deliberately replace.
-    const additional = await ledger.addTip(userA, expense.id, {
+    // Someone who did not pay may deliberately add more; the payer then
+    // deliberately replaces it.
+    const additional = await ledger.addTip(userB, expense.id, {
       tipCents: 100, tipAction: "additional",
     });
     const additionalBody = await additional.json();
@@ -645,13 +644,9 @@ run("composition flows (DB)", () => {
     expect(replacedBody.expense.charges.filter((c: { kind: string }) => c.kind === "tip"))
       .toEqual([expect.objectContaining({ amountCents: 1800 })]);
 
-    // Web form mirrors the API: participant refused, payer bare
-    // submit refused, explicit replacement succeeds.
+    // Web form mirrors the API: a bare submit is refused, an explicit
+    // replacement succeeds, for a participant too.
     await asUser(userB);
-    await expect(actions.addTipForm(form({
-      expenseId: expense.id, tipAmount: "1.00", tipAction: "additional",
-    }))).rejects.toThrow(/expense_payer_only/);
-    await asUser(userA);
     await expect(actions.addTipForm(form({
       expenseId: expense.id, tipAmount: "1.00",
     }))).rejects.toThrow(/tip_already_present/);
@@ -667,7 +662,7 @@ run("composition flows (DB)", () => {
     expect(webReplaced.charges.find((c: { kind: string }) => c.kind === "tip").amountInCents).toBe(2000);
   }, 30000);
 
-  it("edit recompose + two-receipt upload roles + payer-only receipt guard", async () => {
+  it("edit recompose by a participant + two-receipt upload roles", async () => {
     const created = await ledger.createFriendExpense(userA, {
       description: `Comp edit ${suffix}`, amountCents: 5000, currency: "USD",
       participants: [{ userId: userA.id }, { userId: userB.id }],
@@ -675,9 +670,6 @@ run("composition flows (DB)", () => {
     });
     const expense = (await created.json()).expense;
 
-    // Participants cannot recompose through web edit, API recompose,
-    // API composition patch, legacy money patch, or item creation.
-    // Metadata-only API patch remains available.
     const editFields = {
       expenseId: expense.id, description: `Comp edit ${suffix}`, category: "General",
       date: "2027-01-01", notes: "", currency: "USD", amount: "66.00",
@@ -691,36 +683,17 @@ run("composition flows (DB)", () => {
         { kind: "tip", label: "Tip", amountInCents: 600, allocation: "inherit", selectedUserIds: [], source: "manual" },
       ]),
     };
+    // Everything a stranger tries is a 404.
+    for (const attempt of [
+      () => ledger.recompose(userC, expense.id, { amountCents: 6600, splitMode: "equal", participants: [{ userId: userC.id }] }),
+      () => ledger.patchExpense(userC, expense.id, { amountCents: 6600 }),
+      () => ledger.addItem(userC, expense.id, { description: "Sneaky", amountCents: 100 }),
+    ]) await expect(attempt()).rejects.toMatchObject({ status: 404, code: "expense_not_found" });
+
+    // A participant who did not pay recomposes to items + tip.
     await asUser(userB);
     await expect(actions.editExpenseForm(form({
-      ...editFields, idempotencyKey: `comp360-${suffix}-edit-participant`,
-    }))).rejects.toThrow(/expense_payer_only/);
-    await expect(ledger.recompose(userB, expense.id, {
-      amountCents: 6600, splitMode: "items",
-      participants: [{ userId: userA.id }, { userId: userB.id }],
-      items: [
-        { description: "Steak", amountCents: 4000, assignedToUserIds: [userA.id] },
-        { description: "Salad", amountCents: 2000, assignedToUserIds: [userB.id] },
-      ],
-      charges: [{ kind: "tip", amountCents: 600 }],
-    })).rejects.toMatchObject({ status: 403, code: "payer_only" });
-    await expect(ledger.patchExpense(userB, expense.id, {
-      splitMode: "equal", charges: [{ kind: "tip", amountCents: 600 }],
-    })).rejects.toMatchObject({ status: 403, code: "payer_only" });
-    await expect(ledger.patchExpense(userB, expense.id, { amountCents: 6600 }))
-      .rejects.toMatchObject({ status: 403, code: "payer_only" });
-    await expect(ledger.addItem(userB, expense.id, {
-      description: "Sneaky", amountCents: 100, assignedToUserIds: [userB.id],
-    })).rejects.toMatchObject({ status: 403, code: "payer_only" });
-    const metadata = await ledger.patchExpense(userB, expense.id, { notes: "Participant note" });
-    expect((await metadata.json()).expense.notes).toBe("Participant note");
-    expect((await prisma.expense.findUnique({ where: { id: expense.id } })).amountInCents).toBe(5000);
-
-    // The payer recomposes to items + tip through the edit form.
-    await asUser(userA);
-    await expect(actions.editExpenseForm(form({
-      ...editFields, notes: "Participant note",
-      idempotencyKey: `comp360-${suffix}-edit`,
+      ...editFields, idempotencyKey: `comp360-${suffix}-edit`,
     }))).rejects.toThrow(/NEXT_REDIRECT \/dashboard/);
     const edited = await prisma.expense.findUnique({
       where: { id: expense.id }, include: { splits: true, charges: true },
@@ -730,15 +703,15 @@ run("composition flows (DB)", () => {
     expect(edited.splits.find((x: { userId: string }) => x.userId === userA.id).amountOwedInCents).toBe(4400);
     expect(edited.version).toBe(expense.version + 1);
 
-    // Non-payer cannot manage receipts.
+    // Photos too; a stranger's upload is a 404.
     const uploadAs = async (user: { id: string }, role: string, bytes: Buffer) => {
       const fd = new FormData();
       fd.set("receipt", new File([new Uint8Array(bytes)], "r.png", { type: "image/png" }));
       fd.set("role", role);
       return ledger.uploadReceipt(user, expense.id, new Request("http://localhost/upload", { method: "POST", body: fd }));
     };
-    await expect(uploadAs(userB, "itemized", PNG)).rejects.toMatchObject({ status: 403, code: "payer_only" });
-    const first = await (await uploadAs(userA, "itemized", PNG)).json();
+    await expect(uploadAs(userC, "itemized", PNG)).rejects.toMatchObject({ status: 404 });
+    const first = await (await uploadAs(userB, "itemized", PNG)).json();
     expect(first.receipt.role).toBe("itemized");
     const second = await (await uploadAs(userA, "signed_slip", PNG2)).json();
     expect(second.expense.receipts.map((r: { role: string }) => r.role).sort())

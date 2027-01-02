@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getMyExpense } from "@/lib/data";
+import { inItsGroup, isParty, mayManageBill } from "@/lib/expense-access";
 import { formatMoney } from "@/lib/format";
 import { flashText } from "@/lib/flash";
 import { composeSplit, legacyItemizedBreakdown, type ChargeInput, type CompositionMode } from "@/lib/composition";
@@ -56,6 +57,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
   }
   const settlementsExist = await settlementsExistFor(expense);
   const isPayer = expense.paidById === me.id;
+  const canEdit = mayManageBill(me.id, expense);
   const existingTipCents = expense.charges
     .filter((charge) => charge.kind === "tip")
     .reduce((sum, charge) => sum + charge.amountInCents, 0);
@@ -66,7 +68,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       {flashText(sp.error, "error") && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{flashText(sp.error, "error")}</div>}
       <p className="text-sm text-neutral-500">
         {formatMoney(expense.amountInCents, expense.currency)} · paid by {nameOf(expense.paidById)} · {expense.date.toISOString().slice(0, 10)}
-        {!expense.voidedAt && <> · <Link className="font-medium text-brand hover:underline" href={`/expenses/${expense.id}/edit`}>{isPayer ? "Edit expense" : "View expense"}</Link></>}
+        {!expense.voidedAt && <> · <Link className="font-medium text-brand hover:underline" href={`/expenses/${expense.id}/edit`}>{inItsGroup(me.id, expense) ? "Edit expense" : "View expense"}</Link></>}
       </p>
       {expense.voidedAt && (
         <div className="rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
@@ -106,7 +108,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         ) : (
           <p className="text-sm text-neutral-500">No receipt uploaded yet. Start from the real bill: add a photo of it, then itemize below. You can keep both the itemized receipt and the signed slip.</p>
         )}
-        {!expense.voidedAt && isPayer && (
+        {!expense.voidedAt && canEdit && (
           <form action={uploadReceiptForm} encType="multipart/form-data" className="mt-3 flex flex-wrap items-end gap-2">
             <input type="hidden" name="expenseId" value={id} />
             <div>
@@ -125,10 +127,10 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
             <p className="w-full text-xs text-neutral-400">Replacing one photo leaves the other untouched.</p>
           </form>
         )}
-        {!expense.voidedAt && !isPayer && (
-          <p className="mt-2 text-xs text-neutral-400">Only {nameOf(expense.paidById)}, who paid, can manage the receipt file.</p>
+        {!expense.voidedAt && !canEdit && (
+          <p className="mt-2 text-xs text-neutral-400">Only people in the group can add photos.</p>
         )}
-        {!expense.voidedAt && isPayer && expense.receipt && (
+        {!expense.voidedAt && canEdit && expense.receipt && (
           <ReceiptScanner expenseId={expense.id} receiptId={expense.receipt.id} currency={expense.currency} />
         )}
       </Card>
@@ -172,7 +174,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
               </div>
             ))}
           </div>
-          {isPayer ? (
+          {canEdit ? (
             <p className="mt-2 text-sm">
               <Link className="font-medium text-brand hover:underline" href={`/expenses/${expense.id}/edit`}>
                 Edit items, charges, mode or total
@@ -180,7 +182,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
             </p>
           ) : (
             <p className="mt-2 text-xs text-neutral-400">
-              Only {nameOf(expense.paidById)}, who paid, can change the amount, items, charges, tip, or split.
+              Only people in the group can change this expense.
             </p>
           )}
         </Card>
@@ -189,7 +191,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       {!expense.voidedAt && (
         <Card id="add-tip">
           <h2 className="mb-1 font-semibold">{existingTipCents > 0 ? "Tip" : "Add tip"}</h2>
-          {isPayer ? (
+          {canEdit ? (
             <>
           <p className="mb-3 text-sm text-neutral-500">
             {existingTipCents > 0
@@ -219,7 +221,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
               {existingTipCents > 0
                 ? <>Tip included: <b className="text-ink">{formatMoney(existingTipCents, expense.currency)}</b>. </>
                 : "No tip has been added yet. "}
-              Only {nameOf(expense.paidById)}, who paid, can add or change tip.
+              Only people in the group can add or change it.
             </p>
           )}
         </Card>
@@ -252,7 +254,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
                       <span className="block text-xs text-neutral-500">{assignees.length === 0 ? "Shared by everyone" : `Shared by ${assignees.map(nameOf).join(", ")}`}</span>
                     </span>
                     <b>{formatMoney(it.amountInCents, expense.currency)}</b>
-                    {!expense.voidedAt && isPayer && (
+                    {!expense.voidedAt && canEdit && (
                       <form action={deleteItemForm}>
                         <input type="hidden" name="expenseId" value={id} />
                         <input type="hidden" name="itemId" value={it.id} />
@@ -275,7 +277,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         )}
       </Card>
 
-      {!expense.voidedAt && isPayer && (
+      {!expense.voidedAt && canEdit && (
         <Card>
           <h2 className="mb-2 font-semibold">Add item</h2>
           <form action={addItemForm} className="space-y-3">
@@ -308,18 +310,18 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
             Applying itemization rewrites what each person owes: every item goes to the people who shared it, and tax/tip charges follow what each person ordered. A legacy expense with no charge lines keeps its previous equal-remainder amounts exactly.
             {remainder < 0 && <span className="font-medium text-red-700"> The items add up to more than the bill — the gap becomes an explicit unaccounted difference you can resolve on the edit page.</span>}
           </p>
-          {isPayer ? (
+          {canEdit ? (
             <form action={applyItemizationForm}>
               <input type="hidden" name="expenseId" value={id} />
               <Button type="submit">Apply itemized split</Button>
             </form>
           ) : (
-            <p className="text-xs text-neutral-400">Only {nameOf(expense.paidById)}, who paid, can apply the itemization.</p>
+            <p className="text-xs text-neutral-400">Only people in the group can apply the itemization.</p>
           )}
         </Card>
       )}
 
-      {!expense.voidedAt && (
+      {!expense.voidedAt && isParty(me.id, expense) && (
       <Card>
         <h2 className="mb-1 font-semibold">Delete this expense</h2>
         <p className="mb-3 text-sm text-neutral-500">Deleting removes the expense from expense lists and search, stops it counting toward balances for everyone, removes its receipt file, and records the change in activity. The payer or deleter can restore it later, but the receipt does not come back.</p>

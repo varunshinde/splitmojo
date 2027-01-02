@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getMyExpense } from "@/lib/data";
+import { getExpenseHistory, getMyExpense } from "@/lib/data";
+import { inItsGroup, inviteeNames, isParty } from "@/lib/expense-access";
+import { LocalDateTime } from "@/components/LocalDate";
 import { restoreExpenseForm } from "@/app/actions";
 import { Button, Card } from "@/components/ui/ui";
 import { EditExpenseForm } from "@/components/EditExpenseForm";
@@ -15,8 +17,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * The expense edit page — one path for group and friend expenses.
- * Only the payer can change amount, items, charges, tip, or split;
- * other participants see the full breakdown read-only.
+ * Everyone the expense involves can change all of it. Only someone who
+ * has left the expense's group sees the breakdown read-only.
  */
 export default async function EditExpensePage({
   params, searchParams,
@@ -53,27 +55,23 @@ export default async function EditExpensePage({
     );
   }
 
-  const [splits, itemCount] = await Promise.all([
-    prisma.expenseSplit.findMany({ where: { expenseId: id }, include: { user: { select: { id: true, name: true, email: true } } } }),
-    prisma.expenseItem.count({ where: { expenseId: id } }),
-  ]);
-  const hasItems = itemCount > 0;
+  const { splits } = expense;
+  const history = await getExpenseHistory(me.id, id);
+  const hasItems = expense.items.length > 0;
   const splitByUser = new Map(splits.map((s) => [s.userId, s.amountOwedInCents]));
 
   // People who may appear on this expense: existing parties always; plus
-  // current group members (group) or my accepted/pending friends (friend expense).
-  const people = new Map<string, { id: string; name: string; email?: string }>();
-  for (const s of splits) people.set(s.user.id, { id: s.user.id, name: s.user.name, email: s.user.email });
-  if (!people.has(expense.paidById)) {
-    const payer = await prisma.user.findUnique({ where: { id: expense.paidById }, select: { id: true, name: true, email: true } });
-    if (payer) people.set(payer.id, payer);
-  }
+  // the group's members and the people invited to it (group) or my
+  // accepted/pending friends (friend expense).
+  const people = new Map<string, { id: string; name: string; email?: string; note?: string }>();
+  for (const user of [expense.paidBy, ...splits.map((s) => s.user)]) people.set(user.id, { id: user.id, name: user.name, email: user.email });
   if (expense.groupId) {
     const members = await prisma.groupMember.findMany({
-      where: { groupId: expense.groupId, status: "MEMBER" },
+      where: { groupId: expense.groupId, status: { in: ["MEMBER", "INVITED"] } },
       include: { user: { select: { id: true, name: true, email: true } } },
     });
-    for (const m of members) people.set(m.user.id, { id: m.user.id, name: m.user.name, email: m.user.email });
+    const label = await inviteeNames(me.id, members);
+    for (const m of members) people.set(m.userId, { ...label(m.user), note: m.status === "INVITED" ? "invited" : undefined });
   } else {
     const rows = await prisma.friendship.findMany({
       where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
@@ -84,13 +82,13 @@ export default async function EditExpensePage({
     });
     for (const r of rows) {
       const other = r.userAId === me.id ? r.userB : r.userA;
-      people.set(other.id, { id: other.id, name: other.name, email: other.email });
+      people.set(other.id, { ...other, note: r.status === "PENDING" ? "request pending" : undefined });
     }
   }
   if (!people.has(me.id)) people.set(me.id, { id: me.id, name: me.name, email: me.email });
   const peopleList = [...people.values()].sort((a, b) => (a.id === me.id ? -1 : b.id === me.id ? 1 : a.name.localeCompare(b.name)));
 
-  const isPayer = expense.paidById === me.id;
+  const canEdit = inItsGroup(me.id, expense);
   const existingTipCents = expense.charges
     .filter((charge) => charge.kind === "tip")
     .reduce((sum, charge) => sum + charge.amountInCents, 0);
@@ -102,12 +100,12 @@ export default async function EditExpensePage({
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <Link href={backHref} className="text-sm text-brand-dark hover:underline">← Back</Link>
-      <h1 className="text-xl font-bold text-ink">{isPayer ? "Edit expense" : "Expense details"}</h1>
+      <h1 className="text-xl font-bold text-ink">{canEdit ? "Edit expense" : "Expense details"}</h1>
       {errorText && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{errorText}</div>}
-      {isPayer ? (
+      {canEdit ? (
         <>
           <p className="text-sm text-neutral-500">
-            Items, tax, tip, fees, split mode and total all edit here. Receipt photos live on the{" "}
+            Everyone on this expense can edit it, and everyone is told about a change. Receipt photos live on the{" "}
             <Link href={`/receipts/${expense.id}`} className="font-medium text-brand hover:underline">receipt page</Link>.
           </p>
           <p>
@@ -123,10 +121,10 @@ export default async function EditExpensePage({
         </>
       ) : (
         <p className="text-sm text-neutral-500">
-          You can view the full breakdown. Only {expense.paidBy.name}, who paid, can change the amount, items, charges, tip, or split.
+          You can view the full breakdown. Only people in the group can change it.
         </p>
       )}
-      {isPayer ? (
+      {canEdit ? (
       <Card>
         <EditExpenseForm
           expense={{
@@ -199,6 +197,20 @@ export default async function EditExpensePage({
           </p>
         </Card>
       )}
+      {history.length > 0 && (
+        <Card className="p-6">
+          <h2 className="mb-1 font-semibold">History</h2>
+          <ul className="divide-y divide-neutral-100">
+            {history.map((line) => (
+              <li key={line.id} className="flex flex-col py-2 text-sm">
+                <span className="break-words text-ink">{line.text}</span>
+                <span className="text-[13px] tabular-nums text-neutral-400"><LocalDateTime iso={line.createdAt.toISOString()} /></span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {isParty(me.id, expense) && (
       <Card className="p-6">
         <h2 className="mb-1 font-semibold">Delete this expense</h2>
         <p className="mb-3 text-sm text-neutral-500">
@@ -208,6 +220,7 @@ export default async function EditExpensePage({
         </p>
         <DeleteExpenseButton expenseId={expense.id} description={expense.description} amountInCents={expense.amountInCents} currency={expense.currency} paidByMe={expense.paidById === me.id} hasReceipt={expense.receipts.length > 0 || !!expense.receiptId} variant="card" />
       </Card>
+      )}
     </div>
   );
 }

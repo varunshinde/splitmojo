@@ -26,6 +26,7 @@ import { checkActionThrottle, clientIp, recordAction } from "./ratelimit";
 import { MAX_GROUP_INVITEES, MAX_GROUP_NAME_LEN, parseCurrency } from "./validate";
 import { notify } from "./notifications";
 import { isBlockedWithAny } from "./blocks";
+import { openTo, pairExpenses } from "./expense-access";
 import { summarizeGroupInviteOutcomes, type GroupInviteOutcome } from "./group-page";
 
 // Mobile API v1 friends + groups service layer.
@@ -166,12 +167,7 @@ export async function friendDetail(me: User, friendId: string, url: URL): Promis
   if (!friendship || friendship.status === "BLOCKED") return notFound();
   if (friendship.status === "PENDING") {
     const shared = await prisma.expense.findFirst({
-      where: {
-        OR: [
-          { paidById: me.id, splits: { some: { userId: friendId } } },
-          { paidById: friendId, splits: { some: { userId: me.id } } },
-        ],
-      },
+      where: pairExpenses(me.id, friendId),
       select: { id: true },
     });
     if (!shared) return notFound();
@@ -187,6 +183,7 @@ export async function friendDetail(me: User, friendId: string, url: URL): Promis
           { paidById: friendId, splits: { some: { userId: me.id } } },
           { splits: { some: { userId: me.id } }, AND: { splits: { some: { userId: friendId } } } },
         ],
+        AND: [openTo(me.id)],
       },
       include: { splits: true, paidBy: true, group: true },
       orderBy: { date: "desc" },
@@ -485,16 +482,21 @@ export async function groupDetail(me: User, groupId: string, url: URL): Promise<
     },
     membershipStatus: "MEMBER",
     currency: group.baseCurrency,
-    // Invited rows show email only, mirroring the web members tab (the
-    // name behind an invited address is not revealed). Suppressed
-    // invitations look like ordinary pending invites here by design.
+    // Invited people can be put on expenses already, so their rows carry
+    // a balance too. `name` is their email unless the viewer knows them
+    // (getMyGroup), so the name behind an invited address is not
+    // revealed. Suppressed invitations look like ordinary pending
+    // invites here by design.
     members: memberRows.map((m) =>
       m.status === "MEMBER"
         ? { ...person(m.user), status: m.status, netCents: balances.get(m.userId) ?? 0 }
-        : { id: m.user.id, email: m.user.email, isPlaceholder: m.user.isPlaceholder, status: m.status, invitedById: m.invitedById },
+        : { ...person(m.user), status: m.status, invitedById: m.invitedById, netCents: balances.get(m.userId) ?? 0 },
     ),
+    // This server takes invited people on a group's expenses; older ones
+    // refuse them, and the app must not offer it there.
+    invitedCanShare: true,
     formerMemberBalances: [...balances.entries()]
-      .filter(([uid, v]) => v !== 0 && !group.members.some((m) => m.userId === uid && m.status === "MEMBER"))
+      .filter(([uid, v]) => v !== 0 && !memberRows.some((m) => m.userId === uid))
       .map(([userId, netCents]) => ({ userId, name: nameOf(userId), netCents })),
     settlePlan: settlePlan.map((d) => ({
       fromUserId: d.from,
@@ -502,6 +504,8 @@ export async function groupDetail(me: User, groupId: string, url: URL): Promise<
       toUserId: d.to,
       toName: nameOf(d.to),
       amountCents: d.amountInCents,
+      // A payment with someone who has not joined yet waits until they do.
+      awaitingInvitation: memberRows.some((m) => m.status === "INVITED" && (m.userId === d.from || m.userId === d.to)),
     })),
     // Recorded payments, newest first, mirroring the web group page so
     // the app can offer confirm/reject/void in group context too. A void
@@ -709,23 +713,24 @@ export async function declineGroupInvite(me: User, groupId: string): Promise<Res
 
 export async function leaveGroup(me: User, groupId: string): Promise<Response> {
   const membership = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } } });
-  if (!membership) return notFound();
+  // Turning down an invitation is remembered, like the decline button
+  // does; a suppressed one is never shown to the person it is for.
+  if (membership?.status === "INVITED" && !membership.inviteSuppressed) return declineGroupInvite(me, groupId);
+  if (membership?.status !== "MEMBER") return notFound();
   // Web policy today: leaving is allowed at any balance; past expenses
   // stay as history and balances with remaining members are preserved.
   // The balance at leave time is reported so the app can confirm with
   // the user before calling this.
   let balanceCents: number | null = null;
-  if (membership.status === "MEMBER") {
-    const group = await getMyGroup(me.id, groupId).catch(() => null);
-    if (group) {
-      const balances = computeBalances(group.expenses);
-      for (const s of group.settlements) {
-        if (s.status !== "CONFIRMED" && s.status !== "VOID_REQUESTED") continue;
-        balances.set(s.fromUserId, (balances.get(s.fromUserId) ?? 0) + s.amountInCents);
-        balances.set(s.toUserId, (balances.get(s.toUserId) ?? 0) - s.amountInCents);
-      }
-      balanceCents = balances.get(me.id) ?? 0;
+  const group = await getMyGroup(me.id, groupId).catch(() => null);
+  if (group) {
+    const balances = computeBalances(group.expenses);
+    for (const s of group.settlements) {
+      if (s.status !== "CONFIRMED" && s.status !== "VOID_REQUESTED") continue;
+      balances.set(s.fromUserId, (balances.get(s.fromUserId) ?? 0) + s.amountInCents);
+      balances.set(s.toUserId, (balances.get(s.toUserId) ?? 0) - s.amountInCents);
     }
+    balanceCents = balances.get(me.id) ?? 0;
   }
   await prisma.groupMember.delete({ where: { userId_groupId: { userId: me.id, groupId } } });
   await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_left", message: "A member left the group", data: {} } });

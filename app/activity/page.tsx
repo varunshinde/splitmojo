@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CoinDisc } from "@/components/Coins";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { openTo } from "@/lib/expense-access";
 import { getMyRecentActivityRecords } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
@@ -45,6 +46,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
           { data: { path: ["participantIds"], array_contains: me.id } },
           { group: { members: { some: { userId: me.id, status: "MEMBER" } } } },
         ],
+        AND: [openTo(me.id)],
       },
       orderBy: { createdAt: "desc" },
       take: show + 1,
@@ -134,7 +136,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                 <span data-activity-amount-label className="text-[11px] leading-tight text-neutral-400">expense total</span>
                 <div className="-mr-2 flex items-center">
                   {item.expense.receiptId && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}`}>Receipt</Link>}
-                  {item.expense.paidById === me.id && <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}#add-tip`}>Add tip</Link>}
+                  <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand hover:underline md:min-h-9" href={`/receipts/${item.expense.id}#add-tip`}>Add tip</Link>
                   <EditExpenseLink expenseId={item.expense.id} label={`${item.expense.description}, ${formatMoney(item.expense.amountInCents, item.expense.currency)}`} />
                 </div>
               </div>

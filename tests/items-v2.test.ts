@@ -126,13 +126,9 @@ run("Itemization v2 (DB)", () => {
     expect(item.assignedToUserId).toBe(bob.id);
   }, 30000);
 
-  it("deleteItemForm: only the payer can remove an item", async () => {
+  it("deleteItemForm: anyone on the expense can remove an item", async () => {
     const item = await prisma.expenseItem.findFirst({ where: { expenseId, description: "Paloma" } });
     as(tokenB);
-    await expect(actions.deleteItemForm(form({ expenseId, itemId: item.id })))
-      .rejects.toThrow(/only the payer/);
-    expect(await prisma.expenseItem.findUnique({ where: { id: item.id } })).toBeTruthy();
-    as(tokenA);
     await swallow(actions.deleteItemForm(form({ expenseId, itemId: item.id })));
     expect(await prisma.expenseItem.findUnique({ where: { id: item.id } })).toBeNull();
   }, 30000);
@@ -147,14 +143,12 @@ run("Itemization v2 (DB)", () => {
     expect(e.receiptId).toBeTruthy();
   }, 30000);
 
-  it("applyItemizationForm: payer-only; rewrites splits from items + equal remainder", async () => {
+  it("applyItemizationForm: a participant applies it; rewrites splits from items + equal remainder", async () => {
     await prisma.expenseItem.createMany({ data: [
       { expenseId: expense2Id, description: "Shawarma", amountInCents: 2300, assignedToUserIds: [alice.id, bob.id] },
       { expenseId: expense2Id, description: "Garlic shrimp", amountInCents: 2700, assignedToUserIds: [] },
     ] });
     as(tokenB);
-    await expect(actions.applyItemizationForm(form({ expenseId: expense2Id }))).rejects.toThrow(/only the payer/);
-    as(tokenA);
     await expect(actions.applyItemizationForm(form({ expenseId: expense2Id }))).rejects.toThrow(/itemization_applied/);
     const splits = await prisma.expenseSplit.findMany({ where: { expenseId: expense2Id } });
     const by = Object.fromEntries(splits.map((s: { userId: string; amountOwedInCents: number }) => [s.userId, s.amountOwedInCents]));
@@ -163,7 +157,7 @@ run("Itemization v2 (DB)", () => {
     expect(by[bob.id]).toBe(1150 + 900 + 1467);
     expect(by[carol.id]).toBe(900 + 1466);
     expect(splits.reduce((a: number, s: { amountOwedInCents: number }) => a + s.amountOwedInCents, 0)).toBe(9400);
-    const act = await prisma.activity.findFirst({ where: { type: "expense_itemized", userId: alice.id }, orderBy: { createdAt: "desc" } });
+    const act = await prisma.activity.findFirst({ where: { type: "expense_itemized", userId: bob.id, expenseId: expense2Id }, orderBy: { createdAt: "desc" } });
     expect(act).toBeTruthy();
   }, 30000);
 

@@ -290,7 +290,7 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     expect(noAuth.status).toBe(401);
   }, 60000);
 
-  it("group expense: members only, invited member cannot be charged", async () => {
+  it("group expense: members record it, and invited people can share it", async () => {
     const ok = await groupExpenseRoute(
       req(`/api/v1/groups/${groupId}/expenses`, {
         method: "POST",
@@ -311,15 +311,16 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
         method: "POST",
         token: meToken,
         body: {
-          description: "Charge invitee",
+          description: "With an invitee",
           amountCents: 6000,
           participants: [{ userId: meId }, { userId: pendingId }],
         },
       }),
       ctx(groupId),
     );
-    expect(invited.status).toBe(400);
-    expect((await invited.json()).error.code).toBe("participant_out_of_scope");
+    expect(invited.status).toBe(201);
+    const shared = (await invited.json()).expense.participants.map((p: { id: string; invited: boolean; amountOwedCents: number }) => [p.id, p.invited, p.amountOwedCents]);
+    expect(shared).toEqual(expect.arrayContaining([[meId, false, 3000], [pendingId, true, 3000]]));
 
     const outsider = await groupExpenseRoute(
       req(`/api/v1/groups/${groupId}/expenses`, {
@@ -349,34 +350,12 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     const strangerView = await getExpenseRoute(req(`/api/v1/expenses/${expenseId}`, { token: strangerToken }), ctx(expenseId));
     expect(strangerView.status).toBe(404);
 
-    // Participant (not payer) cannot change money, like web, but can
-    // still fix metadata. The payer can change the amount.
-    const participantMoneyEdit = await patchExpenseRoute(
+    // Anyone on it can change everything, whoever paid.
+    const edited = await patchExpenseRoute(
       req(`/api/v1/expenses/${expenseId}`, {
         method: "PATCH",
         token: friendToken,
         body: { description: "Edited by participant", amountCents: 6000 },
-      }),
-      ctx(expenseId),
-    );
-    expect(participantMoneyEdit.status).toBe(403);
-    expect((await participantMoneyEdit.json()).error.code).toBe("payer_only");
-
-    const participantMetadataEdit = await patchExpenseRoute(
-      req(`/api/v1/expenses/${expenseId}`, {
-        method: "PATCH",
-        token: friendToken,
-        body: { description: "Edited by participant" },
-      }),
-      ctx(expenseId),
-    );
-    expect(participantMetadataEdit.status).toBe(200);
-
-    const edited = await patchExpenseRoute(
-      req(`/api/v1/expenses/${expenseId}`, {
-        method: "PATCH",
-        token: meToken,
-        body: { amountCents: 6000 },
       }),
       ctx(expenseId),
     );
@@ -457,22 +436,11 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     // Outsider assignment dropped, never charged.
     expect(item1Body.item.assignedToUserIds).toEqual([meId]);
 
-    // Participants cannot change receipt items; the payer can.
-    const participantItem = await addItemRoute(
-      req(`/api/v1/expenses/${expenseId}/items`, {
-        method: "POST",
-        token: friendToken,
-        body: { description: "Shared", amountCents: 2000, assignedToUserIds: [] },
-      }),
-      ctx(expenseId),
-    );
-    expect(participantItem.status).toBe(403);
-    expect((await participantItem.json()).error.code).toBe("payer_only");
-
+    // Someone who did not pay adds one too.
     const item2 = await addItemRoute(
       req(`/api/v1/expenses/${expenseId}/items`, {
         method: "POST",
-        token: meToken,
+        token: friendToken,
         body: { description: "Shared", amountCents: 2000, assignedToUserIds: [] },
       }),
       ctx(expenseId),
@@ -493,15 +461,8 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
     );
     expect(metaEdit.status).toBe(200);
 
-    // Non-payer cannot apply.
-    const friendApply = await applyRoute(
-      req(`/api/v1/expenses/${expenseId}/apply-itemization`, { method: "POST", token: friendToken }),
-      ctx(expenseId),
-    );
-    expect(friendApply.status).toBe(403);
-
     const applied = await applyRoute(
-      req(`/api/v1/expenses/${expenseId}/apply-itemization`, { method: "POST", token: meToken }),
+      req(`/api/v1/expenses/${expenseId}/apply-itemization`, { method: "POST", token: friendToken }),
       ctx(expenseId),
     );
     expect(applied.status).toBe(200);
@@ -718,14 +679,6 @@ run("mobile api v1 ledger flow (DB, mail + storage mocked)", () => {
         body: form,
       });
     };
-
-    // Non-payer participant refused.
-    const friendUpload = await uploadRoute(
-      uploadReq(friendToken, new File([png], "receipt.png", { type: "image/png" })),
-      ctx(expenseId),
-    );
-    expect(friendUpload.status).toBe(403);
-    expect((await friendUpload.json()).error.code).toBe("payer_only");
 
     // Fake image refused by magic bytes.
     const fake = await uploadRoute(

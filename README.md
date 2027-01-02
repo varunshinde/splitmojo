@@ -21,7 +21,7 @@ No ads, no daily limits, no premium paywall on the basics.
 
 - **Groups & friends** — roommates, trips, teams, family. Add friends by email and start splitting with them right away — no waiting for them to accept the request (they can accept whenever, and declining never erases expenses already recorded; a pending friend can share and pay, but is never offered as payer from outside the split). Invite people to groups before they even sign up — their share is waiting when they join. Friend requests reach existing users by email and surface on their dashboard — no push-notification infrastructure, just one query at page load.
 - **Feedback built in** — a Feedback link in the nav: tell us about a bug or an idea in up to 1,000 characters; it lands in the admin inbox.
-- **Every expense is editable by its payer** — fix a typo, change the amount, re-split it in one tap via the pencil button on any expense row (dashboard, activity, group, friend), or from the receipt page. Items, tax, tip, fees, split mode and final total all edit on that one surface, with a live per-person delta preview before saving — including adding a tip after the expense was saved, even once settlements exist (participants are notified; settled amounts are never rewritten). Other participants see the full breakdown read-only and can fix metadata, but cannot change money. Payer rows also carry an **Add tip** link, so a manual expense needs no receipt photo to add tip later; if a tip is already included, the payer must explicitly choose **Add more tip** or **Replace tip**.
+- **Everyone on an expense can edit it** — whoever paid, shares it, or added it can fix a typo, change the amount, re-split it in one tap via the pencil button on any expense row (dashboard, activity, group, friend), or from the receipt page. Items, tax, tip, fees, split mode and final total all edit on that one surface, with a live per-person delta preview before saving — including adding a tip after the expense was saved, even once settlements exist (participants are notified; settled amounts are never rewritten). Every change is recorded with who made it and what it touched, shown as the expense's History; two people editing at once never overwrite each other. Receipt photos can be added or replaced later by any of them. Rows also carry an **Add tip** link, so a manual expense needs no receipt photo to add tip later; if a tip is already included, you must explicitly choose **Add more tip** or **Replace tip**.
 - **Always current** — when a new version deploys, anyone with the site open gets a small "new version available" banner with a reload button (a tiny version check every few minutes — no sockets, no push service).
 - **Splits that fit the bill** — Items, Equal, Exact, Percent, or Shares (weights — a couple counts as 2, rent by nights stayed), always visible in every add/edit form including right after a scan (switching modes preserves items, assignments, charges and each mode's inputs). A bill is a composition — items subtotal + tax + fees − discounts + tip = final total — and tax/tip/fees/discounts follow the chosen split basis by default: proportional to what each person ordered in Items mode, to share weights in Shares, equally in Equal, by percentage in Percent, and in exact proportion in Exact (exact amounts stay authoritative), with a per-charge override (equal / by items / by shares / only selected people) when a charge should not follow the basis. Tip presets (15/18/20/25%, custom percent or amount) default to the pre-tax subtotal and update the final total for you. Available in in 50 currencies (USD, EUR, GBP, INR, JPY, AUD, CAD, AED and 42 more — each with its symbol and correct decimal places: yen/won are whole units, Kuwaiti dinar goes to three places) chosen with a searchable picker (code, name, or symbol). People are chosen with one searchable multi-select picker (dropdown on desktop, bottom sheet on phones) with live per-person share previews.
 - **Simplify debts** — a web of IOUs collapses into the fewest possible payments, per group or per friend.
@@ -131,8 +131,12 @@ cached across requests or users; balances always derive from the full ledger.
 `DATABASE_URL` should be the pooled Neon connection string in production.
 
 **Friends & groups.** Friend requests need the other person's consent — no silent adds.
-Group membership is by invitation: nobody is split into a group (or owes anything in it)
-before they accept. People without accounts exist as placeholders and claim their
+Group membership is by invitation, but nobody has to wait for an answer: someone
+invited can be put on the group's expenses straight away, clearly marked as invited,
+and the group's balances count them. They see only the invitation until they accept;
+then those expenses and the balance are theirs. If they decline, they never see them,
+and the group keeps the expense until someone edits them off it. A payment with them
+can be recorded once they join. The rules live in `lib/expense-access.ts`. People without accounts exist as placeholders and claim their
 history when they sign up with that email. Inviting someone who has no account yet
 emails them a setup link (24 hours, single-use, one live link per account — a newer
 link invalidates the older ones); setting their password claims the placeholder with
@@ -165,7 +169,8 @@ The friend-page coin legend names confirmed settlements alongside the covered-fo
 totals, so its arithmetic always reconciles with the headline balance.
 
 **Receipts & OCR.** Upload receipt photos (magic-byte validated, quota-capped, visible
-to the payer and participants only; only the payer manages them). An expense can hold
+to the people on the expense only, and any of them can add or replace one;
+each photo counts against the storage of whoever added it). An expense can hold
 several attachments with roles — the itemized receipt and the signed slip side by side;
 replacing one never deletes the other, and deleting the expense removes all of them.
 OCR runs **on the device** (Tesseract.js WASM) and proposes the whole bill composition:
@@ -178,8 +183,9 @@ subset of participants; applying it recomposes the splits with tax/tip proportio
 what each person ordered. Expenses saved before composition existed keep their old
 equal-remainder balances exactly — the remainder becomes one explicit legacy charge,
 and proportional allocation applies only to new expenses and explicit re-splits.
-Adding tip later (Add tip link on payer expense rows, receipt page, or edit
-surface; no photo required) is payer-only and recomposes in one audited,
+Adding tip later (Add tip link on expense rows, receipt page, or edit
+surface; no photo required) is open to everyone on
+the expense and recomposes in one audited,
 idempotent, version-guarded edit with a per-person delta preview and participant
 notification, settlements or not. The custom tip amount field is visible before
 any preset is chosen. If a tip already exists, the form is hidden behind an
@@ -283,7 +289,7 @@ whole yen for JPY, fils for KWD); the bootstrap payload carries the full currenc
 registry (code, name, symbol, decimals) so clients never assume two decimals, and
 every error uses one
 shape: `{ error: { code, message } }`. Expense, settlement, and receipt endpoints
-mirror the web guard order exactly — participant rules, payer-only receipt and
+mirror the web guard order exactly — participant rules, receipt and
 itemization, delete/restore permissions, and the settlement confirmation lifecycle.
 Signup collects no password (the emailed setup token sets it at verify-email,
 claiming invited placeholders only then), forgot-password always answers
@@ -395,23 +401,27 @@ and per-participant `breakdown { itemsCents, taxCents, tipCents,
 feesCents, discountsCents, unaccountedCents }` summing to
 `amountOwedCents`. Receipt upload accepts a multipart `role` field;
 uploading a signed slip adds it beside the itemized receipt, and
-replacing one role leaves the others untouched (payer only).
+replacing one role leaves the others untouched.
 `PATCH /api/v1/expenses/:id` with any of `splitMode`/`charges`/
-`items` recomposes instead of refusing. Amount, items, charges, tip
-and split changes are payer-only (`403 payer_only` for other
-participants, who can still patch metadata and read the breakdown);
-item create/delete are payer-only too. Two dedicated endpoints:
+`items` recomposes instead of refusing. Everyone the
+expense involves (payer, participants, `createdById`) may change all
+of it, items included; `canEdit` in the detail says so for the caller,
+and `history` lists who changed what, newest first. A group's expense
+is changed by people in the group (`403 not_a_group_member` after
+leaving). Every edit raises `version`; send `baseVersion` and a stale
+copy is refused with `409 expense_version_conflict`. Participants may
+include people invited to the group, flagged `invited: true`. Two dedicated endpoints:
 `POST /api/v1/expenses/:id/add-tip` with `{ "tipCents": 1800 }` or
 `{ "tipPercent": 20, "tipBasis": "subtotal" }` (subtotal is the
 default basis) raises the total by the tip and returns
 `{ expense, deltas[], settlementsAlreadyExist, existingTipCents, tipAction }`.
-If a tip already exists, the payer must send
+If a tip already exists, the caller must send
 `"tipAction": "additional"` to add more tip or `"tipAction": "replace"`
 to replace the existing tip with the sent amount; without it the
 request is `409 tip_already_present` and nothing changes (an
 idempotent retry of the original add-tip still replays).
 `POST /api/v1/expenses/:id/recompose` replaces amount, mode,
-participants, items and charges in one payer-only operation and returns
+participants, items and charges in one operation and returns
 `{ expense, deltas[] }`. Both accept `baseVersion` (the detail's
 `version`; a stale base is `409 expense_version_conflict`) and an
 idempotency key (header or body; a retry replays with
