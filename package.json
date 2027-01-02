@@ -42,7 +42,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.4.6",
-    "prisma": "^7.10.1",
+    "prisma": "^8.0.1",
     "tailwindcss": "4.3.5",
     "tsx": "^4.20.6",
     "typescript": "^7",
