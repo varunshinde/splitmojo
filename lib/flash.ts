@@ -55,6 +55,9 @@ export const FLASH_MESSAGES = {
   invalid_currency: "Pick a supported currency and try again.",
   items_exceed_total: "Your items add up to more than the expense total. Fix the item amounts first.",
   // #360: optimistic-concurrency guard on composition edits.
+  move_not_in_group: "Someone on this expense isn't in that group, so it wasn't moved. Invite them first, or take them off the expense.",
+  move_not_joined: "Someone on this expense hasn't joined that group yet, so it wasn't moved. Move it once they accept.",
+  move_failed: "That expense can't be moved there. Check who is on it and try again.",
   expense_version_conflict: "This expense changed since you opened it, so your edit wasn't saved. Reload to see the current amounts, then try again.",
   payer_not_accepted: "The person who paid has not accepted their invitation yet, so they also need to be in the split.",
   tip_already_present: "This expense already has a tip, so nothing was added. Choose “Add more tip” or “Replace tip” if that is really what you meant.",
@@ -98,6 +101,7 @@ export const FLASH_MESSAGES = {
   scan_items_saved: "Expense saved with its scanned items.",
   expense_voided: "Expense deleted — it no longer counts toward anyone's balances. You can restore it from Activity.",
   expense_deleted: "Expense deleted — it no longer counts toward anyone's balances. You can restore it from Activity.",
+  expense_moved: "Expense moved. Nobody's share changed.",
   expense_restored: "Expense restored — it counts toward balances again.",
   group_left: "You left the group. Your past expenses and balance stay as history; rejoining needs a new invitation.",
   receipt_attach_failed: "Expense saved, but the receipt photo couldn't be attached — you can add it from the receipt page.",

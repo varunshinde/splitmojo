@@ -72,11 +72,11 @@ describe("#278 settings flash lands in the submitted card", () => {
 });
 
 describe("#276/#279/#280 activity feed", () => {
-  const page = read("app/activity/page.tsx");
+  const page = read("components/ActivityList.tsx");
 
   it("#276 load-older is bounded, measured, and footered", () => {
     expect(page).toContain("MAX_SHOW = 1000");
-    expect(page).toContain("show + 1");
+    expect(read("lib/activity-feed.ts")).toContain("take: take + 1");
     expect(page).toContain("Showing your latest");
     expect(page).toContain("Show older entries");
     expect(page).toContain("reached the start of your history");
@@ -85,16 +85,16 @@ describe("#276/#279/#280 activity feed", () => {
   it("#279 amounts are labeled and your share is on the row", () => {
     expect(page).toContain("expense total");
     expect(page).toContain("data-activity-amount-label");
-    expect(page).toContain("your share ${formatMoney(mine.amountOwedInCents");
+    expect(page).toContain("your share ${formatMoney(myShareCents");
     expect(page).toContain("not split with you");
   });
 
   it("#280 titles link to context, money action is 44px, edit links are named", () => {
     expect(page).toContain("Open expense");
-    expect(page).toContain("Confirm or reject {formatMoney(item.settlement.amountInCents");
+    expect(page).toContain("Confirm or reject {formatMoney(amountCents");
     expect(page).toContain("inline-flex min-h-11 items-center font-semibold text-brand");
-    expect(page).toContain('buttonClass("primary", "mt-2")');
-    for (const path of ["app/activity/page.tsx", "app/friends/[id]/page.tsx", "app/groups/[id]/page.tsx", "components/InsightsExplorer.tsx"]) {
+    expect(read("app/activity/page.tsx")).toContain('buttonClass("primary", "mt-2")');
+    for (const path of ["components/ActivityList.tsx", "app/friends/[id]/page.tsx", "app/groups/[id]/page.tsx", "components/InsightsExplorer.tsx"]) {
       expect(read(path)).toContain("label={`");
     }
     expect(read("components/EditExpenseLink.tsx")).toContain("Edit expense: ${label}");

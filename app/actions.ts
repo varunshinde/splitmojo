@@ -16,6 +16,7 @@ import {
   type PlainEdit, type ReceiptFileInput,
 } from "@/lib/composition-server";
 import { expenseScope, isParty, mayManageBill, openTo, pairExpenses, peopleProblem } from "@/lib/expense-access";
+import { MoveError, moveToFriend, moveToGroup } from "@/lib/expense-move";
 import { FormValidationError } from "@/lib/form-errors";
 import { netBetween } from "@/lib/balances";
 import { allocateScopes, type ScopeKey } from "@/lib/scopes";
@@ -1313,6 +1314,31 @@ export async function deleteExpenseForm(formData: FormData) {
   redirect(flashUrl(expense.groupId ? `/groups/${expense.groupId}?tab=expenses` : "/dashboard", "notice", "expense_deleted"));
 }
 
+/** Move an expense that is outside groups into a group, or from one
+ *  friend to another. Anyone who may edit it may move it. */
+export async function moveExpenseForm(formData: FormData) {
+  const me = await requireUser();
+  const expenseId = String(formData.get("expenseId") ?? "");
+  const groupId = String(formData.get("groupId") ?? "");
+  const version = parseInt(String(formData.get("baseVersion") ?? ""), 10);
+  const baseVersion = Number.isInteger(version) ? version : null;
+  try {
+    if (groupId) await moveToGroup(me, expenseId, groupId, baseVersion);
+    else await moveToFriend(me, expenseId, String(formData.get("fromUserId") ?? ""), String(formData.get("toUserId") ?? ""), baseVersion);
+  } catch (e) {
+    if (!(e instanceof MoveError)) throw e;
+    const code: FlashCode =
+      e.problem === "stale" ? "expense_version_conflict"
+      : e.problem === "people_missing" ? "move_not_in_group"
+      : e.problem === "people_waiting" ? "move_not_joined"
+      : e.problem === "payer_waiting" ? "payer_not_accepted"
+      : "move_failed";
+    redirect(flashUrl(`/expenses/${expenseId}/edit`, "error", code));
+  }
+  revalidatePath("/dashboard");
+  redirect(flashUrl(groupId ? `/groups/${groupId}?tab=expenses` : "/dashboard", "notice", "expense_moved"));
+}
+
 /** Restore a deleted expense: payer or deleter can undo; it counts
  *  and reappears again. Receipt file does not come back. */
 export async function restoreExpenseForm(formData: FormData) {
@@ -1428,7 +1454,7 @@ export async function applyItemizationForm(formData: FormData) {
           await tx.expenseCharge.createMany({ data: chargeRows(expenseId, legacy) });
         }
         await tx.activity.create({
-          data: { groupId: expense.groupId, userId: me.id, type: "expense_itemized", subjectId: expense.paidById, expenseId, message: `Itemized split applied to "${expense.description}"`, data: { description: expense.description } },
+          data: { groupId: expense.groupId, userId: me.id, type: "expense_itemized", subjectId: expense.paidById, expenseId, message: `Itemized split applied to "${expense.description}"`, data: { description: expense.description, participantIds: expensePeople(expense) } },
         });
       });
     }

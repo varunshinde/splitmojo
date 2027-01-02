@@ -34,7 +34,7 @@ const run = process.env.DATABASE_URL ? describe : describe.skip;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 run("involved editing and invited people (DB)", () => {
-  let prisma: any, ledger: any, social: any, data: any, searchForUser: any, settle: any, authUtils: any, account: any;
+  let prisma: any, ledger: any, social: any, data: any, searchForUser: any, settle: any, authUtils: any, account: any, getActivityFeed: any;
   let amy: any, ben: any, cat: any, dan: any;
   let group: any;
   const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
@@ -88,6 +88,7 @@ run("involved editing and invited people (DB)", () => {
     data = await import("../lib/data");
     settle = await import("../lib/settle-ledger");
     account = await import("../lib/api-v1-account");
+    getActivityFeed = (await import("../lib/activity-feed")).getActivityFeed;
     authUtils = await import("../lib/auth-utils");
     searchForUser = (await import("../lib/search-data")).searchForUser;
     [amy, ben, cat, dan] = [await makeUser("Amy"), await makeUser("Ben"), await makeUser("Cat"), await makeUser("Dan")];
@@ -193,12 +194,11 @@ run("involved editing and invited people (DB)", () => {
         "You added this expense",
       ]);
       expect(history[2].actor).toEqual({ id: ben.id, name: "Ben" });
-      const { renderActivity } = await import("../lib/activity-render");
-      const feed = (await data.getMyGroup(amy.id, group.id)).activities.filter((a: any) => a.expenseId === e.id);
-      expect(feed.map((a: any) => renderActivity(a, () => "Ben"))).toEqual([
-        'Ben added a receipt photo to "Dinner"',
-        'Ben edited expense "Dinner": changed the amount (USD 90.00 to USD 120.00) and the notes',
-        expect.stringContaining("Dinner"),
+      const { items } = await getActivityFeed(amy, { groupId: group.id, take: 100 });
+      expect(items.filter((a: any) => a.data.expenseId === e.id).map((a: any) => a.message)).toEqual([
+        "Ben added a receipt photo to “Dinner”",
+        "Ben edited “Dinner”: changed the amount (USD 90.00 to USD 120.00) and the notes",
+        "You paid for “Dinner”",
       ]);
     });
 
@@ -247,7 +247,7 @@ run("involved editing and invited people (DB)", () => {
       list: (await data.getMyExpenses(u.id)).filter((e: any) => !e.voidedAt).length,
       one: await data.getMyExpense(u.id, expense.id),
       search: (await searchForUser(u.id, "Dinner", "USD")).expenses.length,
-      feed: (await data.getMyRecentActivityRecords(u.id, 50)).expenses.length,
+      feed: (await getActivityFeed(u, { take: 50 })).items.filter((i: any) => i.type === "expense").length,
     });
     beforeAll(async () => {
       eve = await makeUser("Eve");

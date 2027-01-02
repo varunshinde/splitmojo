@@ -231,6 +231,43 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   await contextB.close();
 });
 
+test("move an expense between friends into the group; both activity pages say the same", async ({ browser, request }) => {
+  const api = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
+  const { friends } = await (await request.get("/api/v1/bootstrap", api(state.tokenA))).json();
+  const friend = friends.find((f: { name: string }) => f.name === state.nameB);
+  const { user } = await (await request.get("/api/v1/me", api(state.tokenA))).json();
+  const created = await request.post("/api/v1/expenses", {
+    ...api(state.tokenA),
+    data: { description: "Airport cab", amountCents: 4000, currency: "USD", participants: [{ userId: user.id }, { userId: friend.id }] },
+  });
+  expect(created.status()).toBe(201);
+  const { expense } = await created.json();
+
+  // B neither paid nor added it, and moves it.
+  const contextB = await authedContext(browser, state.tokenB);
+  const pageB = await contextB.newPage();
+  await pageB.goto(`/expenses/${expense.id}/edit`);
+  await pageB.getByLabel("Into a group").selectOption(state.groupId!);
+  await pageB.getByRole("button", { name: "Move to group" }).click();
+  await pageB.waitForURL(new RegExp(`/groups/${state.groupId}\\?tab=expenses`));
+  await expect(pageB.getByText("Expense moved.")).toBeVisible();
+  await expect(pageB.getByRole("link", { name: /Edit expense: Airport cab/ })).toBeVisible();
+
+  const rows = async (path: string) => {
+    await pageB.goto(path);
+    const row = pageB.locator('[id^="activity-"]').filter({ hasText: "Airport cab" }).filter({ visible: true });
+    await expect(row).toHaveCount(2);
+    return (await row.allInnerTexts()).map((t) => t.replace(state.groupName, "").replace(/\s+/g, " ").trim());
+  };
+  const inGroup = await rows(`/groups/${state.groupId}?tab=activity`);
+  expect(await rows("/activity")).toEqual(inGroup);
+  expect(inGroup[0]).toContain("You moved “Airport cab” into the group");
+  expect(inGroup[1]).toContain("your share USD 20.00");
+
+  await request.post(`/api/v1/expenses/${expense.id}/delete`, api(state.tokenA));
+  await contextB.close();
+});
+
 test("global search overlay: pill and Cmd+K find the group, Enter opens it", async ({ browser }) => {
   const context = await authedContext(browser, state.tokenA);
   const page = await context.newPage();

@@ -6,7 +6,7 @@ import { myNet, netBetween, pairwiseNets } from "./balances";
 import { withRunningBalance } from "./balance-viz";
 import { expenseToCurrency, settlementToCurrency } from "./convert";
 import { convertCurrency } from "./currency";
-import { computeBalances, computeSimplifiedDebts } from "./debt";
+import { groupSettlePlan } from "./scopes";
 import {
   findFriendship,
   getBlockedUsers,
@@ -391,6 +391,15 @@ export async function friendAction(me: User, friendId: string, action: FriendAct
 
 // --- Groups ------------------------------------------------------------------
 
+/** Balances and settle plan in the group's own currency, exactly as the
+ *  web group page computes them: an expense in another currency counts
+ *  for what it is worth, not for its bare number. */
+const settlePlanOf = (group: NonNullable<Awaited<ReturnType<typeof getMyGroup>>>) =>
+  groupSettlePlan(
+    group.expenses.map((e) => expenseToCurrency(e, group.baseCurrency)),
+    group.settlements.map((s) => settlementToCurrency(s, group.baseCurrency)),
+  );
+
 function groupSummary(me: User, group: Awaited<ReturnType<typeof getMyGroups>>[number]) {
   return {
     id: group.id,
@@ -401,7 +410,7 @@ function groupSummary(me: User, group: Awaited<ReturnType<typeof getMyGroups>>[n
     netCents: myNet(
       me.id,
       group.expenses.map((e) => expenseToCurrency(e, group.baseCurrency)),
-      group.settlements,
+      group.settlements.map((s) => settlementToCurrency(s, group.baseCurrency)),
     ),
   };
 }
@@ -440,13 +449,7 @@ export async function groupDetail(me: User, groupId: string, url: URL): Promise<
   }
 
   // Balances + settle plan exactly as the web group page computes them.
-  const balances = computeBalances(group.expenses);
-  for (const s of group.settlements) {
-    if (s.status !== "CONFIRMED" && s.status !== "VOID_REQUESTED") continue;
-    balances.set(s.fromUserId, (balances.get(s.fromUserId) ?? 0) + s.amountInCents);
-    balances.set(s.toUserId, (balances.get(s.toUserId) ?? 0) - s.amountInCents);
-  }
-  const settlePlan = computeSimplifiedDebts(balances);
+  const { nets: balances, plan: settlePlan } = settlePlanOf(group);
   const memberRows = group.members.filter((m) => m.status === "MEMBER" || m.status === "INVITED");
   const nameOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.name ?? "Former member";
 
@@ -495,6 +498,8 @@ export async function groupDetail(me: User, groupId: string, url: URL): Promise<
     // This server takes invited people on a group's expenses; older ones
     // refuse them, and the app must not offer it there.
     invitedCanShare: true,
+    // GET /api/v1/groups/:id/activity exists here.
+    hasActivity: true,
     formerMemberBalances: [...balances.entries()]
       .filter(([uid, v]) => v !== 0 && !memberRows.some((m) => m.userId === uid))
       .map(([userId, netCents]) => ({ userId, name: nameOf(userId), netCents })),
@@ -724,13 +729,7 @@ export async function leaveGroup(me: User, groupId: string): Promise<Response> {
   let balanceCents: number | null = null;
   const group = await getMyGroup(me.id, groupId).catch(() => null);
   if (group) {
-    const balances = computeBalances(group.expenses);
-    for (const s of group.settlements) {
-      if (s.status !== "CONFIRMED" && s.status !== "VOID_REQUESTED") continue;
-      balances.set(s.fromUserId, (balances.get(s.fromUserId) ?? 0) + s.amountInCents);
-      balances.set(s.toUserId, (balances.get(s.toUserId) ?? 0) - s.amountInCents);
-    }
-    balanceCents = balances.get(me.id) ?? 0;
+    balanceCents = settlePlanOf(group).nets.get(me.id) ?? 0;
   }
   await prisma.groupMember.delete({ where: { userId_groupId: { userId: me.id, groupId } } });
   await prisma.activity.create({ data: { groupId, userId: me.id, type: "member_left", message: "A member left the group", data: {} } });

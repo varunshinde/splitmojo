@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { groupWithWaiting, openTo, partyExpenses, withInviteeNames } from "./expense-access";
+import { openTo } from "./expense-access";
+import { getActivityFeed, type FeedCursor, type FeedItem, type FeedPerson } from "./activity-feed";
 import { prisma } from "./db";
 import type { User } from "./auth";
 import { generateSessionToken, hashPassword, hashToken, validateNewPassword, verifyPassword } from "./auth-utils";
@@ -467,57 +468,50 @@ export async function deleteDefaultSplitResponse(request: Request, id: string): 
 export const ACTIVITY_DEFAULT_LIMIT = 50;
 export const ACTIVITY_MAX_LIMIT = 100;
 
-interface ActivityCursor {
-  at: string;
-  key: string;
-}
-
-function encodeActivityCursor(cursor: ActivityCursor): string {
+function encodeActivityCursor(cursor: FeedCursor): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
 }
 
-function decodeActivityCursor(raw: string): ActivityCursor | null {
+function decodeActivityCursor(raw: string): FeedCursor | null {
   try {
-    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as Partial<ActivityCursor>;
+    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as Partial<FeedCursor>;
     if (typeof parsed.at !== "string" || typeof parsed.key !== "string") return null;
-    if (Number.isNaN(Date.parse(parsed.at)) || !/^[esd]-/.test(parsed.key)) return null;
+    if (Number.isNaN(Date.parse(parsed.at)) || !/^[desx]-/.test(parsed.key)) return null;
     return { at: parsed.at, key: parsed.key };
   } catch {
     return null;
   }
 }
 
-/** Cursor filter for one feed source. Feed order is createdAt desc,
- *  then key desc, where key is `<kind>-<id>` (e=expense, s=settlement,
- *  d=decline). At the cursor's exact timestamp, a source whose kind
- *  letter sorts after the cursor's has all its rows BEFORE the cursor
- *  (exclude the whole timestamp), one sorting before has them all
- *  after (include it), and the cursor's own source compares ids. */
-function activityCursorWhere(kind: "e" | "s" | "d" | "x", cursor: ActivityCursor | null) {
-  if (!cursor) return {};
-  const at = new Date(cursor.at);
-  const cursorKind = cursor.key[0];
-  if (kind > cursorKind) return { createdAt: { lt: at } };
-  if (kind < cursorKind) return { createdAt: { lte: at } };
-  return {
-    OR: [{ createdAt: { lt: at } }, { createdAt: at, id: { lt: cursor.key.slice(2) } }],
-  };
+/** One entry as the app gets it. `message` and `data` carry everything a
+ *  row shows; types an app does not know can be shown by `message`. */
+function feedItemShape(item: FeedItem) {
+  const ref = (p: FeedPerson | null) => (p ? { id: p.id, name: p.name } : null);
+  const shape = (type: string, data: Record<string, unknown>) => ({
+    id: item.id, type, actor: ref(item.actor), subject: ref(item.subject), group: item.group,
+    message: item.message, data, createdAt: item.at.toISOString(),
+  });
+  if (item.type === "event") {
+    const { expenseId, description, amountCents, currency, deleted } = item.data;
+    return shape(item.event, { expenseId, description, amountCents, currency, ...(deleted === null ? {} : { deleted }) });
+  }
+  if (item.type === "expense") {
+    const { mine: _mine, ...data } = item.data;
+    return shape(item.type, { ...data, voided: false, deleted: false });
+  }
+  if (item.type === "settlement") {
+    const { settlementId, amountCents, currency, status, recordedById } = item.data;
+    return shape(item.type, {
+      settlementId, amountCents, currency, ...paidShape(item.data), status, recordedById,
+      countsTowardBalance: status === "CONFIRMED" || status === "VOID_REQUESTED",
+    });
+  }
+  return shape(item.type, item.data);
 }
 
-/**
- * GET /api/v1/activity — the web Activity page as JSON. Same
- * sources, same scoping, same rendered wording: active expenses I
- * paid for or share, expense deletion/restore records, settlements
- * I am a party to, and friend-request declines
- * involving me. Derived from my own records, so a stranger's activity
- * can never appear. Newest first; `?limit=` (default 50, max 100) and
- * an opaque `?cursor=` from the previous response's `nextCursor`
- * (null when the feed is exhausted).
- */
-export async function activityResponse(request: Request): Promise<Response> {
-  const me = await bearerOr401(request.headers);
-  if (isResponse(me)) return me;
-  const params = new URL(request.url).searchParams;
+/** `?limit=` (default 50, max 100) and an opaque `?cursor=` from the
+ *  previous response's `nextCursor` (null when the feed is exhausted). */
+async function feedPage(me: User, params: URLSearchParams, options: { groupId?: string; everything: boolean }): Promise<Response> {
   const rawLimit = params.get("limit");
   let limit = ACTIVITY_DEFAULT_LIMIT;
   if (rawLimit !== null) {
@@ -532,194 +526,36 @@ export async function activityResponse(request: Request): Promise<Response> {
   if (rawCursor !== null && !cursor) {
     return apiError(400, "invalid_cursor", "Cursor is not valid. Start again without a cursor.");
   }
-  const take = limit + 1;
-  const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }];
-  // Cursor filters ride in AND: the same-kind cursor filter is itself
-  // an OR, and spreading it beside the scoping OR would replace the
-  // user scope instead of narrowing it.
-  const [expenseRows, settlements, declineRows, expenseEventRows] = await Promise.all([
-    prisma.expense.findMany({
-      where: {
-        voidedAt: null,
-        AND: [partyExpenses(me.id), activityCursorWhere("e", cursor)],
-      },
-      include: {
-        splits: { include: { user: { select: publicUserSelect } } },
-        paidBy: { select: publicUserSelect },
-        group: groupWithWaiting,
-      },
-      orderBy,
-      take,
-    }),
-    prisma.settlement.findMany({
-      where: {
-        OR: [{ fromUserId: me.id }, { toUserId: me.id }],
-        AND: [activityCursorWhere("s", cursor)],
-      },
-      include: {
-        fromUser: { select: publicUserSelect },
-        toUser: { select: publicUserSelect },
-        group: { select: { id: true, name: true } },
-      },
-      orderBy,
-      take,
-    }),
-    prisma.activity.findMany({
-      where: {
-        type: "friend_request_declined",
-        OR: [{ subjectId: me.id }, { userId: me.id }],
-        AND: [activityCursorWhere("d", cursor)],
-      },
-      orderBy,
-      take,
-    }),
-    prisma.activity.findMany({
-      where: {
-        type: { in: ["expense_voided", "expense_restored"] },
-        OR: [
-          { userId: me.id },
-          { subjectId: me.id },
-          { data: { path: ["participantIds"], array_contains: me.id } },
-          { group: { members: { some: { userId: me.id, status: "MEMBER" } } } },
-        ],
-        AND: [openTo(me.id), activityCursorWhere("x", cursor)],
-      },
-      include: { group: { select: { id: true, name: true } } },
-      orderBy,
-      take,
-    }).catch(() => []),
-  ]);
-  const expenses = await withInviteeNames(me.id, expenseRows);
-  const otherIds = [
-    ...new Set(
-      [
-        ...declineRows.map((r) => (r.subjectId === me.id ? r.userId : r.subjectId)),
-        ...expenseEventRows.map((r) => r.userId),
-      ].filter(Boolean) as string[],
-    ),
-  ];
-  const otherUsers = otherIds.length
-    ? await prisma.user.findMany({
-        where: { id: { in: otherIds } },
-        select: { id: true, name: true },
-      })
-    : [];
-  const otherName = new Map(otherUsers.map((u) => [u.id, u.name]));
-  const personRef = (u: { id: string; name: string }) => ({ id: u.id, name: u.name });
-  const meRef = { id: me.id, name: me.name };
-
-  type Item = {
-    id: string;
-    type: "expense" | "settlement" | "friend_request_declined" | "expense_deleted" | "expense_restored";
-    actor: { id: string; name: string } | null;
-    subject: { id: string; name: string } | null;
-    group: { id: string; name: string } | null;
-    message: string;
-    data: Record<string, unknown>;
-    createdAt: string;
-    _key: string;
-    _at: number;
-  };
-  const items: Item[] = [
-    ...expenses.map((e): Item => ({
-      id: e.id,
-      type: "expense",
-      actor: personRef(e.paidBy),
-      subject: null,
-      group: e.group ? { id: e.group.id, name: e.group.name } : null,
-      message: `${e.paidById === me.id ? "You" : e.paidBy.name} paid for \u201c${e.description}\u201d`,
-      data: {
-        expenseId: e.id,
-        description: e.description,
-        category: e.category,
-        amountCents: e.amountInCents,
-        currency: e.currency,
-        date: e.date.toISOString().slice(0, 10),
-        voided: e.voidedAt !== null,
-        deleted: e.voidedAt !== null,
-        hasReceipt: e.receiptId !== null,
-        participants: e.splits.map((s) => personRef(s.user)),
-        // Null when I paid but am not in the split.
-        myShareCents: e.splits.find((s) => s.userId === me.id)?.amountOwedInCents ?? null,
-      },
-      createdAt: e.createdAt.toISOString(),
-      _key: `e-${e.id}`,
-      _at: e.createdAt.getTime(),
-    })),
-    ...settlements.map((s): Item => ({
-      id: s.id,
-      type: "settlement",
-      actor: personRef(s.fromUser),
-      subject: personRef(s.toUser),
-      group: s.group ? { id: s.group.id, name: s.group.name } : null,
-      message: `${s.fromUserId === me.id ? "You" : s.fromUser.name} paid ${s.toUserId === me.id ? "you" : s.toUser.name}`,
-      data: {
-        settlementId: s.id,
-        amountCents: s.amountInCents,
-        currency: s.currency,
-        ...paidShape(s),
-        status: s.status,
-        recordedById: s.recordedById,
-        countsTowardBalance: s.status === "CONFIRMED" || s.status === "VOID_REQUESTED",
-      },
-      createdAt: s.createdAt.toISOString(),
-      _key: `s-${s.id}`,
-      _at: s.createdAt.getTime(),
-    })),
-    ...expenseEventRows.map((r): Item => {
-      const d = (r.data ?? {}) as Record<string, unknown>;
-      const actor = r.userId === me.id ? meRef : r.userId ? { id: r.userId, name: otherName.get(r.userId) ?? "Former user" } : null;
-      const description = String(d.description ?? "an expense");
-      const restored = r.type === "expense_restored";
-      return {
-        id: r.id,
-        type: restored ? "expense_restored" : "expense_deleted",
-        actor,
-        subject: null,
-        group: r.group ? { id: r.group.id, name: r.group.name } : null,
-        message: `${r.userId === me.id ? "You" : actor?.name ?? "Someone"} ${restored ? "restored" : "deleted"} \u201c${description}\u201d`,
-        data: {
-          expenseId: typeof d.expenseId === "string" ? d.expenseId : null,
-          description,
-          amountCents: typeof d.amountInCents === "number" ? d.amountInCents : null,
-          currency: typeof d.currency === "string" ? d.currency : me.defaultCurrency,
-          deleted: !restored,
-        },
-        createdAt: r.createdAt.toISOString(),
-        _key: `x-${r.id}`,
-        _at: r.createdAt.getTime(),
-      };
-    }),
-    ...declineRows.map((r): Item => {
-      const iAmRequester = r.subjectId === me.id;
-      const otherId = iAmRequester ? r.userId : r.subjectId;
-      const other = otherId ? { id: otherId, name: otherName.get(otherId) ?? "Former user" } : null;
-      return {
-        id: r.id,
-        type: "friend_request_declined",
-        actor: iAmRequester ? other : meRef,
-        subject: iAmRequester ? meRef : other,
-        group: null,
-        message: iAmRequester
-          ? `${other?.name ?? "A user"} declined your friend request`
-          : `You declined a friend request from ${other?.name ?? "a user"}`,
-        data: { declinedByMe: !iAmRequester },
-        createdAt: r.createdAt.toISOString(),
-        _key: `d-${r.id}`,
-        _at: r.createdAt.getTime(),
-      };
-    }),
-  ].sort((a, b) => b._at - a._at || (a._key < b._key ? 1 : -1));
-
-  const page = items.slice(0, limit);
-  const last = page[page.length - 1];
+  const { items, hasOlder } = await getActivityFeed(me, { ...options, take: limit, cursor });
+  const last = items[items.length - 1];
   return apiJson({
-    activity: page.map(({ _key, _at, ...item }) => item),
-    nextCursor:
-      items.length > limit && last
-        ? encodeActivityCursor({ at: last.createdAt, key: last._key })
-        : null,
+    activity: items.map(feedItemShape),
+    nextCursor: hasOlder && last ? encodeActivityCursor({ at: last.at.toISOString(), key: last.key }) : null,
   });
+}
+
+/**
+ * GET /api/v1/activity — the web Activity page as JSON, from the same
+ * builder (lib/activity-feed.ts). App versions from before groups had a
+ * feed know only expenses, payments and friend-request answers, so the
+ * rest comes only with `?events=all`.
+ */
+export async function activityResponse(request: Request): Promise<Response> {
+  const me = await bearerOr401(request.headers);
+  if (isResponse(me)) return me;
+  const params = new URL(request.url).searchParams;
+  return feedPage(me, params, { everything: params.get("events") === "all" });
+}
+
+/** GET /api/v1/groups/:id/activity — the part of that feed that belongs
+ *  to one group. Members only: an invited person gets the same 404 as a
+ *  stranger. */
+export async function groupActivityResponse(request: Request, groupId: string): Promise<Response> {
+  const me = await bearerOr401(request.headers);
+  if (isResponse(me)) return me;
+  const membership = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId } }, select: { status: true } });
+  if (membership?.status !== "MEMBER") return apiError(404, "not_found", "Not found.");
+  return feedPage(me, new URL(request.url).searchParams, { groupId, everything: true });
 }
 
 // --------------------------------------------------------- change password

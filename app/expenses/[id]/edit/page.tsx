@@ -12,6 +12,8 @@ import { DeleteExpenseButton } from "@/components/DeleteExpenseButton";
 import { flashText } from "@/lib/flash";
 import { settlementsExistFor } from "@/lib/composition-server";
 import { formatMoney } from "@/lib/format";
+import { moveOptions } from "@/lib/expense-move";
+import { MoveExpenseCard } from "@/components/MoveExpenseCard";
 
 export const dynamic = "force-dynamic";
 
@@ -89,6 +91,7 @@ export default async function EditExpensePage({
   const peopleList = [...people.values()].sort((a, b) => (a.id === me.id ? -1 : b.id === me.id ? 1 : a.name.localeCompare(b.name)));
 
   const canEdit = inItsGroup(me.id, expense);
+  const move = expense.groupId ? null : await moveOptions(me, expense.id);
   const existingTipCents = expense.charges
     .filter((charge) => charge.kind === "tip")
     .reduce((sum, charge) => sum + charge.amountInCents, 0);
@@ -197,6 +200,7 @@ export default async function EditExpensePage({
           </p>
         </Card>
       )}
+      {move && <MoveExpenseCard expenseId={expense.id} options={move} />}
       {history.length > 0 && (
         <Card className="p-6">
           <h2 className="mb-1 font-semibold">History</h2>

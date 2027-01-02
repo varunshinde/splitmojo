@@ -372,7 +372,7 @@ describe("mode switching preserves state (source)", () => {
     expect(edit).toContain("Expense details");
     expect(edit).toContain("Everyone on this expense can edit it");
 
-    for (const page of ["../app/activity/page.tsx", "../app/friends/[id]/page.tsx", "../app/groups/[id]/page.tsx"]) {
+    for (const page of ["../components/ActivityList.tsx", "../app/friends/[id]/page.tsx", "../app/groups/[id]/page.tsx"]) {
       expect(read(page)).toContain("#add-tip");
     }
     for (const form of ["../components/AddExpenseForm.tsx", "../components/GroupExpenseForm.tsx", "../components/EditExpenseForm.tsx"]) {

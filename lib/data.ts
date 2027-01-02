@@ -161,30 +161,6 @@ export async function getMyGroupSummaries(userId: string) {
   return Promise.all(groups.map((g) => withMemberNames(userId, g)));
 }
 
-/** Bounded activity feed records (#157): the feed renders the newest
- *  100 merged items, so at most 100 of each source can ever appear.
- *  Ordered by createdAt (the feed sort key), unlike getMyExpenses
- *  which orders by expense date for balance/history views. */
-export async function getMyRecentActivityRecords(userId: string, take = 100) {
-  const [expenses, settlements] = await Promise.all([
-    prisma.expense.findMany({
-      // #352: deleted expenses leave normal views; the deletion itself
-      // is shown from Activity records instead of the expense row.
-      where: { voidedAt: null, ...partyExpenses(userId) },
-      include: { splits: { include: { user: { select: publicUserSelect } } }, paidBy: { select: publicUserSelect }, group: groupWithWaiting },
-      orderBy: { createdAt: "desc" },
-      take,
-    }),
-    prisma.settlement.findMany({
-      where: { OR: [{ fromUserId: userId }, { toUserId: userId }] },
-      include: { fromUser: { select: publicUserSelect }, toUser: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
-      orderBy: { createdAt: "desc" },
-      take,
-    }),
-  ]);
-  return { expenses: await withInviteeNames(userId, expenses), settlements };
-}
-
 /** Groups I have been invited to but have not accepted yet (N2). */
 export async function getGroupInvitations(userId: string) {
   const rows = await prisma.groupMember.findMany({
@@ -214,7 +190,6 @@ export async function getMyGroup(userId: string, groupId: string) {
       // items; itemization lives on the edit/receipt surfaces.
       expenses: { include: { splits: true, paidBy: { select: publicUserSelect } }, orderBy: { date: "desc" } },
       settlements: { include: { fromUser: { select: publicUserSelect }, toUser: { select: publicUserSelect } }, orderBy: { createdAt: "desc" } },
-      activities: { where: { type: { notIn: QUIET_TYPES } }, orderBy: { createdAt: "desc" }, take: 50 },
       tripPasses: true,
     },
   });
