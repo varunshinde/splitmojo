@@ -12,6 +12,7 @@ const TABS = [
   { href: "/admin/flags", label: "Feature flags" },
   { href: "/admin/feedback", label: "Feedback" },
   { href: "/admin/audit", label: "Audit log" },
+  { href: "/admin/dev", label: "Developer" },
 ];
 
 export function AdminTabs() {
