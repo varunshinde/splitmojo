@@ -56,7 +56,7 @@ export const FLASH_MESSAGES = {
   items_exceed_total: "Your items add up to more than the expense total. Fix the item amounts first.",
   // #360: optimistic-concurrency guard on composition edits.
   expense_version_conflict: "This expense changed since you opened it, so your edit wasn't saved. Reload to see the current amounts, then try again.",
-  expense_payer_only: "Only the payer can change this expense's amount, items, charges, tip, or split. You can view the full breakdown.",
+  payer_not_accepted: "The person who paid has not accepted their invitation yet, so they also need to be in the split.",
   tip_already_present: "This expense already has a tip, so nothing was added. Choose “Add more tip” or “Replace tip” if that is really what you meant.",
   receipt_missing: "Choose a receipt photo or file first.",
   receipt_upload_failed: "The receipt couldn't be saved — storage rejected the upload. The expense itself is unchanged; please try again in a few minutes.",

@@ -47,7 +47,7 @@ function ReceiptThumb({ file }: { file: File }) {
   return <canvas ref={canvasRef} width={112} height={112} aria-label="Scanned receipt" className="h-14 w-14 shrink-0 rounded-lg bg-white object-cover" />;
 }
 
-interface Person { id: string; name: string; email?: string; isPlaceholder?: boolean; pending?: boolean }
+interface Person { id: string; name: string; email?: string; isPlaceholder?: boolean; pending?: boolean; invited?: boolean }
 interface GroupOpt { id: string; name: string; baseCurrency: string; members: Person[] }
 
 export function AddExpenseForm({
@@ -249,12 +249,12 @@ export function AddExpenseForm({
   }, [context, group, friends, me]);
   const participantIds = context === "group" ? groupParticipantIds : friendParticipantIds;
   const setParticipantIds = context === "group" ? setGroupParticipantIds : setFriendParticipantIds;
-  // A pending friend can be split with, but is never offered as payer
-  // from outside the split (#226): that silently created a balance owed
-  // to someone whose request was never accepted. Accepted friends (and
+  // A pending friend or someone invited to the group can be split with,
+  // but is never offered as payer from outside the split (#226): that
+  // silently created a balance owed to someone who never accepted. Accepted friends (and
   // you) may still pay without sharing.
   const payerOptions = candidates.filter(
-    (p) => !p.pending || participantIds.includes(p.id),
+    (p) => !(p.pending || p.invited) || participantIds.includes(p.id),
   );
   const effectivePayer = payerOptions.some((p) => p.id === paidById)
     ? paidById
@@ -266,7 +266,7 @@ export function AddExpenseForm({
     id: person.id,
     name: person.id === me.id ? "You" : person.name,
     email: person.email,
-    note: person.isPlaceholder ? "invited" : person.pending ? "request pending" : undefined,
+    note: person.invited || person.isPlaceholder ? "invited" : person.pending ? "request pending" : undefined,
   }));
   const amountCents = tryParseAmountCents(amount, currency);
   const amountError = amountParseError(amount, currency);
@@ -375,9 +375,6 @@ export function AddExpenseForm({
                   : "Check the amount and details below — the photo saves with the expense."}
               {scan.parsed.items.length > 0 && <> {scan.parsed.items.length} item{scan.parsed.items.length === 1 ? "" : "s"} read — review and assign them below.</>}
             </p>
-            {effectivePayer !== me.id && (
-              <p className="mt-1 font-medium text-owe">Heads up: the photo only attaches when you are the payer.</p>
-            )}
           </div>
           <button type="button" onClick={removeScan} className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-semibold text-neutral-500 transition duration-150 hover:bg-white hover:text-red-700 active:scale-95 md:min-h-0">
             Remove
@@ -484,7 +481,7 @@ export function AddExpenseForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div><Label htmlFor="paidById">Paid by</Label>
           <select id="paidById" name="paidById" value={effectivePayer} onChange={(e) => setPaidById(e.target.value)} className={`${selectClass} w-full`}>
-            {payerOptions.map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? "You" : p.name}{p.pending ? " (request pending)" : p.isPlaceholder ? " (invited)" : ""}</option>)}
+            {payerOptions.map((p) => <option key={p.id} value={p.id}>{p.id === me.id ? "You" : p.name}{p.pending ? " (request pending)" : p.invited || p.isPlaceholder ? " (invited)" : ""}</option>)}
           </select>
           {payerPerson && !participantIds.includes(effectivePayer) && (
             <p className="mt-1.5 text-xs text-neutral-500">

@@ -1,3 +1,5 @@
+import { changedWords } from "./expense-history";
+
 /**
  * R1: activity display text is rendered from ids, never stored with
  * names/emails baked in. Writers store the actor in `userId`, the other
@@ -69,6 +71,18 @@ export function renderActivity(
       return `${actor} left the group`;
     case "expense_added":
       return `${actor} added expense "${String(d.description ?? "")}"`;
+    // Lines from before the expense was named in the row keep their text.
+    case "expense_edited": {
+      if (!d.description) return a.message;
+      const what = changedWords(d);
+      return `${actor} edited expense "${String(d.description)}"${what ? `: changed ${what}` : ""}`;
+    }
+    case "expense_itemized":
+      return d.description ? `${actor} split "${String(d.description)}" by its receipt items` : a.message;
+    case "expense_tip_added":
+      return d.description ? `${actor} ${d.replaced ? "replaced the tip on" : "added a tip to"} "${String(d.description)}"` : a.message;
+    case "expense_receipt_added":
+      return `${actor} added a receipt photo to "${String(d.description ?? "")}"`;
     case "expense_voided":
       return `${actor} deleted expense "${String(d.description ?? "")}"`;
     case "expense_restored":

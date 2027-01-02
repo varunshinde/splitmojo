@@ -4,6 +4,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getFriends, getMyGroup } from "@/lib/data";
 import { prisma } from "@/lib/db";
+import { isParty, mayEditExpense } from "@/lib/expense-access";
 import { renderActivity, userLabel, type LabelUser } from "@/lib/activity-render";
 import { formatMoney, formatMoneySymbol } from "@/lib/format";
 import { groupSettlePlan } from "@/lib/scopes";
@@ -76,7 +77,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         <Card>
           <p className="text-sm text-neutral-600">
             {inviter ? <><strong>{inviter.name}</strong> invited you</> : "You were invited"} to join <strong>{group.name}</strong>.
-            If you accept, you become a member and can split expenses in this group from then on. Nothing is charged to you before you accept.
+            If you accept, you become a member and can split expenses in this group. The group may already have added expenses that include you: you&rsquo;ll see them, and your balance, once you accept.
           </p>
           <div className="mt-4 flex gap-2">
             <form action={acceptGroupInviteForm}>
@@ -111,17 +112,23 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const nameOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.name ?? "Former member";
   const seedOf = (uid: string) => group.members.find((m) => m.userId === uid)?.user.email;
   const myBalance = balances.get(me.id) ?? 0;
-  // Member net positions: every current member (plus anyone with a
-  // lingering balance), creditors first; settled members collapse into
+  const invitedIds = new Set(group.members.filter((m) => m.status === "INVITED").map((m) => m.userId));
+  const labelOf = (uid: string) => (invitedIds.has(uid) ? `${nameOf(uid)} (invited)` : nameOf(uid));
+  // Member net positions: every current member (plus anyone else with a
+  // balance: invited, or no longer here), creditors first; settled members collapse into
   // one muted line.
   const memberBalanceRows = [
     ...group.members.filter((m) => m.status === "MEMBER").map((m) => m.userId),
-    ...[...balances.keys()].filter((uid) => !group.members.some((m) => m.userId === uid)),
+    ...[...balances.keys()].filter((uid) => {
+      const row = group.members.find((m) => m.userId === uid);
+      return row ? row.status !== "MEMBER" && balances.get(uid) !== 0 : true;
+    }),
   ].map((uid) => ({ uid, value: balances.get(uid) ?? 0 }));
   const activeBalanceRows = memberBalanceRows.filter((r) => r.value !== 0).sort((a, b) => b.value - a.value);
   const settledMembers = memberBalanceRows.filter((r) => r.value === 0);
   const settleAction = (d: { from: string; to: string; amountInCents: number }, back: string) =>
-    d.from === me.id || d.to === me.id ? (
+    // Nobody can record a payment with someone who has not joined yet.
+    (d.from === me.id || d.to === me.id) && !invitedIds.has(d.from) && !invitedIds.has(d.to) ? (
       <Link
         href={`/settle?person=${d.from === me.id ? d.to : d.from}&group=${id}&amountCents=${d.amountInCents}&youPay=${d.from === me.id ? "1" : "0"}&back=${encodeURIComponent(back)}`}
         className={buttonClass()}
@@ -271,9 +278,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                     {e.notes && <p className="mt-1 text-sm text-neutral-500">{e.notes}</p>}
                     <div className="mt-1 flex flex-wrap items-center gap-x-4 text-sm">
                       {e.receiptId && <Link className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1" href={`/receipts/${e.id}`}>Receipt / itemize</Link>}
-                      {e.paidById === me.id && <Link className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1" href={`/receipts/${e.id}#add-tip`}>Add tip</Link>}
-                      <EditExpenseLink expenseId={e.id} label={`${e.description}, ${formatMoney(e.amountInCents, e.currency)}`} />
-                      <DeleteExpenseButton expenseId={e.id} description={e.description} amountInCents={e.amountInCents} currency={e.currency} paidByMe={e.paidById === me.id} hasReceipt={!!e.receiptId} />
+                      {mayEditExpense(me.id, e) && <Link className="inline-flex min-h-11 items-center font-medium text-brand hover:underline md:min-h-0 md:py-1" href={`/receipts/${e.id}#add-tip`}>Add tip</Link>}
+                      {mayEditExpense(me.id, e) && <EditExpenseLink expenseId={e.id} label={`${e.description}, ${formatMoney(e.amountInCents, e.currency)}`} />}
+                      {isParty(me.id, e) && <DeleteExpenseButton expenseId={e.id} description={e.description} amountInCents={e.amountInCents} currency={e.currency} paidByMe={e.paidById === me.id} hasReceipt={!!e.receiptId} />}
                     </div>
                   </article>
                 ))}
@@ -288,8 +295,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
               baseCurrency={group.baseCurrency}
               meId={me.id}
               members={group.members
-                .filter((m) => m.status === "MEMBER")
-                .map((m) => ({ id: m.userId, name: m.user.name, email: m.user.email }))}
+                .filter((m) => m.status === "MEMBER" || m.status === "INVITED")
+                .map((m) => ({ id: m.userId, name: m.user.name, email: m.user.email, invited: m.status === "INVITED" }))}
             />
           </Card>
 
@@ -322,8 +329,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
             <h2 className="mb-1 text-lg font-semibold">{group.members.some((m) => m.status === "INVITED") ? "Waiting for your invitation to be accepted" : "Invite people to split with"}</h2>
             <p className="mb-4 text-sm text-neutral-500">
               {group.members.some((m) => m.status === "INVITED")
-                ? `1 member · ${group.members.filter((m) => m.status === "INVITED").length} invited · 0 expenses. Balances, the coin, and the settle plan appear here once someone accepts or you add an expense. Nothing is charged to invited people before they accept.`
-                : "This group is just you so far. Invite someone and balances, the coin, and the settle plan appear here. They become members only when they accept."}
+                ? `1 member · ${group.members.filter((m) => m.status === "INVITED").length} invited · 0 expenses. Balances, the coin, and the settle plan appear here once you add an expense. You can add invited people to it right away.`
+                : "This group is just you so far. Invite someone and add an expense with them right away, without waiting for them to accept."}
             </p>
             <InviteMembersForm groupId={id} friends={inviteFriends} initialEmail={inviteEmailEcho} />
           </Card>
@@ -394,13 +401,13 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                             : `${uid === me.id ? "You owe" : `${nameOf(uid)} owes`} ${formatMoney(-value, group.baseCurrency)} in ${group.name}.`
                       }
                     />
-                    <div className="mt-1.5 min-h-8 max-w-24 break-words text-xs font-semibold leading-4">{uid === me.id ? "You" : nameOf(uid)}</div>
+                    <div className="mt-1.5 min-h-8 max-w-24 break-words text-xs font-semibold leading-4">{uid === me.id ? "You" : labelOf(uid)}</div>
                     <div className={`whitespace-nowrap text-xs font-bold tabular-nums ${value > 0 ? "text-brand" : value < 0 ? "text-owe" : "text-neutral-400"}`}>
                       {value === 0 ? "settled" : `${value > 0 ? "+" : "−"}${formatMoneySymbol(Math.abs(value), group.baseCurrency)}`}
                     </div>
                   </div>
                 ))}
-                {group.members.filter((m) => m.status === "INVITED").map((m) => (
+                {group.members.filter((m) => m.status === "INVITED" && !balances.get(m.userId)).map((m) => (
                   <div key={m.userId} className="flex min-w-16 flex-col items-center text-center opacity-70">
                     <CoinDisc fraction={null} size={52} ariaLabel={`${m.user.email}: invitation pending.`} />
                     <div title={m.user.email} className="mt-1.5 min-h-8 w-24 max-w-24 truncate text-xs font-semibold leading-4">{m.user.email}</div>
@@ -446,10 +453,10 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 {debts.map((d, i) => (
                   <SettleRow
                     key={i}
-                    fromName={d.from === me.id ? "You" : nameOf(d.from)}
+                    fromName={d.from === me.id ? "You" : labelOf(d.from)}
                     fromSeed={seedOf(d.from)}
                     fromAvatarName={d.from === me.id ? nameOf(me.id) : undefined}
-                    toName={d.to === me.id ? "You" : nameOf(d.to)}
+                    toName={d.to === me.id ? "You" : labelOf(d.to)}
                     toSeed={seedOf(d.to)}
                     toAvatarName={d.to === me.id ? nameOf(me.id) : undefined}
                     amountCents={d.amountInCents}
@@ -459,6 +466,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                   />
                 ))}
               </div>
+              {debts.some((d) => invitedIds.has(d.from) || invitedIds.has(d.to)) && (
+                <p className="mt-2 px-2 text-[13px] text-neutral-500">Payments with invited people can be recorded once they join the group.</p>
+              )}
               </>
             )}
           </section>
@@ -472,7 +482,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 {activeBalanceRows.map(({ uid, value }) => (
                   <BalanceRow
                     key={uid}
-                    name={uid === me.id ? "You" : nameOf(uid)}
+                    name={uid === me.id ? "You" : labelOf(uid)}
                     avatarName={uid === me.id ? nameOf(me.id) : undefined}
                     seed={seedOf(uid)}
                     wrapName
@@ -588,7 +598,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
           </Card>
           <Card>
             <h2 className="mb-1 text-lg font-semibold">Invite members</h2>
-            <p className="mb-4 text-sm text-neutral-500">They become members only when they accept. Nothing is charged to them before that.</p>
+            <p className="mb-4 text-sm text-neutral-500">You can add expenses for them right away. They see them, and their balance, once they accept.</p>
             <InviteMembersForm groupId={id} friends={inviteFriends} initialEmail={inviteEmailEcho} />
           </Card>
           <Card>

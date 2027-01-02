@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { User } from "./auth";
 import { apiError, apiJson, paidShape, requireBearerUser, unauthorized } from "./api-v1";
-import { areFriends, getMyExpense } from "./data";
+import { getExpenseHistory, getGroupExpense, getMyExpense, getSavedExpense } from "./data";
 import { prisma } from "./db";
 import { assertCanUpload } from "./pro";
 import { formatRateLine } from "./live-rates";
@@ -13,7 +13,7 @@ import {
   pairScopes,
   payInQuote,
   PayInTooLarge,
-  unsharedGroupNet,
+  openElsewhere,
 } from "./settle-ledger";
 import { computeSplit, itemizedSplits } from "./splits";
 import {
@@ -21,14 +21,16 @@ import {
   type ChargeInput, type CompositionMode,
 } from "./composition";
 import {
-  attachReceipts, chargeRows, parseReceiptRole, recomposeExpense,
-  removeAllReceipts, settlementsExistFor, splitRows, VersionConflictError,
+  attachReceipts, chargeRows, editAlreadyLanded, parseReceiptRole, recomposeExpense,
+  removeAllReceipts, saveItem, savePlainEdit, settlementsExistFor, splitRows, VersionConflictError,
+  dropItem, type PlainEdit,
 } from "./composition-server";
 import { storage } from "./storage";
 import { currencyDecimals, MAX_MINOR_UNITS, maxMinorFor } from "./currency";
 import type { NotificationKind } from "./notification-rules";
 import { expensePeople, notify } from "./notifications";
-import { expenseCrossesBlock, isBlockedPair } from "./blocks";
+import { isBlockedPair } from "./blocks";
+import { expenseScope, inItsGroup, isParty, mayEditExpense, mayManageBill, peopleProblem, type ExpenseParties } from "./expense-access";
 import {
   expenseClaimPayload, findIdempotencyReplay, idempotencyClaim, IdempotencyConflictError,
   IdempotencyKeyInvalidError, isUniqueViolation, replayAfterRace, settlementClaimPayload,
@@ -354,7 +356,9 @@ function itemShares(
 
 type ExpenseRow = NonNullable<Awaited<ReturnType<typeof getMyExpense>>>;
 
-export function expenseShape(expense: ExpenseRow) {
+export function expenseShape(expense: ExpenseRow, viewerId: string) {
+  const members = expense.group?.members ?? [];
+  const invited = new Set(members.filter((m) => m.status === "INVITED").map((m) => m.userId));
   return {
     id: expense.id,
     groupId: expense.groupId,
@@ -371,7 +375,11 @@ export function expenseShape(expense: ExpenseRow) {
     deleted: expense.voidedAt !== null,
     voidedAt: expense.voidedAt?.toISOString() ?? null,
     voidedById: expense.voidedById,
-    paidBy: person(expense.paidBy),
+    paidBy: { ...person(expense.paidBy), invited: invited.has(expense.paidById) },
+    createdById: expense.createdById,
+    // Whether the viewer may change everything here and add photos.
+    // Responses without it come from a server where only the payer may.
+    canEdit: !expense.voidedAt && mayEditExpense(viewerId, expense) && inItsGroup(viewerId, expense),
     // #360 additive composition fields. Legacy clients ignore them;
     // amountCents and participants[].amountOwedCents are unchanged.
     splitMode: expense.splitMode ?? (expense.items.length > 0 ? "items" : null),
@@ -379,6 +387,8 @@ export function expenseShape(expense: ExpenseRow) {
     version: expense.version,
     participants: expense.splits.map((s) => ({
       ...person(s.user),
+      // Asked to join the group, not in it yet.
+      invited: invited.has(s.userId),
       amountOwedCents: s.amountOwedInCents,
       breakdown: {
         itemsCents: s.itemsInCents,
@@ -435,62 +445,68 @@ export function expenseShape(expense: ExpenseRow) {
   };
 }
 
-async function expenseDetail(meId: string, expenseId: string) {
-  const expense = await getMyExpense(meId, expenseId);
+/** What someone gets back for a change they just made, by id alone: they
+ *  may have taken themselves off the expense with it, or added one they
+ *  neither paid for nor share. */
+async function savedDetail(meId: string, expenseId: string) {
+  const expense = await getSavedExpense(meId, expenseId);
   if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  return expenseShape(expense as ExpenseRow);
+  return expenseShape(expense, meId);
 }
 
-/** Detail by id alone, for idempotent replays (#347): the id comes
- *  from the caller's own idempotency record, so it is theirs by
- *  construction — including the case where they recorded an expense
- *  they neither paid for nor share, which expenseDetail cannot see. */
-async function expenseDetailById(expenseId: string | undefined) {
-  const expense = expenseId
-    ? await prisma.expense.findUnique({
-        where: { id: expenseId },
-        include: {
-          receipt: true,
-          receipts: { orderBy: { uploadedAt: "asc" } },
-          charges: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
-          items: { include: { assignedTo: true }, orderBy: { id: "asc" } },
-          paidBy: true,
-          splits: { include: { user: true } },
-          group: { include: { members: { include: { user: true } } } },
-        },
-      })
-    : null;
+/** The same for idempotent replays (#347): the id comes from the caller's
+ *  own idempotency record, so it is theirs by construction. */
+async function replayedDetail(meId: string, expenseId: string | undefined) {
+  const expense = expenseId ? await getSavedExpense(meId, expenseId) : null;
   if (!expense) {
     fail(409, "idempotency_conflict", "This idempotency key was already used and its expense no longer exists. Nothing new was recorded.");
   }
-  return expenseShape(expense as unknown as ExpenseRow);
+  return expenseShape(expense, meId);
 }
 
-/** Detail visibility: payer/participant, or a current member of the
- *  expense's group (the group ledger shows it to members on web).
- *  Mutations below stay payer/participant-only, exactly like web. */
+/** Detail visibility: everyone the expense involves, or a current member
+ *  of its group (the group ledger shows it to members on web). Changes
+ *  stay with the people it involves, exactly like web. */
 export async function getExpense(me: User, expenseId: string) {
-  const mine = await getMyExpense(me.id, expenseId);
-  if (mine) return apiJson({ expense: expenseShape(mine) });
-  const expense = await prisma.expense.findFirst({
-    where: {
-      id: expenseId,
-      group: { members: { some: { userId: me.id, status: "MEMBER" } } },
-    },
-    include: {
-      receipt: true,
-      receipts: { orderBy: { uploadedAt: "asc" } },
-      charges: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
-      // Entry order, matching getMyExpense (#337).
-      items: { include: { assignedTo: true }, orderBy: { id: "asc" } },
-      paidBy: true,
-      splits: { include: { user: true } },
-      group: { include: { members: { include: { user: true } } } },
+  const expense = (await getMyExpense(me.id, expenseId)) ?? (await getGroupExpense(me.id, expenseId));
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  const history = await getExpenseHistory(me.id, expenseId);
+  return apiJson({
+    expense: {
+      ...expenseShape(expense, me.id),
+      history: history.map((h) => ({ ...h, createdAt: h.createdAt.toISOString() })),
     },
   });
-  if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  return apiJson({ expense: expenseShape(expense as ExpenseRow) });
 }
+
+/** The expense, for someone about to change it. */
+async function editableExpense(me: User, expenseId: string, whenDeleted = "Expense is deleted.") {
+  const expense = await getMyExpense(me.id, expenseId);
+  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  if (expense.voidedAt) fail(409, "expense_voided", whenDeleted);
+  return expense;
+}
+
+/** The expense, for someone about to change its photos, items or tip. */
+async function manageableExpense(me: User, expenseId: string) {
+  const expense = await editableExpense(me, expenseId);
+  if (!mayManageBill(me.id, expense)) fail(403, "not_a_group_member", "You are not a member of this group.");
+  return expense;
+}
+
+const stale = (): never => fail(409, "expense_version_conflict", "This expense changed since you opened it. Reload and try again.");
+
+/** Refuse an edit that puts someone on the expense who cannot be. */
+async function assertPeople(me: User, expense: ExpenseParties & { groupId: string | null }, next: { paidById: string; participantIds: string[] }) {
+  const scope = await expenseScope(me.id, expense.groupId, expense);
+  if (!scope.editorIsMember) fail(403, "not_a_group_member", "You are not a member of this group.");
+  const problem = await peopleProblem(me.id, scope, next, expense);
+  if (problem === "payer_waiting") fail(400, "payer_pending_not_participant", PAYER_WAITING);
+  if (problem === "blocked") fail(400, "expense_invalid", "This expense can't be recorded with the selected people.");
+  if (problem) fail(400, "participant_out_of_scope", "Everyone must already be on this expense or eligible to join it.");
+}
+
+const PAYER_WAITING = "The payer has not accepted their invitation yet, so they also need to be in the split.";
 
 async function createExpense(me: User, groupId: string | null, body: ExpenseCreateBody, headerKey?: string | null) {
   const description = cleanText(() => requireString(body.description, MAX_DESCRIPTION_LEN, "description"));
@@ -579,49 +595,28 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
   const replayIds = await replayFromApi(me.id, "expense", claim);
   if (replayIds) {
     return apiJson(
-      { expense: await expenseDetailById(replayIds[0]) },
+      { expense: await replayedDetail(me.id, replayIds[0]) },
       200,
       { "Idempotency-Replayed": "true" },
     );
   }
 
-  let allowedIds: Set<string>;
-  if (groupId) {
-    // Only accepted members can be charged; invited members accrue no debt.
-    const members = await prisma.groupMember.findMany({ where: { groupId, status: "MEMBER" } });
-    if (!members.some((m) => m.userId === me.id)) {
-      fail(404, "group_not_found", "Group not found.");
-    }
-    allowedIds = new Set(members.map((m) => m.userId));
-  } else {
-    // Friend expense: me, accepted friends, or a pending request in
-    // either direction. Declining later does not erase the expense.
-    const friendships = await prisma.friendship.findMany({
-      where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
-    });
-    allowedIds = new Set([me.id, ...friendships.map((f) => (f.userAId === me.id ? f.userBId : f.userAId))]);
-    // #226: pending payer must be in the split (see app/actions.ts).
-    const pendingIds = new Set(
-      friendships.filter((f) => f.status === "PENDING").map((f) => (f.userAId === me.id ? f.userBId : f.userAId)),
+  // The group's members and the people invited to it, or my friends and
+  // pending friends: nobody has to accept before they can be split with.
+  // Declining later does not erase the expense.
+  const scope = await expenseScope(me.id, groupId);
+  if (!scope.editorIsMember) fail(404, "group_not_found", "Group not found.");
+  const problem = await peopleProblem(me.id, scope, { paidById, participantIds });
+  if (problem === "payer_waiting") fail(400, "payer_pending_not_participant", PAYER_WAITING);
+  if (problem === "blocked") fail(400, "expense_invalid", "This expense can't be recorded with the selected people.");
+  if (problem) {
+    fail(
+      400,
+      "participant_out_of_scope",
+      groupId
+        ? "Every participant and the payer must be in this group or invited to it."
+        : "Every participant and the payer must be you or one of your friends (a pending request counts).",
     );
-    if (pendingIds.has(paidById) && !participants.some((p) => p.userId === paidById)) {
-      fail(400, "payer_pending_not_participant", "The payer has a pending friend request and is not in the split.");
-    }
-  }
-  // #331 defense in depth: no new charge directly across a block.
-  if (await expenseCrossesBlock(me.id, paidById, participants.map((p) => p.userId))) {
-    fail(400, "expense_invalid", "This expense can't be recorded with the selected people.");
-  }
-  for (const id of [...participants.map((p) => p.userId), paidById]) {
-    if (!allowedIds.has(id)) {
-      fail(
-        400,
-        "participant_out_of_scope",
-        groupId
-          ? "Every participant and the payer must be a current group member."
-          : "Every participant and the payer must be you or one of your friends (a pending request counts).",
-      );
-    }
   }
 
   // One transaction: expense + splits + items + activity + the
@@ -637,6 +632,7 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
           amountInCents: body.amountCents,
           currency,
           paidById,
+          createdById: me.id,
           category,
           date,
           notes,
@@ -670,6 +666,7 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
           userId: me.id,
           type: "expense_added",
           subjectId: paidById,
+          expenseId: created.id,
           message: `Expense "${created.description}" added`,
           data: { description: created.description },
         },
@@ -680,7 +677,7 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
     if (claim && isUniqueViolation(e)) {
       const winnerIds = await replayRaceFromApi(me.id, "expense", claim, e);
       return apiJson(
-        { expense: await expenseDetailById(winnerIds[0]) },
+        { expense: await replayedDetail(me.id, winnerIds[0]) },
         200,
         { "Idempotency-Replayed": "true" },
       );
@@ -688,7 +685,7 @@ async function createExpense(me: User, groupId: string | null, body: ExpenseCrea
     throw e;
   }
   await notify({ kind: "expense_added", to: expensePeople({ paidById, splits }), actorId: me.id, groupId, subjectId: expense.id });
-  return apiJson({ expense: await expenseDetail(me.id, expense.id) }, 201);
+  return apiJson({ expense: await savedDetail(me.id, expense.id) }, 201);
 }
 
 export const createFriendExpense = (me: User, body: ExpenseCreateBody, headerKey?: string | null) =>
@@ -697,9 +694,7 @@ export const createGroupExpense = (me: User, groupId: string, body: ExpenseCreat
   createExpense(me, groupId, body, headerKey);
 
 export async function patchExpense(me: User, expenseId: string, body: ExpensePatchBody) {
-  const expense = await getMyExpense(me.id, expenseId);
-  if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "A deleted expense cannot be edited — restore it first.");
+  const expense = await editableExpense(me, expenseId, "A deleted expense cannot be edited — restore it first.");
 
   const description =
     body.description === undefined
@@ -723,30 +718,11 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
   const compositionPatch =
     body.splitMode !== undefined || body.charges !== undefined || body.items !== undefined;
   if (compositionPatch) {
-    if (expense.paidById !== me.id) {
-      fail(403, "payer_only", "Only the payer can change this expense's amount, items, charges, tip, or split. Participants can view the breakdown.");
-    }
     const participantRows = dedupeParticipants(
       body.participants ?? expense.splits.map((x) => ({ userId: x.userId })),
     );
     const participantIds = participantRows.map((x) => x.userId);
-    const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((x) => x.userId)]);
-    if (expense.groupId) {
-      const members = await prisma.groupMember.findMany({ where: { groupId: expense.groupId, status: "MEMBER" } });
-      if (!members.some((m) => m.userId === me.id)) fail(403, "not_a_group_member", "You are not a member of this group.");
-      for (const m of members) allowed.add(m.userId);
-    } else {
-      const rows = await prisma.friendship.findMany({
-        where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
-        select: { userAId: true, userBId: true },
-      });
-      for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
-    }
     const paidById = body.paidById ?? expense.paidById;
-    if (!allowed.has(paidById)) fail(400, "participant_out_of_scope", "The payer must be part of this expense.");
-    for (const id of participantIds) {
-      if (!allowed.has(id)) fail(400, "participant_out_of_scope", "Every participant must be part of this expense or eligible to join it.");
-    }
     const amountCents = body.amountCents ?? expense.amountInCents;
     const currency = cleanText(() => parseCurrency(body.currency ?? expense.currency));
     assertAmountWithinCap(amountCents, currency);
@@ -781,6 +757,7 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
     });
     const replayIds = await replayFromApi(me.id, "expense", claim);
     if (!replayIds) {
+      await assertPeople(me, expense, { paidById, participantIds });
       try {
         await recomposeExpense(expense, {
           totalInCents: amountCents, mode, participantIds, values,
@@ -793,7 +770,8 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
         });
       } catch (e) {
         if (e instanceof VersionConflictError) {
-          fail(409, "expense_version_conflict", "This expense changed since you opened it. Reload and try again.");
+          if (await editAlreadyLanded(me.id, claim)) return apiJson({ expense: await savedDetail(me.id, expenseId) });
+          stale();
         }
         if (e instanceof Error && /must|required|negative|zero|sum/.test(e.message)) {
           fail(400, "expense_invalid", e.message);
@@ -806,104 +784,57 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
         actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
       });
     }
-    return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+    return apiJson({ expense: await savedDetail(me.id, expenseId) });
   }
 
-  const itemCount = await prisma.expenseItem.count({ where: { expenseId } });
-  // Whoever was on it before or is on it now hears about the change.
-  const involved = expensePeople(expense);
   const touchesMoney =
     body.amountCents !== undefined ||
     body.currency !== undefined ||
     body.paidById !== undefined ||
     body.mode !== undefined ||
     body.participants !== undefined;
-  if (touchesMoney && expense.paidById !== me.id) {
-    fail(403, "payer_only", "Only the payer can change this expense's amount, items, charges, tip, or split. Participants can view the breakdown.");
-  }
-
-  if (itemCount > 0) {
+  if (touchesMoney && expense.items.length > 0) {
     // Itemized expense: amounts and splits belong to the itemization.
     // Metadata edits are fine; money edits are refused readably rather
     // than silently ignored.
-    if (touchesMoney) {
-      fail(
-        409,
-        "expense_itemized",
-        "This expense has receipt items, so its amount and splits are managed through itemization. Description, category, date, and notes can still be edited.",
-      );
-    }
-    await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
-  } else if (touchesMoney) {
-    const amountCents = body.amountCents ?? expense.amountInCents;
-    const currency = cleanText(() => parseCurrency(body.currency ?? expense.currency));
-    assertAmountWithinCap(amountCents, currency);
-    const paidById = body.paidById ?? expense.paidById;
-    // People already on the expense stay allowed; new participants must
-    // be current group members, or the editor's friends (pending counts).
-    const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((s) => s.userId)]);
-    if (expense.groupId) {
-      const members = await prisma.groupMember.findMany({
-        where: { groupId: expense.groupId, status: "MEMBER" },
-      });
-      if (!members.some((m) => m.userId === me.id)) {
-        fail(403, "not_a_group_member", "You are not a member of this group.");
-      }
-      for (const m of members) allowed.add(m.userId);
-    } else {
-      const rows = await prisma.friendship.findMany({
-        where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
-        select: { userAId: true, userBId: true },
-      });
-      for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
-    }
-    if (!allowed.has(paidById)) {
-      fail(400, "participant_out_of_scope", "The payer must be part of this expense.");
-    }
-    const participants = dedupeParticipants(
-      body.participants ?? expense.splits.map((s) => ({ userId: s.userId })),
+    fail(
+      409,
+      "expense_itemized",
+      "This expense has receipt items, so its amount and splits are managed through itemization. Description, category, date, and notes can still be edited.",
     );
-    for (const p of participants) {
-      if (!allowed.has(p.userId)) {
-        fail(400, "participant_out_of_scope", "Every participant must be part of this expense or eligible to join it.");
-      }
-    }
-    const splits = computeShares(amountCents, body.mode ?? "equal", participants);
-    await prisma.$transaction([
-      prisma.expense.update({
-        where: { id: expenseId },
-        data: {
-          description, category, date, notes, amountInCents: amountCents, currency, paidById,
-          splitMode: body.mode ?? "equal",
-          splitValues: Object.fromEntries(participants.map((x) => [x.userId, x.value ?? 0])),
-          version: { increment: 1 },
-        },
-      }),
-      prisma.expenseSplit.deleteMany({ where: { expenseId } }),
-      prisma.expenseSplit.createMany({
-        data: splits.map((s) => ({
-          expenseId, userId: s.userId, amountOwedInCents: s.amountOwedInCents,
-          unaccountedInCents: s.amountOwedInCents,
-        })),
-      }),
-    ]);
-    involved.push(paidById, ...splits.map((s) => s.userId));
-  } else {
-    await prisma.expense.update({ where: { id: expenseId }, data: { description, category, date, notes } });
   }
-
-  await prisma.activity.create({
-    data: {
-      groupId: expense.groupId,
-      userId: me.id,
-      type: "expense_edited",
-      subjectId: expense.paidById,
-      message: `Expense "${description}" edited`,
-      data: { description },
-    },
-  });
-  await notify({ kind: "expense_changed", to: involved, actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
-  return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+  let money: PlainEdit["money"];
+  if (touchesMoney) {
+    const amountInCents = body.amountCents ?? expense.amountInCents;
+    const currency = cleanText(() => parseCurrency(body.currency ?? expense.currency));
+    assertAmountWithinCap(amountInCents, currency);
+    const paidById = body.paidById ?? expense.paidById;
+    const participants = dedupeParticipants(body.participants ?? expense.splits.map((s) => ({ userId: s.userId })));
+    await assertPeople(me, expense, { paidById, participantIds: participants.map((p) => p.userId) });
+    const mode = body.mode ?? "equal";
+    money = {
+      amountInCents, currency, paidById, mode,
+      values: Object.fromEntries(participants.map((x) => [x.userId, x.value ?? 0])),
+      splits: computeShares(amountInCents, mode, participants),
+    };
+  }
+  try {
+    const saved = await savePlainEdit(expense, {
+      actorId: me.id, baseVersion: body.baseVersion, details: { description, category, date, notes }, money,
+    });
+    if (saved) {
+      // Whoever was on it before or is on it now hears about the change.
+      await notify({
+        kind: "expense_changed",
+        to: [...expensePeople(expense), ...(money ? expensePeople(money) : [])],
+        actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
+      });
+    }
+  } catch (e) {
+    if (e instanceof VersionConflictError) stale();
+    throw e;
+  }
+  return apiJson({ expense: await savedDetail(me.id, expenseId) });
 }
 
 /** Delete endpoint (#352): payer or any participant; soft delete
@@ -911,7 +842,9 @@ export async function patchExpense(me: User, expenseId: string, body: ExpensePat
  *  activity recorded, payer/deleter can restore. */
 export async function deleteExpense(me: User, expenseId: string) {
   const expense = await getMyExpense(me.id, expenseId);
-  if (!expense) fail(404, "expense_not_found", "Expense not found.");
+  // Adding an expense for other people is enough to edit it, not to
+  // delete it.
+  if (!expense || !isParty(me.id, expense)) fail(404, "expense_not_found", "Expense not found.");
   if (expense.voidedAt) fail(409, "expense_already_voided", "Expense is already deleted.");
   // #360: every attachment goes, quota credited for all.
   await removeAllReceipts(expense);
@@ -925,12 +858,13 @@ export async function deleteExpense(me: User, expenseId: string) {
       userId: me.id,
       type: "expense_voided",
       subjectId: expense.paidById,
+      expenseId,
       message: `Expense "${expense.description}" deleted`,
       data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency },
     },
   });
   await notify({ kind: "expense_deleted", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
-  return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+  return apiJson({ expense: await savedDetail(me.id, expenseId) });
 }
 
 /** Restore: payer or deleter; receipt file does not come back. */
@@ -948,31 +882,25 @@ export async function restoreExpense(me: User, expenseId: string) {
       userId: me.id,
       type: "expense_restored",
       subjectId: expense.paidById,
+      expenseId,
       message: `Expense "${expense.description}" restored`,
       data: { description: expense.description, expenseId, participantIds: expensePeople(expense), amountInCents: expense.amountInCents, currency: expense.currency },
     },
   });
   await notify({ kind: "expense_restored", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
-  return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+  return apiJson({ expense: await savedDetail(me.id, expenseId) });
 }
 
 export async function addItem(me: User, expenseId: string, body: z.infer<typeof itemCreateSchema>) {
-  const expense = await getMyExpense(me.id, expenseId);
-  if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
-  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can change receipt items.");
+  const expense = await manageableExpense(me, expenseId);
   assertAmountWithinCap(body.amountCents, expense.currency);
   const participantIds = new Set([expense.paidById, ...expense.splits.map((s) => s.userId)]);
   // Assignments outside the expense are dropped, never charged.
   const assignedToUserIds = [...new Set((body.assignedToUserIds ?? []).filter((id) => participantIds.has(id)))];
-  const item = await prisma.expenseItem.create({
-    data: {
-      expenseId,
-      description: cleanText(() => requireString(body.description, MAX_DESCRIPTION_LEN, "item description")),
-      amountInCents: body.amountCents,
-      assignedToUserIds,
-      assignedToUserId: assignedToUserIds.length === 1 ? assignedToUserIds[0] : null,
-    },
+  const item = await saveItem(me.id, expense, {
+    description: cleanText(() => requireString(body.description, MAX_DESCRIPTION_LEN, "item description")),
+    amountInCents: body.amountCents,
+    assignedToUserIds,
   });
   return apiJson(
     {
@@ -982,28 +910,21 @@ export async function addItem(me: User, expenseId: string, body: z.infer<typeof 
         amountCents: item.amountInCents,
         assignedToUserIds: item.assignedToUserIds,
       },
-      expense: await expenseDetail(me.id, expenseId),
+      expense: await savedDetail(me.id, expenseId),
     },
     201,
   );
 }
 
 export async function deleteItem(me: User, expenseId: string, itemId: string) {
-  const expense = await getMyExpense(me.id, expenseId);
-  if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
-  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can change receipt items.");
-  const { count } = await prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId } });
-  return apiJson({ deleted: count > 0, expense: await expenseDetail(me.id, expenseId) });
+  const expense = await manageableExpense(me, expenseId);
+  return apiJson({ deleted: await dropItem(me.id, expense, itemId), expense: await savedDetail(me.id, expenseId) });
 }
 
-/** Itemization v2: payer only; items drive the splits, the un-itemized
+/** Itemization v2: items drive the splits, the un-itemized
  *  rest (tax, tip, extras) splits equally among all participants. */
 export async function applyItemization(me: User, expenseId: string) {
-  const expense = await getMyExpense(me.id, expenseId);
-  if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
-  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can apply itemization.");
+  const expense = await manageableExpense(me, expenseId);
   if (expense.items.length === 0) fail(400, "no_items", "There are no items to apply.");
   const participantIds = [
     expense.paidById,
@@ -1035,6 +956,7 @@ export async function applyItemization(me: User, expenseId: string) {
       if (error instanceof Error && /negative|exceeds/.test(error.message)) {
         fail(400, "items_exceed_total", "Items total exceeds the expense total.");
       }
+      if (error instanceof VersionConflictError) stale();
       throw error;
     }
   } else {
@@ -1043,10 +965,11 @@ export async function applyItemization(me: User, expenseId: string) {
       fail(400, "items_exceed_total", "Items total exceeds the expense total.");
     }
     await prisma.$transaction(async (tx) => {
-      await tx.expense.update({
-        where: { id: expenseId },
+      const updated = await tx.expense.updateMany({
+        where: { id: expenseId, version: expense.version },
         data: { splitMode: "items", version: { increment: 1 } },
       });
+      if (updated.count !== 1) stale();
       await tx.expenseSplit.deleteMany({ where: { expenseId } });
       await tx.expenseSplit.createMany({ data: splitRows(expenseId, legacy) });
       if (legacy.charges.length > 0) {
@@ -1058,6 +981,7 @@ export async function applyItemization(me: User, expenseId: string) {
           userId: me.id,
           type: "expense_itemized",
           subjectId: expense.paidById,
+          expenseId,
           message: `Itemized split applied to "${expense.description}"`,
           data: { description: expense.description },
         },
@@ -1065,7 +989,7 @@ export async function applyItemization(me: User, expenseId: string) {
     });
   }
   await notify({ kind: "expense_changed", to: expensePeople(expense), actorId: me.id, groupId: expense.groupId, subjectId: expenseId });
-  return apiJson({ expense: await expenseDetail(me.id, expenseId) });
+  return apiJson({ expense: await savedDetail(me.id, expenseId) });
 }
 
 // --- Settlements -----------------------------------------------------------
@@ -1297,7 +1221,7 @@ export async function createSettlement(me: User, body: z.infer<typeof settlement
 export async function settleOptions(me: User, otherId: string) {
   if (otherId === me.id || !(await canSettleWith(me.id, otherId))) fail(404, "not_found", "Not found.");
   const currency = me.defaultCurrency;
-  const [ledger, pending, unsharedCents] = await Promise.all([
+  const [ledger, pending, elsewhere] = await Promise.all([
     loadPairLedger(me.id, otherId),
     prisma.settlement.findMany({
       where: {
@@ -1310,7 +1234,7 @@ export async function settleOptions(me: User, otherId: string) {
       include: { fromUser: true, toUser: true },
       orderBy: { createdAt: "desc" },
     }),
-    unsharedGroupNet(me.id, otherId, currency),
+    openElsewhere(me.id, otherId, currency),
   ]);
   const overall = pairScopes(me.id, otherId, ledger, currency);
   const baseOf = new Map(ledger.groups.map((g) => [g.id, g.baseCurrency]));
@@ -1329,7 +1253,8 @@ export async function settleOptions(me: User, otherId: string) {
     scopes,
     everything: scopes.length > 1 ? { netCents: overall.totalCents, currency } : null,
     pending: pending.map((s) => settlementShape(s)),
-    unsharedGroups: unsharedCents !== 0 ? { netCents: unsharedCents, currency } : null,
+    unsharedGroups: elsewhere.unshared !== 0 ? { netCents: elsewhere.unshared, currency } : null,
+    awaitingGroups: elsewhere.awaiting !== 0 ? { netCents: elsewhere.awaiting, currency } : null,
   });
 }
 
@@ -1491,15 +1416,13 @@ export async function settlementAction(me: User, settlementId: string, action: S
 
 // --- Receipts --------------------------------------------------------------
 
-/** Multipart upload, payer only, quota-capped, private storage.
+/** Multipart upload by anyone on the expense, quota-capped, private
+ *  storage.
  *  On any failure the expense is untouched. Replacing a receipt
  *  removes the old file and credits its bytes back, like web. There
  *  is no receipt-delete on web, so there is none here either. */
 export async function uploadReceipt(me: User, expenseId: string, request: Request) {
-  const expense = await getMyExpense(me.id, expenseId);
-  if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
-  if (expense.paidById !== me.id) fail(403, "payer_only", "Only the payer can manage the receipt.");
+  const expense = await manageableExpense(me, expenseId);
 
   let form: FormData;
   try {
@@ -1525,12 +1448,11 @@ export async function uploadReceipt(me: User, expenseId: string, request: Reques
     created = await attachReceipts(
       me, expense,
       [{ fileName: (file as File).name, data, mimeType: (file as File).type, role }],
-      { replaceRole: role },
+      { replaceRole: role, later: true },
     );
   } catch (e) {
     const message = e instanceof Error ? e.message : "";
     if (/quota/i.test(message)) fail(413, "receipt_quota_exceeded", "Receipt storage quota exceeded.");
-    if (/only the payer/.test(message)) fail(403, "payer_only", "Only the payer can manage the receipt.");
     if (/deleted/.test(message)) fail(409, "expense_voided", "Expense is deleted.");
     // Validation failures from assertValidUpload carry readable text.
     if (/file|image|pdf|type|size|empty/i.test(message)) fail(400, "receipt_invalid", message);
@@ -1547,7 +1469,7 @@ export async function uploadReceipt(me: User, expenseId: string, request: Reques
             role: receipt.role,
           }
         : null,
-      expense: await expenseDetail(me.id, expenseId),
+      expense: await savedDetail(me.id, expenseId),
     },
     201,
   );
@@ -1623,16 +1545,11 @@ function addTipValues(
 /** POST /expenses/:id/add-tip — tip after save, settlements or not.
  *  Returns the expense plus per-person deltas and whether settlements
  *  already exist in scope, so clients can show the preview warning.
- *  Payer only. If a tip already exists, tipAction must explicitly
+ *  Open to everyone on the expense. If a tip already exists, tipAction must explicitly
  *  say "additional" or "replace". Idempotency key + base version:
  *  a retry cannot double-tip. */
 export async function addTip(me: User, expenseId: string, body: z.infer<typeof addTipSchema>, headerKey?: string | null) {
-  const expense = await getMyExpense(me.id, expenseId);
-  if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
-  if (expense.paidById !== me.id) {
-    fail(403, "payer_only", "Only the payer can add or replace tip. Participants can view the breakdown.");
-  }
+  const expense = await manageableExpense(me, expenseId);
   const itemsSubtotal = expense.items.reduce((a, it) => a + it.amountInCents, 0);
   const tipInCents = body.tipCents
     ?? (body.tipPercent !== undefined
@@ -1664,7 +1581,7 @@ export async function addTip(me: User, expenseId: string, body: z.infer<typeof a
   if (replayIds) {
     return apiJson(
       {
-        expense: await expenseDetail(me.id, expenseId), deltas: [],
+        expense: await savedDetail(me.id, expenseId), deltas: [],
         settlementsAlreadyExist, existingTipCents, tipAction, replayed: true,
       },
       200,
@@ -1721,17 +1638,17 @@ export async function addTip(me: User, expenseId: string, body: z.infer<typeof a
       activityMessage: tipAction === "replace" && existingTipCents > 0
         ? `Tip replaced on "${expense.description}"`
         : `Tip added to "${expense.description}"`,
+      activityData: { replaced: tipAction === "replace" && existingTipCents > 0 },
       claim, actorId: me.id,
     }));
   } catch (e) {
-    if (e instanceof VersionConflictError) {
-      fail(409, "expense_version_conflict", "This expense changed since you opened it. Reload and try again.");
-    }
-    if (isUniqueViolation(e) && claim) {
-      await replayRaceFromApi(me.id, "expense", claim, e);
+    const landed = e instanceof VersionConflictError && (await editAlreadyLanded(me.id, claim));
+    if (e instanceof VersionConflictError && !landed) stale();
+    if (landed || (isUniqueViolation(e) && claim)) {
+      if (!landed) await replayRaceFromApi(me.id, "expense", claim!, e);
       return apiJson(
         {
-          expense: await expenseDetail(me.id, expenseId), deltas: [],
+          expense: await savedDetail(me.id, expenseId), deltas: [],
           settlementsAlreadyExist, existingTipCents, tipAction, replayed: true,
         },
         200,
@@ -1745,7 +1662,7 @@ export async function addTip(me: User, expenseId: string, body: z.infer<typeof a
     actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
   });
   return apiJson({
-    expense: await expenseDetail(me.id, expenseId),
+    expense: await savedDetail(me.id, expenseId),
     deltas: deltas.map((d) => ({
       userId: d.userId, beforeCents: d.beforeInCents,
       afterCents: d.afterInCents, deltaCents: d.deltaInCents,
@@ -1757,34 +1674,14 @@ export async function addTip(me: User, expenseId: string, body: z.infer<typeof a
 }
 
 /** POST /expenses/:id/recompose — replace items/charges/mode/total
- *  in one guarded, idempotent operation. Payer only; participants
- *  view the breakdown. New participants must already be on the
+ *  in one guarded, idempotent operation, by anyone on the
+ *  expense. New participants must already be on the
  *  expense or eligible to join it (same rule as patch). */
 export async function recompose(me: User, expenseId: string, body: z.infer<typeof recomposeSchema>, headerKey?: string | null) {
-  const expense = await getMyExpense(me.id, expenseId);
-  if (!expense) fail(404, "expense_not_found", "Expense not found.");
-  if (expense.voidedAt) fail(409, "expense_voided", "Expense is deleted.");
-  if (expense.paidById !== me.id) {
-    fail(403, "payer_only", "Only the payer can change this expense's amount, items, charges, tip, or split. Participants can view the breakdown.");
-  }
+  const expense = await manageableExpense(me, expenseId);
   assertAmountWithinCap(body.amountCents, expense.currency);
   const participantRows = dedupeParticipants(body.participants);
   const participantIds = participantRows.map((x) => x.userId);
-  const allowed = new Set<string>([me.id, expense.paidById, ...expense.splits.map((x) => x.userId)]);
-  if (expense.groupId) {
-    const members = await prisma.groupMember.findMany({ where: { groupId: expense.groupId, status: "MEMBER" } });
-    if (!members.some((m) => m.userId === me.id)) fail(403, "not_a_group_member", "You are not a member of this group.");
-    for (const m of members) allowed.add(m.userId);
-  } else {
-    const rows = await prisma.friendship.findMany({
-      where: { status: { in: ["ACCEPTED", "PENDING"] }, OR: [{ userAId: me.id }, { userBId: me.id }] },
-      select: { userAId: true, userBId: true },
-    });
-    for (const r of rows) allowed.add(r.userAId === me.id ? r.userBId : r.userAId);
-  }
-  for (const id of participantIds) {
-    if (!allowed.has(id)) fail(400, "participant_out_of_scope", "Every participant must be part of this expense or eligible to join it.");
-  }
   const items = (body.items ?? []).map((item) => ({
     description: cleanText(() => requireString(item.description, MAX_DESCRIPTION_LEN, "item description")),
     amountInCents: item.amountCents,
@@ -1804,11 +1701,12 @@ export async function recompose(me: User, expenseId: string, body: z.infer<typeo
   const replayIds = await replayFromApi(me.id, "expense", claim);
   if (replayIds) {
     return apiJson(
-      { expense: await expenseDetail(me.id, expenseId), deltas: [], replayed: true },
+      { expense: await savedDetail(me.id, expenseId), deltas: [], replayed: true },
       200,
       { "Idempotency-Replayed": "true" },
     );
   }
+  await assertPeople(me, expense, { paidById: expense.paidById, participantIds });
   let deltas;
   try {
     ({ deltas } = await recomposeExpense(expense, {
@@ -1821,7 +1719,14 @@ export async function recompose(me: User, expenseId: string, body: z.infer<typeo
     }));
   } catch (e) {
     if (e instanceof VersionConflictError) {
-      fail(409, "expense_version_conflict", "This expense changed since you opened it. Reload and try again.");
+      if (await editAlreadyLanded(me.id, claim)) {
+        return apiJson(
+          { expense: await savedDetail(me.id, expenseId), deltas: [], replayed: true },
+          200,
+          { "Idempotency-Replayed": "true" },
+        );
+      }
+      stale();
     }
     if (e instanceof Error && /must|required|negative|zero|sum/.test(e.message)) {
       fail(400, "expense_invalid", e.message);
@@ -1834,7 +1739,7 @@ export async function recompose(me: User, expenseId: string, body: z.infer<typeo
     actorId: me.id, groupId: expense.groupId, subjectId: expenseId,
   });
   return apiJson({
-    expense: await expenseDetail(me.id, expenseId),
+    expense: await savedDetail(me.id, expenseId),
     deltas: deltas.map((d) => ({
       userId: d.userId, beforeCents: d.beforeInCents,
       afterCents: d.afterInCents, deltaCents: d.deltaInCents,

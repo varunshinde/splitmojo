@@ -3,8 +3,8 @@ import fs from "fs";
 
 // Expense editing (the group page used to render expenses completely
 // read-only — no edit path existed anywhere for them):
-//  - only the payer can change amount/splits; a participant is
-//    view-only for money and the payer edit writes activity
+//  - everyone on it can change amount/splits, and the edit writes
+//    activity saying who did
 //  - a non-participant gets "expense not found"
 //  - a voided expense cannot be edited
 //  - an itemized expense edits metadata only — amount/splits are owned by
@@ -109,7 +109,7 @@ run("expense editing (DB, mail mocked)", () => {
     await prisma.$disconnect();
   }, 60000);
 
-  it("group expense: participant cannot change amount; payer edits and splits recompute", async () => {
+  it("group expense: a participant who did not pay edits the amount and splits recompute", async () => {
     const a = await makeUser("ga");
     const b = await makeUser("gb");
     const group = await prisma.group.create({ data: { name: `Edit Group ${suffix}` } });
@@ -126,16 +126,7 @@ run("expense editing (DB, mail mocked)", () => {
     const expense = await prisma.expense.findFirst({ where: { groupId: group.id } });
     expect(expense.amountInCents).toBe(6000);
 
-    await signInAs(b.id); // the OTHER participant tries to change money
-    const refused = await redirectOf(actions.editExpenseForm(form({
-      expenseId: expense.id, description: "Dinner + tip", amount: "90.00", currency: "USD",
-      category: "Food", date: "2026-12-01", notes: "", paidById: a.id, mode: "equal",
-      participantIds: [a.id, b.id],
-    })));
-    expect(refused).toContain("expense_payer_only");
-    expect((await prisma.expense.findUnique({ where: { id: expense.id } })).amountInCents).toBe(6000);
-
-    await signInAs(a.id); // payer edits amount + description
+    await signInAs(b.id); // the OTHER participant edits amount + description
     const target = await redirectOf(actions.editExpenseForm(form({
       expenseId: expense.id, description: "Dinner + tip", amount: "90.00", currency: "USD",
       category: "Food", date: "2026-12-01", notes: "", paidById: a.id, mode: "equal",
@@ -147,7 +138,13 @@ run("expense editing (DB, mail mocked)", () => {
     expect(after.amountInCents).toBe(9000);
     expect(after.splits.map((s: { amountOwedInCents: number }) => s.amountOwedInCents).sort()).toEqual([4500, 4500]);
     const act = await prisma.activity.findFirst({ where: { groupId: group.id, type: "expense_edited" } });
-    expect(act).toBeTruthy();
+    expect(act.userId).toBe(b.id);
+    expect(act.expenseId).toBe(expense.id);
+    expect(act.data).toMatchObject({
+      description: "Dinner + tip",
+      changed: ["description", "amount", "date", "category"],
+      from: { amountInCents: 6000, currency: "USD" }, to: { amountInCents: 9000, currency: "USD" },
+    });
   }, 30000);
 
   it("a non-participant cannot edit (expense not found)", async () => {

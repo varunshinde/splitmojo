@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { groupWithWaiting, partyExpenses, withInviteeNames } from "./expense-access";
 import {
   SEARCH_CAPS,
   SEARCH_MIN_QUERY_LENGTH,
@@ -35,7 +36,7 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
   const tokenContains = (field: string) =>
     tokens.map((token) => ({ [field]: { contains: token, mode: "insensitive" as const } }));
 
-  const [friendships, memberships, expenses] = await Promise.all([
+  const [friendships, memberships, found] = await Promise.all([
     prisma.friendship.findMany({
       where: {
         status: { in: ["ACCEPTED", "PENDING"] },
@@ -62,13 +63,13 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
           { voidedAt: null },
           // Participation scoping stays nested inside the AND (#120):
           // flattening this OR would leak other people's expenses.
-          { OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
+          partyExpenses(userId),
           ...tokenContains("description"),
         ],
       },
       include: {
         paidBy: true,
-        group: true,
+        group: groupWithWaiting,
         // #257: only my own split row, for the exact "your share".
         splits: { where: { userId }, select: { amountOwedInCents: true } },
       },
@@ -103,6 +104,7 @@ export async function searchForUser(userId: string, rawQuery: unknown): Promise<
   }));
   const groups = rankByName(groupRows, query, SEARCH_CAPS.groups);
 
+  const expenses = await withInviteeNames(userId, found);
   const expenseRows: SearchExpense[] = expenses.map((e) => ({
     id: e.id,
     description: e.description,

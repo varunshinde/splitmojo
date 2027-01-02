@@ -1,6 +1,9 @@
 import { cache } from "react";
 import { prisma } from "./db";
+import type { Prisma } from "./generated/prisma/client";
 import { normalizePair } from "./friends";
+import { groupWithWaiting, inviteeNames, openTo, partyExpenses, withInviteeNames } from "./expense-access";
+import { HISTORY_TYPES, historyWords, QUIET_TYPES } from "./expense-history";
 
 // Scoped data access: every helper here takes the SESSION user's id and only
 // returns data that user is entitled to see. Pages/actions must never query
@@ -101,13 +104,16 @@ export async function resolveUserByEmail(email: string) {
   return { user, createdPlaceholder: true };
 }
 
-/** All expenses I participate in (paid by me, or I have a split), with splits. */
+/** All expenses I participate in (paid by me, or I have a split), with
+ *  splits. What a group recorded against me is not among them until I
+ *  accept its invitation. */
 export async function getMyExpenses(userId: string) {
-  return prisma.expense.findMany({
-    where: { OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
-    include: { splits: { include: { user: { select: publicUserSelect } } }, paidBy: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
+  const rows = await prisma.expense.findMany({
+    where: partyExpenses(userId),
+    include: { splits: { include: { user: { select: publicUserSelect } } }, paidBy: { select: publicUserSelect }, group: groupWithWaiting },
     orderBy: { date: "desc" },
   });
+  return withInviteeNames(userId, rows);
 }
 
 /** All settlements I am a party to. */
@@ -120,13 +126,20 @@ export async function getMySettlements(userId: string) {
 }
 
 export async function getMyGroups(userId: string) {
-  return prisma.group.findMany({
+  const groups = await prisma.group.findMany({
     // N2: only groups I have ACCEPTED membership in — invitations are
     // listed separately (getGroupInvitations) and confer no access.
     where: { members: { some: { userId, status: "MEMBER" } } },
     include: { members: { include: { user: { select: publicUserSelect } } }, expenses: { include: { splits: true } }, settlements: true },
     orderBy: { createdAt: "desc" },
   });
+  return Promise.all(groups.map((g) => withMemberNames(userId, g)));
+}
+
+/** N6: invited people by the address they were invited by. */
+async function withMemberNames<G extends { members: { userId: string; status: string; user: { id: string; name: string; email: string } }[] }>(viewerId: string, group: G): Promise<G> {
+  const label = await inviteeNames(viewerId, group.members);
+  return { ...group, members: group.members.map((m) => ({ ...m, user: label(m.user) })) };
 }
 
 /** Lean group list (#157): id/name/currency + members only, no expense
@@ -134,7 +147,7 @@ export async function getMyGroups(userId: string) {
  *  balance math. Balance pages keep getMyGroups: group pool nets need
  *  expenses I am not a split participant in (#125). */
 export async function getMyGroupSummaries(userId: string) {
-  return prisma.group.findMany({
+  const groups = await prisma.group.findMany({
     where: { members: { some: { userId, status: "MEMBER" } } },
     select: {
       id: true,
@@ -145,6 +158,7 @@ export async function getMyGroupSummaries(userId: string) {
     },
     orderBy: { createdAt: "desc" },
   });
+  return Promise.all(groups.map((g) => withMemberNames(userId, g)));
 }
 
 /** Bounded activity feed records (#157): the feed renders the newest
@@ -156,8 +170,8 @@ export async function getMyRecentActivityRecords(userId: string, take = 100) {
     prisma.expense.findMany({
       // #352: deleted expenses leave normal views; the deletion itself
       // is shown from Activity records instead of the expense row.
-      where: { voidedAt: null, OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
-      include: { splits: { include: { user: { select: publicUserSelect } } }, paidBy: { select: publicUserSelect }, group: { select: { id: true, name: true, baseCurrency: true } } },
+      where: { voidedAt: null, ...partyExpenses(userId) },
+      include: { splits: { include: { user: { select: publicUserSelect } } }, paidBy: { select: publicUserSelect }, group: groupWithWaiting },
       orderBy: { createdAt: "desc" },
       take,
     }),
@@ -168,7 +182,7 @@ export async function getMyRecentActivityRecords(userId: string, take = 100) {
       take,
     }),
   ]);
-  return { expenses, settlements };
+  return { expenses: await withInviteeNames(userId, expenses), settlements };
 }
 
 /** Groups I have been invited to but have not accepted yet (N2). */
@@ -189,7 +203,7 @@ export async function getGroupInvitations(userId: string) {
 
 /** A group only if I am a member — otherwise null (callers 404). */
 export async function getMyGroup(userId: string, groupId: string) {
-  return prisma.group.findFirst({
+  const group = await prisma.group.findFirst({
     // R10/R11: a DECLINED or suppressed membership confers no access —
     // the group page must 404 for those rows exactly as if the row did
     // not exist (which is what declining used to mean).
@@ -200,27 +214,72 @@ export async function getMyGroup(userId: string, groupId: string) {
       // items; itemization lives on the edit/receipt surfaces.
       expenses: { include: { splits: true, paidBy: { select: publicUserSelect } }, orderBy: { date: "desc" } },
       settlements: { include: { fromUser: { select: publicUserSelect }, toUser: { select: publicUserSelect } }, orderBy: { createdAt: "desc" } },
-      activities: { orderBy: { createdAt: "desc" }, take: 50 },
+      activities: { where: { type: { notIn: QUIET_TYPES } }, orderBy: { createdAt: "desc" }, take: 50 },
       tripPasses: true,
     },
   });
+  if (!group) return null;
+  const label = await inviteeNames(userId, group.members);
+  return {
+    ...group,
+    members: group.members.map((m) => ({ ...m, user: label(m.user) })),
+    expenses: group.expenses.map((e) => ({ ...e, paidBy: label(e.paidBy) })),
+  };
 }
 
-/** An expense only if I participate in it — otherwise null (callers 404). */
+const expenseInclude = {
+  receipt: true,
+  // #360: every attachment with its role, plus charge lines.
+  receipts: { orderBy: { uploadedAt: "asc" } },
+  charges: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+  // Entry order: cuid ids are time-sortable; without an orderBy the
+  // database may return receipt items in any order (#337).
+  items: { include: { assignedTo: { select: publicUserSelect } }, orderBy: { id: "asc" } },
+  paidBy: { select: publicUserSelect },
+  splits: { include: { user: { select: publicUserSelect } } },
+  group: { include: { members: { include: { user: { select: publicUserSelect } } } } },
+} as const satisfies Prisma.ExpenseInclude;
+
+async function findExpense(viewerId: string, where: Prisma.ExpenseWhereInput) {
+  const expense = await prisma.expense.findFirst({ where, include: expenseInclude });
+  return expense ? (await withInviteeNames(viewerId, [expense]))[0] : null;
+}
+
+/** An expense only if it involves me: I pay, I am in the split, or I added
+ *  it. Otherwise null (callers 404). Everyone this returns an expense for
+ *  may edit it. */
 export async function getMyExpense(userId: string, expenseId: string) {
-  return prisma.expense.findFirst({
-    where: { id: expenseId, OR: [{ paidById: userId }, { splits: { some: { userId } } }] },
-    include: {
-      receipt: true,
-      // #360: every attachment with its role, plus charge lines.
-      receipts: { orderBy: { uploadedAt: "asc" } },
-      charges: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
-      // Entry order: cuid ids are time-sortable; without an orderBy the
-      // database may return receipt items in any order (#337).
-      items: { include: { assignedTo: { select: publicUserSelect } }, orderBy: { id: "asc" } },
-      paidBy: { select: publicUserSelect },
-      splits: { include: { user: { select: publicUserSelect } } },
-      group: { include: { members: { include: { user: { select: publicUserSelect } } } } },
-    },
+  return findExpense(userId, {
+    id: expenseId,
+    OR: [{ paidById: userId }, { splits: { some: { userId } } }, { createdById: userId }],
+    AND: [openTo(userId)],
   });
+}
+
+/** An expense of a group I am in, whether or not it involves me. */
+export async function getGroupExpense(userId: string, expenseId: string) {
+  return findExpense(userId, { id: expenseId, group: { members: { some: { userId, status: "MEMBER" } } } });
+}
+
+/** An expense by id alone, for somebody who has just saved it: they may
+ *  have taken themselves off it with that same save. */
+export async function getSavedExpense(viewerId: string, expenseId: string) {
+  return findExpense(viewerId, { id: expenseId });
+}
+
+/** Who added and changed an expense, newest first. */
+export async function getExpenseHistory(viewerId: string, expenseId: string) {
+  const rows = await prisma.activity.findMany({
+    where: { expenseId, type: { in: HISTORY_TYPES } },
+    include: { user: { select: { id: true, name: true } } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 50,
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    type: r.type,
+    actor: r.user,
+    text: `${r.userId === viewerId ? "You" : (r.user?.name ?? "Someone")} ${historyWords(r)}`,
+    createdAt: r.createdAt,
+  }));
 }

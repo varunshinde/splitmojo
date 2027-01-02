@@ -42,6 +42,8 @@ export interface EditExpensePerson {
   id: string;
   name: string;
   email?: string;
+  /** Set for someone who has not accepted their invitation yet. */
+  note?: string;
 }
 
 function percentageDefaults(
@@ -295,9 +297,9 @@ export function EditExpenseForm({
           value={paidById}
           onChange={(event) => setPaidById(event.target.value)}
         >
-          {people.map((person) => (
+          {people.filter((person) => !person.note || person.id === paidById || participantIds.includes(person.id)).map((person) => (
             <option key={person.id} value={person.id}>
-              {person.id === meId ? "You" : person.name}
+              {person.id === meId ? "You" : person.name}{person.note ? ` (${person.note})` : ""}
             </option>
           ))}
         </select>

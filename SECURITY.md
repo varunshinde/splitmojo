@@ -46,6 +46,12 @@ within a few days; please allow reasonable time for a fix before disclosing.
   scrubbing of other people's messages.
 - **Group invitations** confer nothing until accepted — including the
   data export, which only includes groups the user actually belongs to.
+  Members may already record expenses that include an invited person;
+  those stay hidden from that person in every list, balance, search,
+  activity feed, notification and export until they accept, and for good
+  if they decline (`openTo` in `lib/expense-access.ts`). Members see
+  invited people by the address that was invited, not their account name,
+  unless they are already friends.
   A decline is remembered per group (no re-invite loop), the invitation
   card offers a block, and an invitation from someone the invitee has
   blocked is recorded as a suppressed pending invite (indistinguishable
@@ -53,10 +59,15 @@ within a few days; please allow reasonable time for a fix before disclosing.
 - **Settlements** are two-party facts at every step: recording starts
   them pending, and voiding a confirmed settlement is itself a request
   the other party must agree to. Pending settlements are capped per pair.
-- **Receipts** belong to the payer: only the payer can upload/replace,
-  voided expenses reject uploads and items, and quota accounting clamps
-  at zero. A voided expense shows who voided it and when, and the payer
-  can restore it.
+- **Editing** is open to everyone an expense involves: the payer, the
+  people in the split, and whoever added it. Nobody else can change it,
+  deleting stays with the payer and the people in the split, and a
+  group's expense is changed by people in the group. Each edit is guarded
+  by the expense's version and recorded with who made it.
+- **Receipts** can be added or replaced by the same people; voided
+  expenses reject uploads and items, each photo counts against the quota
+  of whoever uploaded it, and accounting clamps at zero. A voided expense
+  shows who voided it and when, and the payer can restore it.
 - **Client IPs** are trusted only when `TRUST_PROXY=1` (a proxy that
   overwrites `X-Forwarded-For`); a per-email login failure backstop
   applies regardless of IP. Settings password checks share the login
@@ -67,10 +78,10 @@ within a few days; please allow reasonable time for a fix before disclosing.
 ## Itemization v2 (Nov 2026)
 
 - Receipt items may be assigned to a subset of participants
-  (`assignedToUserIds`); only the payer can *apply* an itemization, which
-  rewrites the expense's split rows in a single transaction and records
-  the change in activity. Items totaling more than the expense are
-  rejected. Receipt upload goes through the same payer-only, magic-byte
+  (`assignedToUserIds`); anyone on the expense can *apply* an
+  itemization, which rewrites the expense's split rows in a single
+  transaction and records the change in activity. Items totaling more than the expense are
+  rejected. Receipt upload goes through the same access, magic-byte
   and quota checks as before, now reachable from the receipt page.
 
 ## Scope notes

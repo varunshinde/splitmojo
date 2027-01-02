@@ -29,6 +29,8 @@ export interface GroupExpenseMember {
   id: string;
   name: string;
   email?: string;
+  /** Asked to join the group, not in it yet. */
+  invited?: boolean;
 }
 
 export function GroupExpenseForm({
@@ -65,7 +67,7 @@ export function GroupExpenseForm({
   const [saving, startSaving] = useTransition();
 
   const people: PickerPerson[] = useMemo(
-    () => members.map((member) => ({ ...member, name: member.id === meId ? "You" : member.name })),
+    () => members.map((member) => ({ ...member, name: member.id === meId ? "You" : member.name, note: member.invited ? "invited" : undefined })),
     [members, meId],
   );
   const amountCents = tryParseAmountCents(amount, currency);
@@ -245,7 +247,6 @@ export function GroupExpenseForm({
           <p className="min-w-0 flex-1 font-semibold text-ink">
             {scanRole === "signed_slip" ? "Signed slip attached" : "Receipt attached"}
             {slipScan ? " + signed slip" : ""}
-            {paidById !== meId && <span className="block font-medium text-owe">Heads up: the photo only attaches when you are the payer.</span>}
           </p>
           <button type="button" onClick={() => { setScan(null); setScanHash(null); }} className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-semibold text-neutral-500 transition hover:bg-white hover:text-red-700 active:scale-95 md:min-h-0">
             Remove
@@ -321,9 +322,9 @@ export function GroupExpenseForm({
             onChange={(event) => setPaidById(event.target.value)}
             className={`${selectClass} w-full`}
           >
-            {members.map((member) => (
+            {members.filter((member) => !member.invited || member.id === paidById || participantIds.includes(member.id)).map((member) => (
               <option key={member.id} value={member.id}>
-                {member.id === meId ? "You" : member.name}
+                {member.id === meId ? "You" : member.name}{member.invited ? " (invited)" : ""}
               </option>
             ))}
           </select>

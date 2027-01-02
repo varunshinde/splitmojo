@@ -254,6 +254,9 @@ model Expense {
   amountInCents Int
   currency      String         @default("USD")
   paidById      String
+  // Who added it, who may be neither the payer nor in the split. Null on
+  // expenses from before this was recorded.
+  createdById   String?
   category      String         @default("General")
   notes         String?
   date          DateTime       @default(now())
@@ -359,6 +362,9 @@ model Receipt {
   expenseId     String?
   role          String   @default("other")
   contentHash   String?
+  // Whose storage the photo counts against: anyone on the expense may
+  // add one. Null falls back to the payer.
+  uploadedById  String?
   expense       Expense? @relation("ExpenseReceipts", fields: [expenseId], references: [id], onDelete: Cascade)
   legacyExpense Expense? @relation("LegacyReceipt")
 
@@ -458,6 +464,8 @@ model Activity {
   // "Deleted user", so feeds update themselves with no text scrubbing.
   message   String
   subjectId String?
+  // The expense a line is about, for that expense's own history.
+  expenseId String?
   data      Json?
   createdAt DateTime @default(now())
   group     Group?   @relation(fields: [groupId], references: [id], onDelete: Cascade)
@@ -465,6 +473,7 @@ model Activity {
   subject   User?    @relation("ActivitySubject", fields: [subjectId], references: [id], onDelete: SetNull)
 
   @@index([groupId, createdAt])
+  @@index([expenseId, createdAt])
 }
 
 // Every mutating action taken in the admin panel is recorded here. No FK to

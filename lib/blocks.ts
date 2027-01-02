@@ -34,21 +34,3 @@ export async function isBlockedWithAny(userId: string, otherIds: string[]): Prom
 export async function isBlockedPair(userId: string, otherId: string): Promise<boolean> {
   return isBlockedWithAny(userId, [otherId]);
 }
-
-/**
- * True when creating this expense would start a new charge across a
- * block: the payer charging a blocked participant (or being charged by
- * one), or the creator recording a charge involving someone they have
- * a block with. A third party splitting an expense among a group that
- * happens to contain a blocked pair is not itself a charge between
- * that pair, so participant-vs-participant pairs are not checked.
- */
-export async function expenseCrossesBlock(
-  creatorId: string,
-  paidById: string,
-  participantIds: string[],
-): Promise<boolean> {
-  const involved = [...new Set([paidById, ...participantIds])];
-  if (await isBlockedWithAny(creatorId, involved)) return true;
-  return isBlockedWithAny(paidById, participantIds);
-}

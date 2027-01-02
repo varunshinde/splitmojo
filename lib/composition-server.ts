@@ -7,7 +7,9 @@ import {
   composeSplit, normalizeCharges, splitDeltas,
   type ChargeInput, type CompositionItem, type CompositionMode, type CompositionResult,
 } from "./composition";
-import type { IdempotencyClaim } from "./idempotency";
+import { mayEditExpense, type ExpenseParties } from "./expense-access";
+import { expenseChanges, type ExpenseSnapshot } from "./expense-history";
+import { findIdempotencyReplay, type IdempotencyClaim } from "./idempotency";
 
 // Server-side bill composition (#360): persistence for charges,
 // breakdowns, multi-receipt attachments, and recompose/add-tip edits.
@@ -81,8 +83,9 @@ export interface ReceiptFileInput {
 
 /**
  * Attach one or more receipt photos (itemized bill + signed slip) to
- * an expense. Payer only (the receipt is the payer's evidence and the
- * quota is the payer's, R5). Every file is validated and the combined
+ * an expense. Anyone the expense involves may (R5 kept this to the
+ * payer until everyone could edit); each photo counts against the
+ * storage of whoever added it. Every file is validated and the combined
  * size quota-checked before anything is saved, so a two-photo save
  * never half-attaches. A file whose hash already sits on this expense
  * is skipped (rescanning the same slip cannot double-attach). The
@@ -90,12 +93,14 @@ export interface ReceiptFileInput {
  */
 export async function attachReceipts(
   me: { id: string; receiptStorageUsedBytes: bigint; receiptStorageQuotaBytes: bigint },
-  expense: { id: string; paidById: string; voidedAt: Date | null; receiptId: string | null },
+  expense: ExpenseParties & { id: string; groupId: string | null; description: string; voidedAt: Date | null; receiptId: string | null },
   files: ReceiptFileInput[],
-  options: { replaceRole?: ReceiptRole | null } = {},
+  // `later` is a photo added to an expense that already stood, which the
+  // expense's history should show.
+  options: { replaceRole?: ReceiptRole | null; later?: boolean } = {},
 ) {
   if (expense.voidedAt) throw new Error("expense is deleted");
-  if (expense.paidById !== me.id) throw new Error("only the payer can manage the receipt");
+  if (!mayEditExpense(me.id, expense)) throw new Error("only people on the expense can manage the receipt");
   const existing = await prisma.receipt.findMany({ where: { expenseId: expense.id } });
   const existingHashes = new Set(existing.map((r) => r.contentHash).filter(Boolean));
   const fresh: (ReceiptFileInput & { hash: string })[] = [];
@@ -113,9 +118,9 @@ export async function attachReceipts(
     ? existing.filter((r) => r.role === options.replaceRole &&
         !(r.contentHash && freshHashes.has(r.contentHash)))
     : [];
-  const replacedBytes = replaced.reduce((a, r) => a + r.fileSizeBytes, 0n);
+  const credits = bytesByOwner(replaced, expense.paidById);
   const newBytes = fresh.reduce((a, f) => a + BigInt(f.data.byteLength), 0n);
-  assertCanUpload(me.receiptStorageUsedBytes - replacedBytes, newBytes, me.receiptStorageQuotaBytes);
+  assertCanUpload(me.receiptStorageUsedBytes - (credits.get(me.id) ?? 0n), newBytes, me.receiptStorageQuotaBytes);
 
   const saved: { filePath: string; fileSizeBytes: bigint; role: ReceiptRole; hash: string }[] = [];
   try {
@@ -133,7 +138,7 @@ export async function attachReceipts(
       rows.push(await tx.receipt.create({
         data: {
           filePath: s.filePath, fileSizeBytes: s.fileSizeBytes,
-          expenseId: expense.id, role: s.role, contentHash: s.hash,
+          expenseId: expense.id, role: s.role, contentHash: s.hash, uploadedById: me.id,
         },
       }));
     }
@@ -154,14 +159,17 @@ export async function attachReceipts(
       where: { id: expense.id },
       data: { receiptId: primary ? primary.id : null },
     });
-    if (newBytes !== replacedBytes) {
-      await tx.user.update({
-        where: { id: me.id },
-        data: { receiptStorageUsedBytes: { increment: newBytes - replacedBytes } },
-      });
-      await tx.user.updateMany({
-        where: { id: me.id, receiptStorageUsedBytes: { lt: 0 } },
-        data: { receiptStorageUsedBytes: BigInt(0) },
+    if (newBytes > 0n) {
+      await tx.user.update({ where: { id: me.id }, data: { receiptStorageUsedBytes: { increment: newBytes } } });
+    }
+    await creditStorage(tx, credits);
+    if (options.later && rows.length > 0) {
+      await tx.activity.create({
+        data: {
+          groupId: expense.groupId, userId: me.id, type: "expense_receipt_added", subjectId: expense.paidById,
+          expenseId: expense.id, message: `Receipt photo added to "${expense.description}"`,
+          data: { description: expense.description },
+        },
       });
     }
     return rows;
@@ -170,9 +178,27 @@ export async function attachReceipts(
   return created;
 }
 
+/** Bytes per person whose storage these photos count against. */
+function bytesByOwner(receipts: { uploadedById: string | null; fileSizeBytes: bigint }[], payerId: string) {
+  const bytes = new Map<string, bigint>();
+  for (const r of receipts) {
+    const owner = r.uploadedById ?? payerId;
+    bytes.set(owner, (bytes.get(owner) ?? 0n) + r.fileSizeBytes);
+  }
+  return bytes;
+}
+
+/** Give storage back, never below zero. */
+async function creditStorage(tx: Pick<typeof prisma, "user">, credits: Map<string, bigint>) {
+  for (const [id, bytes] of credits) {
+    await tx.user.updateMany({ where: { id }, data: { receiptStorageUsedBytes: { decrement: bytes } } });
+    await tx.user.updateMany({ where: { id, receiptStorageUsedBytes: { lt: 0 } }, data: { receiptStorageUsedBytes: 0n } });
+  }
+}
+
 /** Remove every receipt attachment (delete-expense path): files,
- *  rows, and the payer's quota credit, all of them — not just the
- *  legacy pointer. */
+ *  rows, and the storage each of them took — not just the legacy
+ *  pointer. */
 export async function removeAllReceipts(expense: {
   id: string;
   paidById: string;
@@ -188,16 +214,8 @@ export async function removeAllReceipts(expense: {
   });
   if (receipts.length === 0) return 0;
   for (const r of receipts) await storage.remove(r.filePath).catch(() => {});
-  const bytes = receipts.reduce((a, r) => a + r.fileSizeBytes, 0n);
   await prisma.receipt.deleteMany({ where: { id: { in: receipts.map((r) => r.id) } } });
-  await prisma.user.update({
-    where: { id: expense.paidById },
-    data: { receiptStorageUsedBytes: { decrement: bytes } },
-  }).catch(() => {});
-  await prisma.user.updateMany({
-    where: { id: expense.paidById, receiptStorageUsedBytes: { lt: 0 } },
-    data: { receiptStorageUsedBytes: BigInt(0) },
-  }).catch(() => {});
+  await creditStorage(prisma, bytesByOwner(receipts, expense.paidById)).catch(() => {});
   return receipts.length;
 }
 
@@ -241,7 +259,8 @@ export interface RecomposeInput {
   shareWeights?: Record<string, number>;
   items: CompositionItem[];
   charges: ChargeInput[];
-  /** Optimistic concurrency: the version the editor saw. */
+  /** Optimistic concurrency: the version the editor saw. Without one the
+   *  edit still cannot land on top of a change made while it ran. */
   baseVersion?: number | null;
   metadata?: {
     description?: string;
@@ -253,8 +272,35 @@ export interface RecomposeInput {
   };
   activityType: string;
   activityMessage: string;
+  /** More for the activity line than what changed. */
+  activityData?: Record<string, string | number | boolean>;
   claim?: IdempotencyClaim | null;
   actorId: string;
+}
+
+/** An expense row as an edit starts from it. */
+export type SavedComposition = Omit<ExpenseSnapshot, "items"> & {
+  id: string;
+  groupId: string | null;
+  version: number;
+  items: { description: string; amountInCents: number; assignedToUserIds: string[]; assignedToUserId: string | null }[];
+};
+
+/** The saved row as history compares it: one shape for an item's people. */
+export function snapshotOf(expense: SavedComposition): ExpenseSnapshot {
+  return {
+    ...expense,
+    items: expense.items.map((i) => ({
+      ...i,
+      assignedToUserIds: i.assignedToUserIds.length > 0 ? i.assignedToUserIds : i.assignedToUserId ? [i.assignedToUserId] : [],
+    })),
+  };
+}
+
+/** True when this exact edit already landed: the loser of a race with its
+ *  own retry meets the winner's version, not a stranger's change. */
+export async function editAlreadyLanded(actorId: string, claim: IdempotencyClaim | null | undefined): Promise<boolean> {
+  return !!claim && !!(await findIdempotencyReplay(actorId, "expense", claim));
 }
 
 /**
@@ -265,13 +311,7 @@ export interface RecomposeInput {
  * activity trail. Throws VersionConflictError on a stale base.
  */
 export async function recomposeExpense(
-  expense: {
-    id: string;
-    groupId: string | null;
-    paidById: string;
-    version: number;
-    splits: { userId: string; amountOwedInCents: number }[];
-  },
+  expense: SavedComposition,
   input: RecomposeInput,
 ) {
   const result = composeSplit({
@@ -287,11 +327,22 @@ export async function recomposeExpense(
     throw new Error("items and charges exceed the total for someone — a share cannot be negative");
   }
   const deltas = splitDeltas(expense.splits, result.splits);
+  const before = snapshotOf(expense);
+  const after: ExpenseSnapshot = {
+    ...before,
+    ...input.metadata,
+    amountInCents: input.totalInCents,
+    splitMode: input.mode,
+    splits: result.splits,
+    items: input.items.map((i) => ({ ...i, description: i.description ?? "" })),
+    charges: result.charges,
+  };
   await prisma.$transaction(async (tx) => {
     const updated = await tx.expense.updateMany({
       where: {
         id: expense.id,
-        ...(input.baseVersion != null ? { version: input.baseVersion } : {}),
+        voidedAt: null,
+        version: input.baseVersion ?? expense.version,
       },
       data: {
         amountInCents: input.totalInCents,
@@ -326,8 +377,12 @@ export async function recomposeExpense(
         userId: input.actorId,
         type: input.activityType,
         subjectId: expense.paidById,
+        expenseId: expense.id,
         message: input.activityMessage,
         data: {
+          ...input.activityData,
+          description: after.description,
+          ...expenseChanges(before, after),
           expenseId: expense.id,
           splitMode: input.mode,
           totalInCents: input.totalInCents,
@@ -338,3 +393,100 @@ export async function recomposeExpense(
   });
   return { result, deltas };
 }
+
+export interface PlainEdit {
+  actorId: string;
+  baseVersion?: number | null;
+  details: { description: string; category: string; date: Date; notes: string | null };
+  /** Left out when only the details change. */
+  money?: {
+    amountInCents: number;
+    currency: string;
+    paidById: string;
+    mode: string;
+    values: Record<string, number>;
+    splits: { userId: string; amountOwedInCents: number }[];
+  };
+}
+
+/**
+ * Save an edit that leaves items and charges alone: the details, and for
+ * an expense without items its amount, payer and split. Guarded by the
+ * version like a recompose. False when nothing was different, so a
+ * repeated submit writes no second activity line and tells nobody.
+ */
+export async function savePlainEdit(expense: SavedComposition, edit: PlainEdit): Promise<boolean> {
+  const { details, money } = edit;
+  const before = snapshotOf(expense);
+  const after: ExpenseSnapshot = {
+    ...before,
+    ...details,
+    ...(money
+      ? { amountInCents: money.amountInCents, currency: money.currency, paidById: money.paidById, splitMode: money.mode, splits: money.splits }
+      : {}),
+  };
+  const changes = expenseChanges(before, after);
+  const same = changes.changed.length === 0;
+  if (edit.baseVersion != null && edit.baseVersion !== expense.version && !same) throw new VersionConflictError();
+  if (same) return false;
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.expense.updateMany({
+      where: { id: expense.id, voidedAt: null, version: expense.version },
+      data: {
+        ...details,
+        version: { increment: 1 },
+        ...(money
+          ? {
+              amountInCents: money.amountInCents, currency: money.currency, paidById: money.paidById,
+              splitMode: money.mode, splitValues: money.values,
+            }
+          : {}),
+      },
+    });
+    if (updated.count !== 1) throw new VersionConflictError();
+    if (money) {
+      await tx.expenseSplit.deleteMany({ where: { expenseId: expense.id } });
+      await tx.expenseSplit.createMany({
+        data: money.splits.map((s) => ({
+          expenseId: expense.id, userId: s.userId, amountOwedInCents: s.amountOwedInCents,
+          unaccountedInCents: s.amountOwedInCents,
+        })),
+      });
+    }
+    await tx.activity.create({
+      data: {
+        groupId: expense.groupId, userId: edit.actorId, type: "expense_edited", subjectId: after.paidById,
+        expenseId: expense.id, message: `Expense "${after.description}" edited`,
+        data: { description: after.description, ...changes },
+      },
+    });
+  });
+  return true;
+}
+
+/** Add one receipt line. Nobody's share moves until the items are applied,
+ *  so the group feed stays quiet, but the expense's own history says who
+ *  added it, and an editor with an older copy is told to reload. */
+export async function saveItem(actorId: string, expense: { id: string; groupId: string | null }, item: { description: string; amountInCents: number; assignedToUserIds: string[] }) {
+  const [created] = await prisma.$transaction([
+    prisma.expenseItem.create({ data: itemRows(expense.id, [item])[0] }),
+    prisma.expense.update({ where: { id: expense.id }, data: { version: { increment: 1 } } }),
+    prisma.activity.create({ data: itemLine(actorId, expense, "expense_item_added", item.description) }),
+  ]);
+  return created;
+}
+
+export async function dropItem(actorId: string, expense: { id: string; groupId: string | null }, itemId: string): Promise<boolean> {
+  const item = await prisma.expenseItem.findFirst({ where: { id: itemId, expenseId: expense.id } });
+  if (!item) return false;
+  await prisma.$transaction([
+    prisma.expenseItem.deleteMany({ where: { id: itemId, expenseId: expense.id } }),
+    prisma.expense.update({ where: { id: expense.id }, data: { version: { increment: 1 } } }),
+    prisma.activity.create({ data: itemLine(actorId, expense, "expense_item_removed", item.description) }),
+  ]);
+  return true;
+}
+
+const itemLine = (actorId: string, expense: { id: string; groupId: string | null }, type: string, description: string) => ({
+  groupId: expense.groupId, userId: actorId, type, expenseId: expense.id, message: "A receipt item was changed", data: { item: description },
+});

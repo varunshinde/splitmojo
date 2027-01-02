@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { openTo, pairExpenses } from "./expense-access";
 import { areFriends } from "./data";
 import { netBetween } from "./balances";
 import { expenseToCurrency, settlementToCurrency } from "./convert";
@@ -12,7 +13,8 @@ import { scopeBreakdown } from "./scopes";
 // (#126). One copy, so the two can never record different numbers.
 
 /** Friends, people in a group with me, and people I share an expense
- *  history with. A stranger's guessed id is none of these. */
+ *  history with that both of us can see. A stranger's guessed id is none
+ *  of these, and neither is someone who has yet to accept an invitation. */
 export async function canSettleWith(meId: string, otherId: string): Promise<boolean> {
   return (
     (await areFriends(meId, otherId)) ||
@@ -24,12 +26,7 @@ export async function canSettleWith(meId: string, otherId: string): Promise<bool
       },
     })) ||
     !!(await prisma.expense.findFirst({
-      where: {
-        OR: [
-          { paidById: meId, splits: { some: { userId: otherId } } },
-          { paidById: otherId, splits: { some: { userId: meId } } },
-        ],
-      },
+      where: { AND: [pairExpenses(meId, otherId), openTo(otherId)] },
     }))
   );
 }
@@ -37,10 +34,6 @@ export async function canSettleWith(meId: string, otherId: string): Promise<bool
 /** Every record that decides what two people owe each other, straight
  *  from the database: balances may have moved since a screen loaded. */
 export async function loadPairLedger(meId: string, otherId: string) {
-  const between = [
-    { paidById: meId, splits: { some: { userId: otherId } } },
-    { paidById: otherId, splits: { some: { userId: meId } } },
-  ];
   const paidBetween = [
     { fromUserId: meId, toUserId: otherId },
     { fromUserId: otherId, toUserId: meId },
@@ -57,7 +50,7 @@ export async function loadPairLedger(meId: string, otherId: string) {
       // run 277 flipped two rows and failed #288).
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
-    prisma.expense.findMany({ where: { groupId: null, OR: between }, include: { splits: true } }),
+    prisma.expense.findMany({ where: { groupId: null, ...pairExpenses(meId, otherId) }, include: { splits: true } }),
     prisma.settlement.findMany({ where: { groupId: null, OR: paidBetween } }),
   ]);
   return { groups, outsideExpenses, outsideSettlements };
@@ -81,9 +74,11 @@ export function pairScopes(meId: string, otherId: string, ledger: PairLedger, cu
   );
 }
 
-/** What is still open between two people in groups they no longer share.
- *  No settle plan covers it, so it can be shown but not settled. */
-export async function unsharedGroupNet(meId: string, otherId: string, currency: string): Promise<number> {
+/** What is open between two people in groups they are not both in, which
+ *  no settle plan covers: it can be shown but not settled. `awaiting` is
+ *  from my groups the other person is invited to, and settles there once
+ *  they accept; `unshared` is from groups one of us has left. */
+export async function openElsewhere(meId: string, otherId: string, currency: string) {
   const notShared = {
     groupId: { not: null },
     NOT: {
@@ -93,17 +88,9 @@ export async function unsharedGroupNet(meId: string, otherId: string, currency: 
       },
     },
   };
+  const group = { select: { members: { where: { userId: { in: [meId, otherId] } }, select: { userId: true, status: true } } } };
   const [expenses, settlements] = await Promise.all([
-    prisma.expense.findMany({
-      where: {
-        ...notShared,
-        OR: [
-          { paidById: meId, splits: { some: { userId: otherId } } },
-          { paidById: otherId, splits: { some: { userId: meId } } },
-        ],
-      },
-      include: { splits: true },
-    }),
+    prisma.expense.findMany({ where: { AND: [notShared, pairExpenses(meId, otherId)] }, include: { splits: true, group } }),
     prisma.settlement.findMany({
       where: {
         ...notShared,
@@ -112,14 +99,21 @@ export async function unsharedGroupNet(meId: string, otherId: string, currency: 
           { fromUserId: otherId, toUserId: meId },
         ],
       },
+      include: { group },
     }),
   ]);
-  return netBetween(
-    meId,
-    otherId,
-    expenses.map((e) => expenseToCurrency(e, currency)),
-    settlements.map((s) => settlementToCurrency(s, currency)),
-  );
+  const isAwaiting = (row: (typeof expenses)[number] | (typeof settlements)[number]) => {
+    const statusOf = (id: string) => row.group?.members.find((m) => m.userId === id)?.status;
+    return statusOf(meId) === "MEMBER" && statusOf(otherId) === "INVITED";
+  };
+  const net = (awaiting: boolean) =>
+    netBetween(
+      meId,
+      otherId,
+      expenses.filter((e) => isAwaiting(e) === awaiting).map((e) => expenseToCurrency(e, currency)),
+      settlements.filter((s) => isAwaiting(s) === awaiting).map((s) => settlementToCurrency(s, currency)),
+    );
+  return { awaiting: net(true), unshared: net(false) };
 }
 
 export class PayInTooLarge extends Error {}

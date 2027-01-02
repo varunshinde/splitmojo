@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { groupWithWaiting, openTo, partyExpenses, withInviteeNames } from "./expense-access";
 import { prisma } from "./db";
 import type { User } from "./auth";
 import { generateSessionToken, hashPassword, hashToken, validateNewPassword, verifyPassword } from "./auth-utils";
@@ -536,17 +537,16 @@ export async function activityResponse(request: Request): Promise<Response> {
   // Cursor filters ride in AND: the same-kind cursor filter is itself
   // an OR, and spreading it beside the scoping OR would replace the
   // user scope instead of narrowing it.
-  const [expenses, settlements, declineRows, expenseEventRows] = await Promise.all([
+  const [expenseRows, settlements, declineRows, expenseEventRows] = await Promise.all([
     prisma.expense.findMany({
       where: {
         voidedAt: null,
-        OR: [{ paidById: me.id }, { splits: { some: { userId: me.id } } }],
-        AND: [activityCursorWhere("e", cursor)],
+        AND: [partyExpenses(me.id), activityCursorWhere("e", cursor)],
       },
       include: {
         splits: { include: { user: { select: publicUserSelect } } },
         paidBy: { select: publicUserSelect },
-        group: { select: { id: true, name: true } },
+        group: groupWithWaiting,
       },
       orderBy,
       take,
@@ -582,13 +582,14 @@ export async function activityResponse(request: Request): Promise<Response> {
           { data: { path: ["participantIds"], array_contains: me.id } },
           { group: { members: { some: { userId: me.id, status: "MEMBER" } } } },
         ],
-        AND: [activityCursorWhere("x", cursor)],
+        AND: [openTo(me.id), activityCursorWhere("x", cursor)],
       },
       include: { group: { select: { id: true, name: true } } },
       orderBy,
       take,
     }).catch(() => []),
   ]);
+  const expenses = await withInviteeNames(me.id, expenseRows);
   const otherIds = [
     ...new Set(
       [
@@ -852,8 +853,8 @@ export async function exportResponse(request: Request): Promise<Response> {
     where: { id: me.id },
     include: {
       memberships: { where: { status: "MEMBER" }, include: { group: { include: { expenses: { include: { splits: true, items: true } } } } } },
-      paidExpenses: { include: { splits: true } },
-      splits: { include: { expense: true } },
+      paidExpenses: { where: openTo(me.id), include: { splits: true } },
+      splits: { where: { expense: openTo(me.id) }, include: { expense: true } },
       settlementsSent: true,
       settlementsReceived: true,
       defaultSplits: true,

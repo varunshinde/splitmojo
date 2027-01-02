@@ -118,9 +118,28 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
   await expect(pageA.getByRole("heading", { name: state.groupName })).toBeVisible();
 
-  // B accepts the invitation from the dashboard card.
+  // A puts B on an expense without waiting for an answer.
+  await pageA.goto(`/groups/${groupId}?tab=expenses`);
+  const early = pageA.locator('form:has(input[name="description"])');
+  await early.locator('input[name="description"]').fill("Early taxi");
+  await early.locator('input[name="amount"]').fill("20");
+  await early.getByRole("button", { name: /Split between/ }).click();
+  await expect(pageA.getByRole("listbox").getByRole("option", { name: new RegExp(`${state.nameB}.*invited`) })).toHaveAttribute("aria-selected", "true");
+  await pageA.getByRole("button", { name: /Done/ }).click();
+  await early.getByRole("button", { name: "Add expense" }).click();
+  await expect(pageA.getByText(/You.re owed USD 10\.00 in this group/)).toBeVisible();
+  await pageA.goto(`/groups/${groupId}?tab=balances`);
+  await expect(pageA.locator('section[aria-label="Everyone"]').getByText(`${state.nameB} (invited)`)).toBeVisible();
+  await expect(pageA.getByRole("link", { name: "Record payment" })).toHaveCount(0);
+
+  // B sees the invitation and nothing of the money yet.
   const contextB = await authedContext(browser, state.tokenB);
   const pageB = await contextB.newPage();
+  await pageB.goto("/activity");
+  await expect(pageB.getByRole("heading", { name: "Activity" })).toBeVisible();
+  await expect(pageB.getByText("Early taxi")).toHaveCount(0);
+
+  // B accepts the invitation from the dashboard card.
   await pageB.goto("/dashboard");
   await expect(pageB.getByRole("heading", { name: /Invitations/ })).toBeVisible();
   // Visible text only: right after a page load, React may still hold the
@@ -135,6 +154,20 @@ test("core flow: group, invite, expense, balance, settle to zero", async ({ brow
   await pageB.waitForURL(new RegExp(`/groups/${groupId}$`));
   await expect(pageB.getByRole("heading", { name: state.groupName })).toBeVisible();
   await expect(pageB.getByText("Group invitation")).toHaveCount(0);
+
+  // The taxi is B's now. B, who did not pay, edits it, and the history
+  // says so. Then A deletes it, so the rest starts from zero.
+  await pageB.goto(`/groups/${groupId}?tab=expenses`);
+  await pageB.getByRole("link", { name: /Edit expense: Early taxi/ }).click();
+  await pageB.locator("#edit-amount").fill("30");
+  await pageB.getByRole("button", { name: "Save changes" }).click();
+  await expect(pageB.getByText(/You owe USD 15\.00 in this group/)).toBeVisible();
+  await pageA.goto(`/groups/${groupId}?tab=expenses`);
+  await pageA.getByRole("link", { name: /Edit expense: Early taxi/ }).click();
+  await expect(pageA.getByText(`${state.nameB} changed the amount (USD 20.00 to USD 30.00)`)).toBeVisible();
+  pageA.once("dialog", (dialog) => dialog.accept());
+  await pageA.getByRole("button", { name: /^Delete expense Early taxi/ }).click();
+  await pageA.waitForURL(/\/(groups|dashboard|activity)/);
 
   // A adds a USD 60 expense, paid by A, split equally (the form default).
   // Reload first: A's tab still shows the group as rendered before B

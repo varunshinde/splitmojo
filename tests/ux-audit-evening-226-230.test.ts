@@ -16,13 +16,14 @@ const apiLedger = read("lib/api-v1-ledger.ts");
 
 describe("add expense (#226-#230)", () => {
   it("#226 Paid by excludes pending non-participants, labels pending participants", () => {
-    expect(form).toContain("!p.pending || participantIds.includes(p.id)");
+    expect(form).toContain("!(p.pending || p.invited) || participantIds.includes(p.id)");
     expect(form).toContain('(request pending)');
     expect(form).toContain("not in the split — everyone in the split owes");
     expect(form).toContain("has not accepted your friend request yet");
   });
   it("#226 server rejects a pending non-participant payer (web + api v1)", () => {
-    expect(actions).toContain("pendingIds.has(input.paidById) && !input.participantIds.includes(input.paidById)");
+    expect(read("lib/expense-access.ts")).toContain("scope.waiting.has(paidById) && !participantIds.includes(paidById)");
+    expect(actions).toContain('problem === "payer_waiting"');
     expect(apiLedger).toContain("payer_pending_not_participant");
   });
   it("#226 share wording keys on identity, not payer", () => {

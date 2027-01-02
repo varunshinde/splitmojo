@@ -79,7 +79,7 @@ export function CreateGroupForm({ friends }: { friends: InviteFriend[] }) {
           onChange={(event) => setOtherEmails(event.target.value)}
         />
         <p className="mt-1 text-xs text-neutral-400">
-          Invited people become members only when they accept — nothing is charged to them before that. People without an account see the invitation when they sign up with this email.
+          You can add expenses for invited people right away. They see them, and their balance, once they accept. People without an account see the invitation when they sign up with this email.
         </p>
       </div>
       <Button type="submit" className="min-h-12 w-full sm:w-auto md:min-h-11">
