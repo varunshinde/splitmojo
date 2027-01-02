@@ -38,6 +38,9 @@ const itemKey = (i: ExpenseSnapshot["items"][number]) => JSON.stringify([i.descr
 const chargeKey = (c: ExpenseSnapshot["charges"][number]) =>
   JSON.stringify([c.kind, c.label, c.amountInCents, c.allocation, [...(c.selectedUserIds ?? [])].sort()]);
 const list = (keys: string[]) => JSON.stringify(keys);
+// The unaccounted line is the remainder the ledger works out from the
+// total. It moves with the amount; nobody typed it.
+const typedCharges = (e: ExpenseSnapshot) => list(e.charges.filter((c) => c.kind !== "unaccounted").map(chargeKey));
 
 /** What an edit changed, as it is stored with the activity line. */
 export function expenseChanges(before: ExpenseSnapshot, after: ExpenseSnapshot) {
@@ -45,7 +48,7 @@ export function expenseChanges(before: ExpenseSnapshot, after: ExpenseSnapshot) 
   const amount = before.amountInCents !== after.amountInCents || before.currency !== after.currency;
   const samePeople = people(before) === people(after);
   const items = list(before.items.map(itemKey)) !== list(after.items.map(itemKey));
-  const charges = list(before.charges.map(chargeKey)) !== list(after.charges.map(chargeKey));
+  const charges = typedCharges(before) !== typedCharges(after);
   // A new total, item or person moves everyone's share by itself; the
   // split only counts as changed when somebody changed the split.
   const owed = (e: ExpenseSnapshot) => new Map(e.splits.map((s) => [s.userId, s.amountOwedInCents]));

@@ -202,6 +202,22 @@ run("involved editing and invited people (DB)", () => {
       ]);
     });
 
+    it("a new amount is not reported as a change to the tax, tip or fees", async () => {
+      // The phone sends a composition even for a plain total.
+      const plain = { splitMode: "equal", charges: [], items: [] };
+      const e = await add(amy, group, [amy, ben], plain);
+      await edit(ben, e.id, { amountCents: 12000, participants: [{ userId: amy.id }, { userId: ben.id }], ...plain });
+      await edit(ben, e.id, {
+        amountCents: 12000, participants: [{ userId: amy.id }, { userId: ben.id }], splitMode: "equal", items: [],
+        charges: [{ kind: "tip", label: "Tip", amountCents: 2000, allocation: "equal" }],
+      });
+      const { history } = await read(amy, e.id);
+      expect(history.slice(0, 2).map((h: any) => h.text)).toEqual([
+        "Ben changed the tax, tip or fees",
+        "Ben changed the amount (USD 90.00 to USD 120.00)",
+      ]);
+    });
+
     it("taking yourself off an expense saves, and then it is no longer yours to change", async () => {
       await prisma.friendship.create({ data: { ...pair(amy.id, ben.id), status: "ACCEPTED" } });
       const e = (await (await ledger.createFriendExpense(amy, {
